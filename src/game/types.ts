@@ -1,0 +1,98 @@
+import type { EntryPolicy, ExtraTurnPolicy } from './entryEngine';
+import type { SeatConfig } from './playerConfig';
+import type { SeedFace } from './seedEngine';
+
+export type CoinState = 'HOME' | 'ON_BOARD' | 'FINISHED';
+
+export interface Coin {
+  id: string;
+  seat: number;
+  state: CoinState;
+  /** -1 in home, 0..LAST_TRACK_INDEX on the track, FINISHED_INDEX at the centre. */
+  pathIndex: number;
+}
+
+export type Phase = 'AWAIT_THROW' | 'AWAIT_MOVE' | 'PASS_DEVICE' | 'GAME_OVER';
+
+export type ThrowSource =
+  | { kind: 'random' }
+  | { kind: 'seeds'; faces: SeedFace[] }
+  | { kind: 'test'; value: number };
+
+export interface ThrowResult {
+  value: number;
+  faces: SeedFace[] | null;
+  source: 'random' | 'seeds' | 'test';
+  /** The seat that threw (for display). */
+  seat?: number;
+}
+
+export interface LogEntry {
+  text: string;
+  seat: number | null;
+}
+
+export interface GameConfig {
+  seats: SeatConfig[];
+  entryPolicy: EntryPolicy;
+  extraTurnPolicy: ExtraTurnPolicy;
+  /** Test mode: lets a tester pick the throw value manually. */
+  allowTestThrows: boolean;
+  /** Show the pass-device screen between human turns (local play only). */
+  passDevice: boolean;
+  /** Team Up. Gameplay rules are pending, so this must stay false to start a game. */
+  teamMode: boolean;
+}
+
+export interface GameState {
+  config: GameConfig;
+  coins: Coin[];
+  currentSeat: number;
+  phase: Phase;
+  /** The most recent throw (for display). */
+  lastThrow: ThrowResult | null;
+  /** Every throw this turn, in order (for display). */
+  turnThrows: number[];
+  /** Throws not yet used this turn, in order. The head is the next number to move with. */
+  pending: number[];
+  /** True while the player is still throwing (a power throw gives another throw). */
+  rolling: boolean;
+  /** A capture owes the player one more throw, after the queued numbers are used. */
+  owed: boolean;
+  captures: number[];
+  finishedAt: string | null;
+  winner: number | null;
+  passTo: number | null;
+  lastHumanSeat: number | null;
+  turnNumber: number;
+  /** Increases on every accepted action. Used to reject stale online moves. */
+  version: number;
+  log: LogEntry[];
+}
+
+/** An action as sent by a client. The seat is filled in by the engine caller. */
+export type ClientAction =
+  | { type: 'THROW'; source: ThrowSource }
+  | { type: 'MOVE'; coinId: string }
+  | { type: 'ENTER' }
+  | { type: 'ACK_PASS' }
+  | { type: 'TEST_FINISH_COIN'; coinId: string };
+
+export type GameAction = ClientAction & { seat: number };
+
+export interface Move {
+  coinId: string;
+  seat: number;
+  from: number;
+  to: number;
+  destinationId: string;
+  enters: boolean;
+  finishes: boolean;
+  capturedCoinId: string | null;
+  /** Set on a draw move: the home coins that come out onto the home place. */
+  draws?: string[];
+}
+
+export type ApplyResult =
+  | { ok: true; state: GameState }
+  | { ok: false; error: string };

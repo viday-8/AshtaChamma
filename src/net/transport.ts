@@ -1,0 +1,311 @@
+import { DEFAULT_ENTRY_POLICY, DEFAULT_EXTRA_TURN_POLICY } from '../game/entryEngine';
+import { applyAction, createGame } from '../game/gameEngine';
+import { buildSeats, type SetupRequest } from '../game/playerConfig';
+import type { ClientAction, GameConfig, GameState } from '../game/types';
+import type { CreateRoomResponse, ServerMessage, ClientMessage } from './protocol';
+
+export interface RoomInfo {
+  roomId: string;
+  seat: number | null;
+  token: string | null;
+}
+
+export interface RoomUpdate {
+  state: GameState;
+  claimedSeats: number[];
+  waitingFor: number[];
+}
+
+/**
+ * PRD 11.2: the game engine never depends on a specific transport.
+ * LocalGameTransport runs in the browser. WebSocketTransport talks to the room server.
+ */
+export interface GameTransport {
+  createRoom(setup: SetupRequest): Promise<RoomInfo>;
+  joinRoom(roomId: string, token?: string | null): Promise<RoomInfo>;
+  leaveRoom(): Promise<void>;
+  sendMove(action: ClientAction, expectedVersion: number): void;
+  subscribeToUpdates(callback: (update: RoomUpdate) => void): () => void;
+  subscribeToErrors(callback: (message: string) => void): () => void;
+  currentState(): GameState | null;
+  disconnect(): Promise<void>;
+}
+
+type Listener<T> = (value: T) => void;
+
+function emitTo<T>(listeners: Set<Listener<T>>, value: T) {
+  listeners.forEach((l) => l(value));
+}
+
+/** The seat that is acting for a local action: whoever holds the device. */
+function actingSeatFor(state: GameState, action: ClientAction): number {
+  switch (action.type) {
+    case 'THROW':
+    case 'MOVE':
+    case 'ENTER':
+      return state.currentSeat;
+    case 'ACK_PASS':
+      return state.passTo ?? state.currentSeat;
+    case 'TEST_FINISH_COIN': {
+      const coin = state.coins.find((c) => c.id === action.coinId);
+      return coin ? coin.seat : state.currentSeat;
+    }
+  }
+}
+
+export interface LocalSettings {
+  allowTestThrows: boolean;
+}
+
+export class LocalGameTransport implements GameTransport {
+  private state: GameState | null;
+  private updateListeners = new Set<Listener<RoomUpdate>>();
+  private errorListeners = new Set<Listener<string>>();
+  private readonly allowTestThrows: boolean;
+
+  constructor(options: { state?: GameState | null; allowTestThrows?: boolean } = {}) {
+    this.state = options.state ?? null;
+    this.allowTestThrows = options.allowTestThrows ?? true;
+  }
+
+  async createRoom(setup: SetupRequest): Promise<RoomInfo> {
+    const config: GameConfig = {
+      seats: buildSeats(setup),
+      entryPolicy: DEFAULT_ENTRY_POLICY,
+      extraTurnPolicy: DEFAULT_EXTRA_TURN_POLICY,
+      allowTestThrows: this.allowTestThrows,
+      passDevice: false, // the turn switches instantly; no pass dialog
+      teamMode: setup.teamMode,
+    };
+    this.state = createGame(config);
+    this.emit();
+    return { roomId: 'local', seat: null, token: null };
+  }
+
+  async joinRoom(): Promise<RoomInfo> {
+    throw new Error('Local games do not have rooms. Use online play to join a room.');
+  }
+
+  async leaveRoom(): Promise<void> {
+    this.state = null;
+  }
+
+  sendMove(action: ClientAction, expectedVersion: number): void {
+    if (!this.state) {
+      emitTo(this.errorListeners, 'No game is running.');
+      return;
+    }
+    if (expectedVersion !== this.state.version) {
+      emitTo(this.errorListeners, 'The board changed. Please try again.');
+      return;
+    }
+    const seat = actingSeatFor(this.state, action);
+    const result = applyAction(this.state, { ...action, seat });
+    if (!result.ok) {
+      emitTo(this.errorListeners, result.error);
+      return;
+    }
+    this.state = result.state;
+    this.emit();
+  }
+
+  subscribeToUpdates(callback: Listener<RoomUpdate>): () => void {
+    this.updateListeners.add(callback);
+    if (this.state) callback(this.update());
+    return () => this.updateListeners.delete(callback);
+  }
+
+  subscribeToErrors(callback: Listener<string>): () => void {
+    this.errorListeners.add(callback);
+    return () => this.errorListeners.delete(callback);
+  }
+
+  currentState(): GameState | null {
+    return this.state;
+  }
+
+  async disconnect(): Promise<void> {
+    this.updateListeners.clear();
+    this.errorListeners.clear();
+  }
+
+  private update(): RoomUpdate {
+    const state = this.state as GameState;
+    return {
+      state,
+      claimedSeats: state.config.seats.map((s) => s.seat),
+      waitingFor: [],
+    };
+  }
+
+  private emit() {
+    if (!this.state) return;
+    const update = this.update();
+    emitTo(this.updateListeners, update);
+  }
+}
+
+const TOKEN_KEY_PREFIX = 'chintapikkala.room.';
+
+export function tokenKey(roomId: string): string {
+  return `${TOKEN_KEY_PREFIX}${roomId}`;
+}
+
+export function rememberRoomToken(roomId: string, seat: number, token: string): void {
+  try {
+    window.localStorage.setItem(tokenKey(roomId), JSON.stringify({ seat, token }));
+  } catch {
+    // Storage disabled: reconnecting will need the invite link again.
+  }
+}
+
+export function recallRoomToken(roomId: string): string | null {
+  try {
+    const raw = window.localStorage.getItem(tokenKey(roomId));
+    if (!raw) return null;
+    return (JSON.parse(raw) as { token: string }).token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Browser client for the room server. Reconnects automatically using the
+ * stored seat token, so a page refresh or a dropped network does not lose the seat.
+ */
+export class WebSocketTransport implements GameTransport {
+  private socket: WebSocket | null = null;
+  private roomId: string | null = null;
+  private seat: number | null = null;
+  private token: string | null = null;
+  private closedByUser = false;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private state: GameState | null = null;
+  private lastUpdate: RoomUpdate | null = null;
+  private updateListeners = new Set<Listener<RoomUpdate>>();
+  private errorListeners = new Set<Listener<string>>();
+
+  constructor(
+    private readonly apiBase: string,
+    private readonly wsBase: string,
+  ) {}
+
+  async createRoom(setup: SetupRequest): Promise<RoomInfo> {
+    const res = await fetch(`${this.apiBase}/api/rooms`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(setup),
+    });
+    if (!res.ok) throw new Error(`Could not create the room (${res.status}).`);
+    const body = (await res.json()) as CreateRoomResponse;
+    return this.joinRoom(body.roomId);
+  }
+
+  joinRoom(roomId: string, token?: string | null): Promise<RoomInfo> {
+    this.roomId = roomId;
+    this.closedByUser = false;
+    this.token = token ?? recallRoomToken(roomId);
+    return new Promise<RoomInfo>((resolve, reject) => {
+      let settled = false;
+      const onWelcome = (info: RoomInfo) => {
+        if (!settled) {
+          settled = true;
+          resolve(info);
+        }
+      };
+      this.connect((info) => onWelcome(info), (err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      });
+    });
+  }
+
+  private connect(onWelcome: (info: RoomInfo) => void, onFail: (err: Error) => void) {
+    if (!this.roomId) return;
+    const socket = new WebSocket(`${this.wsBase}/api/rooms/${this.roomId}/ws`);
+    this.socket = socket;
+
+    socket.onopen = () => {
+      const join: ClientMessage = { type: 'join', token: this.token ?? undefined };
+      socket.send(JSON.stringify(join));
+    };
+
+    socket.onmessage = (event) => {
+      let message: ServerMessage;
+      try {
+        message = JSON.parse(String(event.data)) as ServerMessage;
+      } catch {
+        return;
+      }
+      if (message.type === 'welcome') {
+        this.seat = message.seat;
+        this.token = message.token;
+        rememberRoomToken(message.roomId, message.seat, message.token);
+        onWelcome({ roomId: message.roomId, seat: message.seat, token: message.token });
+      } else if (message.type === 'state') {
+        this.state = message.state;
+        const update: RoomUpdate = {
+          state: message.state,
+          claimedSeats: message.claimedSeats,
+          waitingFor: message.waitingFor,
+        };
+        this.lastUpdate = update;
+        emitTo(this.updateListeners, update);
+      } else if (message.type === 'error') {
+        emitTo(this.errorListeners, message.message);
+      }
+    };
+
+    socket.onerror = () => onFail(new Error('Could not reach the game server.'));
+
+    socket.onclose = () => {
+      if (this.closedByUser) return;
+      // Try again after a short delay, keeping the same seat token.
+      this.reconnectTimer = setTimeout(() => {
+        this.connect(() => undefined, () => undefined);
+      }, 1500);
+    };
+  }
+
+  sendMove(action: ClientAction, expectedVersion: number): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      emitTo(this.errorListeners, 'Not connected to the game. Reconnecting…');
+      return;
+    }
+    const message: ClientMessage = { type: 'action', expectedVersion, action };
+    this.socket.send(JSON.stringify(message));
+  }
+
+  subscribeToUpdates(callback: Listener<RoomUpdate>): () => void {
+    this.updateListeners.add(callback);
+    // A state message may arrive before the screen subscribes, so replay the latest one.
+    if (this.lastUpdate) callback(this.lastUpdate);
+    return () => this.updateListeners.delete(callback);
+  }
+
+  subscribeToErrors(callback: Listener<string>): () => void {
+    this.errorListeners.add(callback);
+    return () => this.errorListeners.delete(callback);
+  }
+
+  currentState(): GameState | null {
+    return this.state;
+  }
+
+  mySeat(): number | null {
+    return this.seat;
+  }
+
+  async leaveRoom(): Promise<void> {
+    await this.disconnect();
+  }
+
+  async disconnect(): Promise<void> {
+    this.closedByUser = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.socket?.close();
+    this.socket = null;
+  }
+}

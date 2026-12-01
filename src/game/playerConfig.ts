@@ -1,0 +1,82 @@
+import { HOME_SIDES, type HomeSide } from './boardConfig';
+
+export type SeatKind = 'human' | 'bot';
+export type BotLevel = 'easy' | 'normal' | 'hard';
+export type SeatCount = 2 | 3 | 4;
+
+export const COINS_PER_SEAT = 7;
+export const BOT_LEVELS: readonly BotLevel[] = ['easy', 'normal', 'hard'];
+
+/**
+ * Home sides used for each seat count (PRD section 4.2 asks for a documented,
+ * consistent allocation). Seat 1 is always the top home.
+ * PENDING GATE G4: the owner should confirm this allocation.
+ */
+export const SEAT_SIDES: Readonly<Record<SeatCount, readonly HomeSide[]>> = {
+  2: ['top', 'bottom'],
+  3: ['top', 'right', 'bottom'],
+  4: HOME_SIDES,
+};
+
+export const SEAT_COLORS: readonly string[] = ['#b03a2e', '#1f618d', '#1e8449', '#b9770e'];
+
+export interface SeatConfig {
+  seat: number; // 0-based index into the turn order
+  name: string;
+  kind: SeatKind;
+  botLevel: BotLevel;
+  side: HomeSide;
+  teamId: string | null;
+}
+
+export interface SetupRequest {
+  totalSeats: SeatCount;
+  humanCount: number;
+  names: string[];
+  botLevel: BotLevel;
+  teamMode: boolean;
+}
+
+export function botCountFor(totalSeats: number, humanCount: number): number {
+  if (!Number.isInteger(humanCount) || humanCount < 1 || humanCount > totalSeats) {
+    throw new Error(`Human players must be between 1 and ${totalSeats}.`);
+  }
+  return totalSeats - humanCount;
+}
+
+export function defaultSeatName(seat: number, kind: SeatKind): string {
+  return kind === 'bot' ? `Bot ${seat + 1}` : `Player ${seat + 1}`;
+}
+
+export function validateSetup(req: SetupRequest): string[] {
+  const problems: string[] = [];
+  if (![2, 3, 4].includes(req.totalSeats)) problems.push('Total seats must be 2, 3 or 4.');
+  if (req.humanCount < 1 || req.humanCount > req.totalSeats) {
+    problems.push(`Human players must be between 1 and ${req.totalSeats}.`);
+  }
+  if (!BOT_LEVELS.includes(req.botLevel)) problems.push('Unknown bot level.');
+  if (req.teamMode) {
+    problems.push('Team Up rules are pending owner confirmation (PRD section 4.5).');
+  }
+  if (req.teamMode && req.totalSeats !== 4) problems.push('Team Up needs 4 seats.');
+  return problems;
+}
+
+/** Humans take the first seats. Bots fill the rest. */
+export function buildSeats(req: SetupRequest): SeatConfig[] {
+  const problems = validateSetup(req);
+  if (problems.length) throw new Error(problems.join(' '));
+  const sides = SEAT_SIDES[req.totalSeats];
+  return sides.map((side, seat) => {
+    const kind: SeatKind = seat < req.humanCount ? 'human' : 'bot';
+    const typed = (req.names[seat] ?? '').trim();
+    return {
+      seat,
+      name: typed || defaultSeatName(seat, kind),
+      kind,
+      botLevel: req.botLevel,
+      side,
+      teamId: req.teamMode ? (seat % 2 === 0 ? 'A' : 'B') : null,
+    };
+  });
+}

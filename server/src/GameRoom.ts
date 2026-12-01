@@ -1,0 +1,187 @@
+import { RoomCore, type RoomCreateRequest, type RoomData } from './roomCore';
+import type { ClientMessage, ServerMessage } from '../../src/net/protocol';
+
+/** Rooms with no activity for this long are deleted (PRD 11.5). */
+const IDLE_MS = 24 * 60 * 60 * 1000;
+/** Bots play instantly. */
+const BOT_DELAY_MS = 0;
+const STORAGE_KEY = 'room';
+
+interface Env {
+  GAME_ROOM: DurableObjectNamespace;
+}
+
+/**
+ * Durable Object: one instance per room. It keeps the room's state, accepts
+ * WebSocket connections, and broadcasts state. All rule checks happen in RoomCore.
+ */
+export class GameRoom {
+  private room: RoomCore | null = null;
+  private sessions = new Map<WebSocket, string | undefined>();
+  private botTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly ctx: DurableObjectState,
+    private readonly env: Env,
+  ) {
+    void this.env;
+  }
+
+  private async load(): Promise<RoomCore | null> {
+    if (!this.room) {
+      const data = await this.ctx.storage.get<RoomData>(STORAGE_KEY);
+      if (data) this.room = RoomCore.fromData(data);
+    }
+    return this.room;
+  }
+
+  private async save(): Promise<void> {
+    if (!this.room) return;
+    await this.ctx.storage.put(STORAGE_KEY, this.room.snapshot());
+    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/create' && request.method === 'POST') {
+      if (this.room || (await this.load())) {
+        return json({ error: 'Room already exists.' }, 409);
+      }
+      try {
+        const body = (await request.json()) as RoomCreateRequest;
+        this.room = RoomCore.create(body);
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : 'Bad room settings.' }, 400);
+      }
+      await this.save();
+      return json({ roomId: this.room.roomId() }, 200);
+    }
+
+    if (url.pathname === '/ws') {
+      if (request.headers.get('Upgrade') !== 'websocket') {
+        return new Response('Expected a WebSocket upgrade.', { status: 426 });
+      }
+      if (!(await this.load())) return json({ error: 'Room not found.' }, 404);
+
+      const pair = new WebSocketPair();
+      const client = pair[0];
+      const server = pair[1];
+      server.accept();
+      this.sessions.set(server, undefined);
+
+      server.addEventListener('message', (event) => {
+        void this.onMessage(server, String(event.data));
+      });
+      server.addEventListener('close', () => {
+        this.sessions.delete(server);
+      });
+      server.addEventListener('error', () => {
+        this.sessions.delete(server);
+      });
+
+      return new Response(null, { status: 101, webSocket: client });
+    }
+
+    return json({ error: 'Not found.' }, 404);
+  }
+
+  private async onMessage(ws: WebSocket, raw: string): Promise<void> {
+    const room = await this.load();
+    if (!room) {
+      this.send(ws, { type: 'error', message: 'Room not found.' });
+      return;
+    }
+
+    let message: ClientMessage;
+    try {
+      message = JSON.parse(raw) as ClientMessage;
+    } catch {
+      this.send(ws, { type: 'error', message: 'Could not read that message.' });
+      return;
+    }
+
+    if (message.type === 'join') {
+      const joined = room.join(message.token);
+      if (!joined.ok) {
+        this.send(ws, { type: 'error', message: joined.error });
+        return;
+      }
+      this.sessions.set(ws, joined.token);
+      await this.save();
+      this.send(ws, { type: 'welcome', roomId: room.roomId(), seat: joined.seat, token: joined.token });
+      this.broadcast();
+      this.ensureBotTurn();
+      return;
+    }
+
+    if (message.type === 'action') {
+      const token = this.sessions.get(ws);
+      const result = room.actionFor(token, message.expectedVersion, message.action);
+      if (!result.ok) {
+        this.send(ws, { type: 'error', message: result.error });
+        return;
+      }
+      await this.save();
+      this.broadcast();
+      this.ensureBotTurn();
+    }
+  }
+
+  private ensureBotTurn(): void {
+    if (this.botTimer || !this.room?.needsBotStep()) return;
+    this.botTimer = setTimeout(() => {
+      this.botTimer = null;
+      void this.runBotStep();
+    }, BOT_DELAY_MS);
+  }
+
+  private async runBotStep(): Promise<void> {
+    const room = await this.load();
+    if (!room || !room.botStep()) return;
+    await this.save();
+    this.broadcast();
+    this.ensureBotTurn();
+  }
+
+  private broadcast(): void {
+    const room = this.room;
+    if (!room) return;
+    const message: ServerMessage = {
+      type: 'state',
+      state: room.state(),
+      claimedSeats: room.claimedSeats(),
+      waitingFor: room.waitingFor(),
+    };
+    for (const ws of this.sessions.keys()) this.send(ws, message);
+  }
+
+  private send(ws: WebSocket, message: ServerMessage): void {
+    try {
+      ws.send(JSON.stringify(message));
+    } catch {
+      this.sessions.delete(ws);
+    }
+  }
+
+  async alarm(): Promise<void> {
+    // Idle room: delete its state and close connections.
+    for (const ws of this.sessions.keys()) {
+      try {
+        ws.close(1000, 'Room expired');
+      } catch {
+        // Already closed.
+      }
+    }
+    this.sessions.clear();
+    this.room = null;
+    await this.ctx.storage.deleteAll();
+  }
+}
+
+function json(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
+  });
+}
