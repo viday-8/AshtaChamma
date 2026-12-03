@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+
 import { vi } from 'vitest';
 import { makeGame, placeCoin } from '../../game/fixtures';
 import type { GameState } from '../../game/types';
@@ -84,8 +85,8 @@ describe('Choosing a number for a coin that can move with two numbers', () => {
   });
 });
 
-describe('A coin tap opens the chooser, even with one legal number', () => {
-  it('a coin with only one legal number does not move until that number is chosen', async () => {
+describe('A coin tap with one legal number', () => {
+  it('a coin with only one legal number moves at once with that number', async () => {
     // Only coin 1 is on the board (index 20, before the roaming wall at 23) and only the 3 is queued:
     // a 3 reaches index 23, so it is the one legal number.
     let g = makeGame({ total: 2, humans: 1 });
@@ -96,8 +97,7 @@ describe('A coin tap opens the chooser, even with one legal number', () => {
       <GameScreen transport={transport} mode="local" mySeat={null} settings={{ ...DEFAULT_SETTINGS, animate: false }} onHome={() => {}} onNewGame={() => {}} />,
     );
     fireEvent.click(await screen.findByRole('button', { name: /coin 1, on the track, can move/ }, { timeout: 4000 }));
-    await screen.findByRole('group', { name: 'Choose a number to move this coin' }, { timeout: 2000 });
-    expect(transport.sendMove).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /^3: Coin 1 moves 3 steps$/ })).toBeTruthy();
+    await waitFor(() => expect(transport.sendMove).toHaveBeenCalledWith(expect.objectContaining({ type: 'MOVE', coinId: 's0-c0', value: 3 }), 0));
+    expect(screen.queryByRole('group', { name: 'Choose a number to move this coin' })).toBeNull();
   });
 });

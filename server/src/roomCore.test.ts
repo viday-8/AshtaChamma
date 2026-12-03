@@ -162,3 +162,36 @@ describe('Persistence round trip', () => {
     expect(copy.join(p1.token).ok && copy.join(p1.token)).toBeTruthy();
   });
 });
+
+describe('Player names when joining', () => {
+  const twoPlayers = { roomId: 'NAME01', totalSeats: 2 as const, humanCount: 2, names: [], botLevel: 'mixed' as const, teamMode: false };
+
+  it('the name typed on joining becomes that seat\'s name, in the game state too', () => {
+    const room = RoomCore.create(twoPlayers);
+    const host = room.join(undefined, 'Asha');
+    const guest = room.join(undefined, '  Ravi   K ');
+    expect(host.ok && guest.ok).toBe(true);
+    const seats = room.state().config.seats;
+    expect(seats[0].name).toBe('Asha');
+    expect(seats[1].name).toBe('Ravi K');
+    // The room's own config is updated too, so a stored room keeps the names.
+    expect(room.snapshot().config.seats[1].name).toBe('Ravi K');
+  });
+
+  it('refuses a name another player in the room already uses (any letter case)', () => {
+    const room = RoomCore.create(twoPlayers);
+    expect(room.join(undefined, 'Asha').ok).toBe(true);
+    const again = room.join(undefined, 'asha');
+    expect(again.ok).toBe(false);
+    expect(room.waitingFor()).toEqual([1]);
+  });
+
+  it('a returning player keeps their seat and name with their token', () => {
+    const room = RoomCore.create(twoPlayers);
+    const host = room.join(undefined, 'Asha');
+    if (!host.ok) throw new Error('join failed');
+    const back = room.join(host.token, 'Someone else');
+    expect(back.ok && back.seat).toBe(0);
+    expect(room.state().config.seats[0].name).toBe('Asha');
+  });
+});

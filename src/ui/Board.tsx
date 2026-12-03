@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react';
 import { HOME_SIDE_TURNS, SAFE_CELL_IDS, isSafeCell, type HomeSide } from '../game/boardConfig';
-import { allCellIds, idToCell } from '../game/coords';
 import { FINISHED_INDEX, LAST_TRACK_INDEX, routeForSide } from '../game/pathConfig';
 import { SEAT_COLORS } from '../game/playerConfig';
 import type { Coin } from '../game/types';
@@ -303,16 +302,6 @@ export function Board({
           );
         })}
       </g>
-
-      {/* Cell IDs, for orientation */}
-      {allCellIds().map((id) => {
-        const { col, row } = idToCell(id);
-        return (
-          <text key={`lbl-${id}`} x={gx + col * CELL + 4} y={gy + row * CELL + 12} className="cell-label" style={upright}>
-            {id}
-          </text>
-        );
-      })}
 
       {/* Safe-cell X marks, drawn in chalk too */}
       <g filter="url(#chalk)">

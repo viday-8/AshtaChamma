@@ -21,8 +21,10 @@ export interface RoomUpdate {
  * LocalGameTransport runs in the browser. WebSocketTransport talks to the room server.
  */
 export interface GameTransport {
-  createRoom(setup: SetupRequest): Promise<RoomInfo>;
-  joinRoom(roomId: string, token?: string | null): Promise<RoomInfo>;
+  /** Online: creates the room and joins it as the first player, under `name`. */
+  createRoom(setup: SetupRequest, name?: string): Promise<RoomInfo>;
+  /** Online: joins a room. A new player gives `name`; a returning player uses the stored seat token. */
+  joinRoom(roomId: string, token?: string | null, name?: string): Promise<RoomInfo>;
   leaveRoom(): Promise<void>;
   sendMove(action: ClientAction, expectedVersion: number): void;
   subscribeToUpdates(callback: (update: RoomUpdate) => void): () => void;
@@ -179,6 +181,8 @@ export class WebSocketTransport implements GameTransport {
   private seat: number | null = null;
   private token: string | null = null;
   private closedByUser = false;
+  /** The name typed by a new player, sent when joining. */
+  private name: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private state: GameState | null = null;
   private lastUpdate: RoomUpdate | null = null;
@@ -190,20 +194,35 @@ export class WebSocketTransport implements GameTransport {
     private readonly wsBase: string,
   ) {}
 
-  async createRoom(setup: SetupRequest): Promise<RoomInfo> {
-    const res = await fetch(`${this.apiBase}/api/rooms`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(setup),
-    });
-    if (!res.ok) throw new Error(`Could not create the room (${res.status}).`);
+  async createRoom(setup: SetupRequest, name?: string): Promise<RoomInfo> {
+    let res: Response;
+    try {
+      res = await fetch(`${this.apiBase}/api/rooms`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(setup),
+      });
+    } catch {
+      throw new Error(
+        this.apiBase.includes('localhost')
+          ? `The local room server is not running. Start it with "npm run api:dev" in a second terminal, then try again.`
+          : this.apiBase
+          ? `Could not reach the game server at ${this.apiBase}. Check that the Worker is deployed and that this build points at its address.`
+          : 'This build has no game server address (VITE_API_URL is not set), so online play cannot reach the server.',
+      );
+    }
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(detail?.error ?? `Could not create the room (${res.status}).`);
+    }
     const body = (await res.json()) as CreateRoomResponse;
-    return this.joinRoom(body.roomId);
+    return this.joinRoom(body.roomId, null, name);
   }
 
-  joinRoom(roomId: string, token?: string | null): Promise<RoomInfo> {
+  joinRoom(roomId: string, token?: string | null, name?: string): Promise<RoomInfo> {
     this.roomId = roomId;
     this.closedByUser = false;
+    this.name = name?.trim() ? name.trim() : null;
     this.token = token ?? recallRoomToken(roomId);
     return new Promise<RoomInfo>((resolve, reject) => {
       let settled = false;
@@ -226,9 +245,11 @@ export class WebSocketTransport implements GameTransport {
     if (!this.roomId) return;
     const socket = new WebSocket(`${this.wsBase}/api/rooms/${this.roomId}/ws`);
     this.socket = socket;
+    // Until the server has welcomed this player, a failure is a failed join, not a dropped connection.
+    let welcomed = false;
 
     socket.onopen = () => {
-      const join: ClientMessage = { type: 'join', token: this.token ?? undefined };
+      const join: ClientMessage = { type: 'join', token: this.token ?? undefined, name: this.name ?? undefined };
       socket.send(JSON.stringify(join));
     };
 
@@ -240,6 +261,7 @@ export class WebSocketTransport implements GameTransport {
         return;
       }
       if (message.type === 'welcome') {
+        welcomed = true;
         this.seat = message.seat;
         this.token = message.token;
         rememberRoomToken(message.roomId, message.seat, message.token);
@@ -254,14 +276,28 @@ export class WebSocketTransport implements GameTransport {
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);
       } else if (message.type === 'error') {
+        if (!welcomed) {
+          // The join was refused (full room, name taken, unknown room): stop, and report it.
+          this.closedByUser = true;
+          socket.close();
+          onFail(new Error(message.message));
+          return;
+        }
         emitTo(this.errorListeners, message.message);
       }
     };
 
-    socket.onerror = () => onFail(new Error('Could not reach the game server.'));
+    socket.onerror = () => {
+      if (!welcomed) onFail(new Error('Could not reach the game server.'));
+    };
 
     socket.onclose = () => {
       if (this.closedByUser) return;
+      if (!welcomed) {
+        // The room could not be opened at all (for example, it does not exist): do not keep retrying.
+        onFail(new Error('That room was not found, or the game server is not reachable.'));
+        return;
+      }
       // Try again after a short delay, keeping the same seat token.
       this.reconnectTimer = setTimeout(() => {
         this.connect(() => undefined, () => undefined);

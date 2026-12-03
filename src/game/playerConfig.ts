@@ -45,6 +45,14 @@ export function botCountFor(totalSeats: number, humanCount: number): number {
   return totalSeats - humanCount;
 }
 
+/** Longest name a player can type. */
+export const MAX_NAME_LENGTH = 16;
+
+/** A typed name, tidied: single spaces, trimmed, and at most MAX_NAME_LENGTH characters. */
+export function cleanPlayerName(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH);
+}
+
 export function defaultSeatName(seat: number, kind: SeatKind): string {
   return kind === 'bot' ? `Bot ${seat + 1}` : `Player ${seat + 1}`;
 }

@@ -2,7 +2,7 @@ import { chooseBotAction, chooseBotThrow } from '../../src/game/botEngine';
 import { actionForMove } from '../../src/game/movementEngine';
 import { DEFAULT_ENTRY_POLICY, DEFAULT_EXTRA_TURN_POLICY } from '../../src/game/entryEngine';
 import { applyAction, createGame } from '../../src/game/gameEngine';
-import { buildSeats, validateSetup, type SetupRequest } from '../../src/game/playerConfig';
+import { buildSeats, cleanPlayerName, validateSetup, type SetupRequest } from '../../src/game/playerConfig';
 import { rollSeeds } from '../../src/game/seedEngine';
 import type { ClientAction, GameConfig, GameState } from '../../src/game/types';
 
@@ -87,16 +87,38 @@ export class RoomCore {
     return this.humanSeats().filter((seat) => !claimed.has(seat));
   }
 
-  join(token: string | undefined, now: number = Date.now()): Result<{ seat: number; token: string }> {
+  /**
+   * A player joins. A known token gets its seat back. A new player takes the first open human seat,
+   * and the name they typed becomes that seat's name (names must be unique in the room).
+   */
+  join(token: string | undefined, name?: string, now: number = Date.now()): Result<{ seat: number; token: string }> {
     this.data.lastActiveAt = now;
     if (token !== undefined && this.data.tokens[token] !== undefined) {
       return { ok: true, seat: this.data.tokens[token], token };
     }
     const open = this.waitingFor()[0];
     if (open === undefined) return { ok: false, error: 'This room is full.' };
+    const typed = cleanPlayerName(name ?? '');
+    if (typed) {
+      const taken = this.data.config.seats.some(
+        (s) => this.claimedSeats().includes(s.seat) && s.name.toLowerCase() === typed.toLowerCase(),
+      );
+      if (taken) return { ok: false, error: 'That name is already taken in this room. Pick another.' };
+      this.setSeatName(open, typed);
+    }
     const newToken = generateToken();
     this.data.tokens[newToken] = open;
     return { ok: true, seat: open, token: newToken };
+  }
+
+  /** Sets a seat's name in both the room config and the game state (they are separate copies once stored). */
+  private setSeatName(seat: number, name: string): void {
+    const rename = (seats: GameConfig['seats']) => seats.map((s) => (s.seat === seat ? { ...s, name } : s));
+    this.data.config = { ...this.data.config, seats: rename(this.data.config.seats) };
+    this.data.game = {
+      ...this.data.game,
+      config: { ...this.data.game.config, seats: rename(this.data.game.config.seats) },
+    };
   }
 
   actionFor(token: string | undefined, expectedVersion: number, action: ClientAction, now: number = Date.now()): Result {

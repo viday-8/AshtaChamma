@@ -102,7 +102,7 @@ export class GameRoom {
     }
 
     if (message.type === 'join') {
-      const joined = room.join(message.token);
+      const joined = room.join(message.token, message.name);
       if (!joined.ok) {
         this.send(ws, { type: 'error', message: joined.error });
         return;

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { GameScreen } from './ui/screens/GameScreen';
 import { SetupScreen } from './ui/screens/SetupScreen';
-import { OnlineScreen } from './ui/screens/OnlineScreen';
+import { OnlineEntry, OnlineLobby } from './ui/screens/OnlineScreen';
 import { BoardPreviewScreen, HistoryScreen, HomeScreen, HowToPlayScreen, SettingsScreen } from './ui/screens/InfoScreens';
-import { LocalGameTransport, WebSocketTransport, type GameTransport } from './net/transport';
+import { LocalGameTransport, recallRoomToken, WebSocketTransport, type GameTransport } from './net/transport';
 import { clearGame, loadGame, loadSettings, rememberNames, saveSettings, type Settings } from './persist/store';
 import type { SetupRequest } from './game/playerConfig';
 import { DevItems } from './ui/DevMenu';
@@ -17,11 +17,15 @@ const WS_BASE: string = API_BASE
   ? API_BASE.replace(/^http/, 'ws')
   : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`;
 
+/** Online play is two human players, no bots. */
+const ONLINE_SETUP: SetupRequest = { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false };
+
 type Screen =
   | { name: 'home' }
   | { name: 'setup' }
   | { name: 'teamup' }
   | { name: 'online' }
+  | { name: 'lobby'; transport: GameTransport; roomId: string; seat: number | null; link: string }
   | { name: 'preview' }
   | { name: 'history' }
   | { name: 'howto' }
@@ -30,6 +34,11 @@ type Screen =
 
 function roomFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get('room');
+}
+
+/** The link another player opens to join this room. */
+function inviteLink(roomId: string): string {
+  return `${window.location.origin}${window.location.pathname}?room=${roomId}`;
 }
 
 export default function App() {
@@ -45,7 +54,7 @@ export default function App() {
 
   const home = () => {
     setError(null);
-    if (screen.name === 'game' && screen.mode === 'online') {
+    if ((screen.name === 'game' && screen.mode === 'online') || screen.name === 'lobby') {
       void screen.transport.disconnect();
       window.history.replaceState(null, '', window.location.pathname);
     }
@@ -89,15 +98,15 @@ export default function App() {
     }, GAME_EXIT_MS);
   };
 
-  const createOnline = async (req: SetupRequest) => {
+  /** Creates a two-player room; the creator is the first player. Then the lobby waits for the other. */
+  const createOnline = async (name: string) => {
     setBusy(true);
     setError(null);
     try {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
-      const info = await transport.createRoom(req);
-      const invite = `${window.location.origin}${window.location.pathname}?room=${info.roomId}`;
+      const info = await transport.createRoom(ONLINE_SETUP, name);
       window.history.replaceState(null, '', `?room=${info.roomId}`);
-      navigate({ name: 'game', transport, mode: 'online', mySeat: info.seat, inviteLink: invite });
+      navigate({ name: 'lobby', transport, roomId: info.roomId, seat: info.seat, link: inviteLink(info.roomId) });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the room.');
     } finally {
@@ -105,21 +114,34 @@ export default function App() {
     }
   };
 
-  const joinOnline = async (roomId: string) => {
+  /** Joins by code. A player who opened the room before on this device gets their seat back (no name needed). */
+  const joinOnline = async (roomId: string, name: string) => {
     setBusy(true);
     setError(null);
     try {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
-      const info = await transport.joinRoom(roomId);
-      const invite = `${window.location.origin}${window.location.pathname}?room=${roomId}`;
+      const info = await transport.joinRoom(roomId, undefined, name);
       window.history.replaceState(null, '', `?room=${roomId}`);
-      navigate({ name: 'game', transport, mode: 'online', mySeat: info.seat, inviteLink: invite });
+      navigate({ name: 'lobby', transport, roomId, seat: info.seat, link: inviteLink(roomId) });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not join the room.');
     } finally {
       setBusy(false);
     }
   };
+
+  // The room is full of players: the game starts.
+  const startOnline = (lobby: Extract<Screen, { name: 'lobby' }>) => {
+    navigate({ name: 'game', transport: lobby.transport, mode: 'online', mySeat: lobby.seat, inviteLink: lobby.link });
+  };
+
+  // Opened from an invite link on a device that already has a seat in that room: rejoin it straight away.
+  useEffect(() => {
+    const code = roomFromUrl();
+    if (code && recallRoomToken(code)) void joinOnline(code, '');
+    // Runs once, on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (devCrash) throw new Error('Deliberate test crash (developer tools)');
 
@@ -147,6 +169,7 @@ export default function App() {
   );
   // Screens without their own bar get one: Home on the left, the menu (with developer tools) on the right.
   const hasOwnBar = screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup';
+  // The lobby has its own "Leave room" button, so it does not need the top bar.
   const page = renderPage();
   return (
     <>
@@ -194,13 +217,25 @@ export default function App() {
       );
     case 'online':
       return (
-        <OnlineScreen
-          initialRoomId={roomFromUrl()}
+        <OnlineEntry
+          initialCode={roomFromUrl()}
           onCreate={createOnline}
           onJoin={joinOnline}
           onBack={home}
           error={error}
           busy={busy}
+        />
+      );
+    case 'lobby':
+      return (
+        <OnlineLobby
+          key={screen.roomId}
+          transport={screen.transport}
+          roomId={screen.roomId}
+          seat={screen.seat}
+          link={screen.link}
+          onReady={() => startOnline(screen)}
+          onLeave={home}
         />
       );
     case 'preview':

@@ -587,11 +587,13 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
                       setChoiceCoinId(null);
                       return;
                     }
-                    // Tapping a coin opens its number chooser, listing only the numbers that can move it
-                    // (a number that would overshoot the centre is not offered). Nothing moves until a
-                    // number is chosen. Tapping another coin while a chooser is open moves the chooser to it.
+                    // One legal number for this coin: it is played at once. Several: the chooser opens,
+                    // listing only the legal numbers. Tapping another coin while a chooser is open moves it.
                     const opts = legalMoves.filter((m) => m.coinId === id);
-                    if (opts.length > 0) setChoiceCoinId(id);
+                    if (opts.length === 1) {
+                      setChoiceCoinId(null);
+                      playMove(opts[0]);
+                    } else if (opts.length > 1) setChoiceCoinId(id);
                   }
                 : undefined
             }

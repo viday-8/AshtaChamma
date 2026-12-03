@@ -56,8 +56,6 @@ describe('The kill word', () => {
     );
     expect(screen.queryByText('Kill')).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: /coin 1, on the track, can move/ }, { timeout: 4000 }));
-    // The chooser opens first: the number is chosen there, and only then does the coin move.
-    fireEvent.click(await screen.findByRole('button', { name: /^2: Coin 1 moves 2 steps$/ }, { timeout: 2000 }));
     expect(await screen.findByText('Kill', {}, { timeout: 2000 })).toBeTruthy();
     // Kill word over, once it has flown to the killed player's card and the coin has walked home.
     await waitFor(() => expect(screen.queryByText('Kill')).toBeNull(), { timeout: 5000 });

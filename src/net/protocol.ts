@@ -6,7 +6,7 @@ import type { SetupRequest } from '../game/playerConfig';
  * The server decides the seat from the player's token, never from the client.
  */
 export type ClientMessage =
-  | { type: 'join'; token?: string }
+  | { type: 'join'; token?: string; name?: string }
   | { type: 'action'; expectedVersion: number; action: ClientAction };
 
 export type ServerMessage =

@@ -64,12 +64,22 @@ export default {
       const roomId = newRoomCode();
       const stub = env.GAME_ROOM.get(env.GAME_ROOM.idFromName(roomId));
       const create: RoomCreateRequest = { ...setup, roomId };
-      const res = await stub.fetch('https://room/create', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(create),
-      });
-      if (!res.ok) return json({ error: 'Could not create the room.' }, 500);
+      let res: Response;
+      try {
+        res = await stub.fetch('https://room/create', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(create),
+        });
+      } catch (e) {
+        // Report the failure as a readable JSON reply (with CORS headers), not a bare network error.
+        console.error('Room create failed', e);
+        return json({ error: 'The room server failed to create the room. Try again in a moment.' }, 500);
+      }
+      if (!res.ok) {
+        const detail = (await res.json().catch(() => null)) as { error?: string } | null;
+        return json({ error: detail?.error ?? 'Could not create the room.' }, res.status);
+      }
       const out: CreateRoomResponse = { roomId };
       return json(out, 201);
     }

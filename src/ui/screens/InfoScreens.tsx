@@ -267,15 +267,17 @@ export function HistoryScreen({ onBack }: { onBack: () => void }) {
 }
 
 const RULES: { title: string; text: string }[] = [
-  { title: 'The seven seeds', text: 'Each player has seven coins. Your home is the semicircle on your side of the board.' },
+  { title: 'The seven seeds', text: 'Each player has seven coins, which start at home: the semicircle on your side of the board.' },
   { title: 'Throwing', text: 'Press Throw to toss the seven seeds. Count the cream faces: 0 is 14, 1 is 11, and 2 to 7 score their own number.' },
-  { title: 'Power throws', text: 'Power throws (5, 6, 7, 11, 12, 14) give another throw. Keep throwing until a normal throw (2, 3, 4) comes up.' },
-  { title: 'Drawing coins', text: 'While coins are at home, a power throw must draw them out: 5, 6, 7 and 12 draw one, 11 draws two, 14 draws three.' },
-  { title: 'Opening combo', text: 'With all seven coins at home, a 5 and an 11 (in either order) bring all seven out at once.' },
-  { title: 'Moving', text: 'Numbers are used in the order they were thrown. Click a glowing coin to move it. Coins walk the outer ring.' },
-  { title: 'Kills', text: 'Landing on an opponent on a normal cell kills their coin, and it goes home. A kill gives you another throw.' },
-  { title: 'The pivot', text: 'After a capture, your coins may enter the inner pivot area and go round to the centre D4. Safe X cells cannot be captured on.' },
-  { title: 'Winning', text: 'Bring all seven coins to the centre first. Team Up rules are still pending.' },
+  { title: 'Power and normal numbers', text: 'Power numbers (5, 6, 7, 11, 12, 14) give you another throw. A normal number (2, 3, 4) ends your throwing. Then you use your numbers, in any order you choose.' },
+  { title: 'Coming out of home', text: 'Until all seven of your coins have come out once, a power number brings coins out automatically: 5, 6, 7 and 12 bring out one, 11 brings out two, 14 brings out three. A coin that is killed and goes home again still counts as out.' },
+  { title: 'Opening', text: 'With all seven coins at home, a 5 and an 11 (in either order) bring all seven out at once.' },
+  { title: 'Moving', text: 'Every box is one step. Tap a coin to move it. If only one number fits, it moves at once. If several fit, choose the number. Numbers that would overshoot are not offered.' },
+  { title: 'Before the first kill', text: 'Until you have made a kill, your coins stop on the outer ring. They cannot go into the inner area yet.' },
+  { title: 'Kills', text: 'Landing on an opponent\'s coin on a normal cell kills it, and that coin goes home. A kill gives you another throw. Kills in a row are called Double kill, Triple kill and so on. X cells are safe: no kills there.' },
+  { title: 'The pivot', text: 'After your first kill, your coins may enter the inner area and go round to the centre, D4.' },
+  { title: 'The centre', text: 'The centre is two boxes past C3: C3, then D3, then D4. A coin never stops on D3. The count must be exact: from E4 it takes 7, from C4 it takes 3, from C5 it takes 4, and from C3 it takes 2.' },
+  { title: 'Winning', text: 'Bring all seven of your coins to the centre first. Team Up rules are still pending.' },
 ];
 
 export function HowToPlayScreen({ onBack }: { onBack: () => void }) {

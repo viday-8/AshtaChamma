@@ -123,7 +123,11 @@ export function ThrowField({ seeds, value, kind, viewBox }: ThrowFieldProps) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [seeds]);
+    // The toss plays once, when this field is mounted. The screen remounts it (with a new key) for each
+    // new throw. Other changes to the seeds (the turn moving on, the board turning) only move them and
+    // must not toss them again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const brightCount = seeds.filter((s) => s.bright).length;
   // Shadows under seeds in the air, to make the height read.

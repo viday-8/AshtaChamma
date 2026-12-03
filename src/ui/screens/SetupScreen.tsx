@@ -4,8 +4,8 @@ import { SEAT_COLORS, SEAT_SIDES, validateSetup, type SeatCount, type SetupReque
 import { loadProfiles } from '../../persist/store';
 
 /** How long the board takes to be chalked while the table is set up, and when Start is pressed. */
-const LIVE_DRAW_MS = 22000;
-const FINISH_DRAW_MS = 1400;
+const LIVE_DRAW_MS = 7000;
+const FINISH_DRAW_MS = 900;
 
 function prefersReduced(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
