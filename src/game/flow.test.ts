@@ -1,6 +1,6 @@
 import { applyAction } from './gameEngine';
 import { makeGame, placeCoin } from './fixtures';
-import { chooseBotMove, chooseBotThrow } from './botEngine';
+import { chooseBotAction, chooseBotMove, chooseBotThrow } from './botEngine';
 import { actionForMove, legalMovesFor } from './movementEngine';
 import { routeForQuarterTurns } from './pathConfig';
 import { isSafeCell } from './boardConfig';
@@ -244,8 +244,7 @@ describe('Randomised full games (robustness)', () => {
         if (!r.ok) throw new Error(`Throw rejected at step ${steps}: ${r.error}`);
         game = r.state;
       } else if (game.phase === 'AWAIT_MOVE') {
-        const value = game.pending[0];
-        const move = chooseBotMove(game, game.currentSeat, value, rand);
+        const move = chooseBotAction(game, game.currentSeat, rand);
         if (!move) throw new Error('AWAIT_MOVE with no legal move from the bot');
         const r = applyAction(game, { ...actionForMove(move), seat: game.currentSeat });
         if (!r.ok) throw new Error(`Move rejected at step ${steps}: ${r.error}`);

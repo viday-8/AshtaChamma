@@ -84,7 +84,8 @@ function Seed({ s, t }: { s: SeedLayout; t: number }) {
   const width = Math.max(0.1, Math.abs(c));
   const front = c >= 0;
   const body = bodyPath(s.rx, s.ry, s.bend);
-  const shade = front ? 1 : 0.72;
+  // Fully opaque on both faces, so the seeds never look faded.
+  const shade = 1;
   const edgeWidth = 0.9 / Math.max(width, 0.35);
   return (
     <g transform={`translate(${st.x} ${st.y}) rotate(${s.tilt}) scale(${st.scale * width}, ${st.scale * (1 - Math.abs(st.sway))})`}>

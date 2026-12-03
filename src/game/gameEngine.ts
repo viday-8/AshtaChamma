@@ -1,5 +1,5 @@
 import { grantsExtraTurn } from './entryEngine';
-import { legalMovesFor, computeMove, drawMove } from './movementEngine';
+import { legalOptions, computeMove, drawMove, mustDraw } from './movementEngine';
 import { isThrowValue, scoreSeeds, SEED_COUNT, isValidSeedResult, throwKind } from './seedEngine';
 import { coinById } from './boardState';
 import { FINISHED_INDEX } from './pathConfig';
@@ -50,6 +50,7 @@ export function createGame(config: GameConfig): GameState {
     pending: [],
     rolling: true,
     owed: false,
+    killThrow: false,
     captures: config.seats.map(() => 0),
     finishedAt: null,
     winner: null,
@@ -59,6 +60,11 @@ export function createGame(config: GameConfig): GameState {
     version: 0,
     log: [{ text: 'Game started.', seat: null }],
   };
+}
+
+/** The coin's number for players (1 to 7), as shown on the board. Cell names are not used in messages. */
+function coinNo(coin: { id: string }): number {
+  return Number(coin.id.split('-c')[1] ?? 0) + 1;
 }
 
 function seatOf(state: GameState, seat: number): SeatConfig {
@@ -102,6 +108,7 @@ function endTurn(state: GameState): GameState {
     turnThrows: [],
     rolling: true,
     owed: false,
+    killThrow: false,
     turnNumber: state.turnNumber + 1,
   };
 }
@@ -121,14 +128,14 @@ function resolveThrow(
   } else if (source.kind === 'test') {
     if (!state.config.allowTestThrows) return fail('Test throws are turned off.');
     if (!isThrowValue(source.value)) return fail('A throw must be one the seeds can produce.');
-    thrown = { value: source.value, faces: null, source: 'test', seat: action.seat };
+    thrown = { value: source.value, faces: null, source: 'test', seat: action.seat, id: state.version + 1 };
   } else {
     if (!isValidSeedResult(source.faces)) {
       return fail(`A seed throw needs exactly ${SEED_COUNT} seeds.`);
     }
     const score = scoreSeeds(source.faces);
     if (score === null) return fail('This seed pattern has no score.');
-    thrown = { value: score, faces: source.faces, source: 'seeds', seat: action.seat };
+    thrown = { value: score, faces: source.faces, source: 'seeds', seat: action.seat, id: state.version + 1 };
   }
 
   const seat = seatOf(state, action.seat);
@@ -137,13 +144,14 @@ function resolveThrow(
     lastThrow: thrown,
     lastHumanSeat: seat.kind === 'human' ? seat.seat : state.lastHumanSeat,
     pending: [...state.pending, thrown.value],
+    killThrow: false,
     turnThrows: [...state.turnThrows, thrown.value],
   };
   next = addLog(next, `${seat.name} threw ${thrown.value} (${throwKind(thrown.value) ?? 'unknown'}).`, seat.seat);
 
   if (grantsExtraTurn(thrown.value, state.config.extraTurnPolicy)) {
     next = addLog(next, `${seat.name} throws again.`, seat.seat);
-    return ok({ ...next, phase: 'AWAIT_THROW', rolling: true });
+    return ok({ ...next, phase: 'AWAIT_THROW', rolling: true, killThrow: false });
   }
   return ok(advance({ ...next, rolling: false }));
 }
@@ -161,7 +169,9 @@ function allCoinsAtHome(state: GameState, seat: number): boolean {
 /** Every home coin comes out onto the home place at once. */
 function drawAllAtOnce(state: GameState): GameState {
   const coins = state.coins.map((c) =>
-    c.seat === state.currentSeat && c.state === 'HOME' ? { ...c, state: 'ON_BOARD' as const, pathIndex: 0 } : c,
+    c.seat === state.currentSeat && c.state === 'HOME'
+      ? { ...c, state: 'ON_BOARD' as const, pathIndex: 0, everDrawn: true }
+      : c,
   );
   return { ...state, coins };
 }
@@ -183,19 +193,27 @@ function advance(state: GameState): GameState {
       if (s.owed) {
         // A capture owed one more throw. It comes after the queued numbers.
         const name = seatOf(s, s.currentSeat).name;
-        return addLog({ ...s, phase: 'AWAIT_THROW', rolling: true, owed: false }, `${name} throws again.`, s.currentSeat);
+        return addLog({ ...s, phase: 'AWAIT_THROW', rolling: true, owed: false, killThrow: true }, `${name} throws again.`, s.currentSeat);
       }
       return endTurn(s);
     }
-    const value = s.pending[0];
-    const mover = seatOf(s, s.currentSeat);
-    const moves = legalMovesFor(s, s.currentSeat, value);
-    if (moves.length === 0) {
-      s = addLog({ ...s, pending: s.pending.slice(1) }, `${mover.name}: ${value} has no legal move.`, mover.seat);
+    // Until all seven coins of a seat have been drawn once, a power number draws a home coin automatically.
+    // After that, a power number is the player's choice, even when a killed coin is back at home.
+    const forced = s.pending.find((value) => mustDraw(s, s.currentSeat, value));
+    if (forced !== undefined) {
+      const plan = drawMove(s, s.currentSeat, forced)!;
+      s = applyMove(s, { ...plan, value: forced });
       continue;
     }
-    if (moves.length === 1) {
-      s = applyMove(s, moves[0]);
+    // Otherwise any queued number may be used, so the choice is over all of them together.
+    const mover = seatOf(s, s.currentSeat);
+    const options = legalOptions(s, s.currentSeat);
+    if (options.length === 0) {
+      s = addLog({ ...s, pending: [] }, `${mover.name} has no legal move with ${s.pending.join(', ')}.`, mover.seat);
+      continue;
+    }
+    if (options.length === 1) {
+      s = applyMove(s, options[0]);
       continue;
     }
     return { ...s, phase: 'AWAIT_MOVE' };
@@ -206,7 +224,11 @@ function advance(state: GameState): GameState {
 function applyMove(state: GameState, move: Move): GameState {
   const next = move.draws ? performDraw(state, move) : performTrackMove(state, move);
   const owed = next.owed || move.capturedCoinId !== null;
-  return finishIfWon({ ...next, pending: next.pending.slice(1), owed, phase: 'AWAIT_MOVE' });
+  // Remove the number that was used (the chosen one), leaving the others.
+  const used = move.value ?? state.pending[0];
+  const idx = next.pending.indexOf(used);
+  const pending = idx >= 0 ? [...next.pending.slice(0, idx), ...next.pending.slice(idx + 1)] : next.pending.slice(1);
+  return finishIfWon({ ...next, pending, owed, phase: 'AWAIT_MOVE' });
 }
 
 function resolveMove(state: GameState, action: Extract<GameAction, { type: 'MOVE' }>): ApplyResult {
@@ -215,22 +237,23 @@ function resolveMove(state: GameState, action: Extract<GameAction, { type: 'MOVE
   const coin = coinById(state, action.coinId);
   if (!coin || coin.seat !== action.seat) return fail('That coin does not belong to you.');
   if (coin.state === 'HOME') return fail('Draw coins to your home place first.');
-  const value = state.pending[0];
-  if (value === undefined) return fail('No throw to use.');
+  const value = action.value ?? state.pending[0];
+  if (value === undefined || !state.pending.includes(value)) return fail('That number is not waiting to be used.');
+  if (mustDraw(state, action.seat, value)) return fail('Draw coins to your home place before moving.');
   const move = computeMove(state, coin, value);
-  if (!move) return fail('That coin cannot move with this throw.');
-  return ok(advance(applyMove(state, move)));
+  if (!move) return fail('That coin cannot move with this number.');
+  return ok(advance(applyMove(state, { ...move, value })));
 }
 
 /** Draws the home coins for an entry throw onto the home place. */
 function resolveEnter(state: GameState, action: Extract<GameAction, { type: 'ENTER' }>): ApplyResult {
   if (state.phase !== 'AWAIT_MOVE') return fail('There is no draw to make right now.');
   if (action.seat !== state.currentSeat) return fail('It is not your turn.');
-  const value = state.pending[0];
-  if (value === undefined) return fail('No throw to use.');
+  const value = action.value ?? state.pending[0];
+  if (value === undefined || !state.pending.includes(value)) return fail('That number is not waiting to be used.');
   const plan = drawMove(state, action.seat, value);
-  if (!plan || !plan.draws) return fail('No coins can be drawn with this throw.');
-  return ok(advance(applyMove(state, plan)));
+  if (!plan || !plan.draws) return fail('No coins can be drawn with this number.');
+  return ok(advance(applyMove(state, { ...plan, value })));
 }
 
 /** Moves one track coin. Assumes the move has already been validated. */
@@ -262,13 +285,14 @@ function performTrackMove(state: GameState, move: Move): GameState {
     const victim = seatOf(next, captured.seat);
     next = addLog(
       next,
-      `${mover.name} captured ${victim.name}'s coin on ${move.destinationId}. It returns home.`,
+      `${mover.name} killed ${victim.name}'s coin ${coinNo(captured)}. It goes home.`,
       mover.seat,
     );
   } else if (move.finishes) {
     next = addLog(next, `${mover.name} brought a coin to the centre.`, mover.seat);
   } else {
-    next = addLog(next, `${mover.name} moved to ${move.destinationId}.`, mover.seat);
+    const steps = move.value ?? move.to - move.from;
+    next = addLog(next, `${mover.name} moved coin ${coinNo(coin)} ${steps} steps.`, mover.seat);
   }
   return next;
 }
@@ -280,7 +304,7 @@ function performDraw(state: GameState, plan: Move): GameState {
   const captured = plan.capturedCoinId ? coinById(state, plan.capturedCoinId) : undefined;
   const drawn = new Set(draws);
   const coins = state.coins.map((c) => {
-    if (drawn.has(c.id)) return { ...c, state: 'ON_BOARD' as const, pathIndex: plan.to };
+    if (drawn.has(c.id)) return { ...c, state: 'ON_BOARD' as const, pathIndex: plan.to, everDrawn: true };
     if (captured && c.id === captured.id) return { ...c, state: 'HOME' as const, pathIndex: -1 };
     return c;
   });
@@ -289,7 +313,7 @@ function performDraw(state: GameState, plan: Move): GameState {
   next = addLog(next, `${mover.name} drew ${draws.length} coin(s) to the home place.`, mover.seat);
   if (captured) {
     const victim = seatOf(next, captured.seat);
-    next = addLog(next, `${mover.name} captured ${victim.name}'s coin on ${plan.destinationId}.`, mover.seat);
+    next = addLog(next, `${mover.name} killed ${victim.name}'s coin ${coinNo(captured)}.`, mover.seat);
   }
   return next;
 }

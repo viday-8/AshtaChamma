@@ -2,7 +2,7 @@ import { isSafeCell } from './boardConfig';
 import { canEnterWith, entryCountFor } from './entryEngine';
 import { coinsOfSeat, coinsOnBoardAt, routeOfSeat } from './boardState';
 import { CENTRE_ID } from './boardConfig';
-import { FINISHED_INDEX, LAST_TRACK_INDEX, ROAMING_LAST_INDEX } from './pathConfig';
+import { BEFORE_CENTRE_INDEX, FINISHED_INDEX, LAST_TRACK_INDEX, ROAMING_LAST_INDEX } from './pathConfig';
 import type { ClientAction, Coin, GameState, Move } from './types';
 
 /** How many home coins an entry throw would draw (0 when it is not an entry throw). */
@@ -25,6 +25,8 @@ export function maxIndexFor(state: GameState, seat: number): number {
 
 /** Values that, with only one coin left at home, bring that coin out and move it to an X. */
 export const SINGLE_COIN_TO_SAFE_VALUES: readonly number[] = [11, 14];
+/** Steps the single coin walks, to the nearest X cell. */
+export const SINGLE_COIN_STEPS = 6;
 
 /**
  * The safe (X-marked) track index nearest to a target index. Ties go forward.
@@ -60,7 +62,8 @@ export function drawMove(state: GameState, seat: number, value: number): Move | 
   const homeCoins = coinsOfSeat(state, seat).filter((c) => c.state === 'HOME');
 
   if (homeCoins.length === 1 && SINGLE_COIN_TO_SAFE_VALUES.includes(value)) {
-    const landing = nearestSafeIndex(route, value, maxIndexFor(state, seat));
+    // The coin comes out and walks 6 steps to the nearest X cell, rather than stopping on the home place.
+    const landing = nearestSafeIndex(route, SINGLE_COIN_STEPS, maxIndexFor(state, seat));
     if (landing === null) return null;
     return {
       coinId: homeCoins[0].id,
@@ -96,9 +99,25 @@ export function drawMove(state: GameState, seat: number, value: number): Move | 
   };
 }
 
-/** True when the player must draw before making any other move. */
+/**
+ * True once every one of this seat's coins has been drawn out of home at least once. A coin that
+ * is killed and sent home again still counts as drawn.
+ */
+export function allCoinsDrawnOnce(state: GameState, seat: number): boolean {
+  const mine = coinsOfSeat(state, seat);
+  return mine.length > 0 && mine.every((c) => c.everDrawn === true);
+}
+
+/**
+ * True when the power number must draw a home coin automatically (no choice). That holds until
+ * all seven coins have been drawn once. After that, a power number is the player's choice.
+ */
 export function mustDraw(state: GameState, seat: number, value: number): boolean {
-  return state.config.entryPolicy.mustEnterFirst && drawMove(state, seat, value) !== null;
+  return (
+    state.config.entryPolicy.mustEnterFirst &&
+    !allCoinsDrawnOnce(state, seat) &&
+    drawMove(state, seat, value) !== null
+  );
 }
 
 /**
@@ -111,8 +130,11 @@ export function computeMove(state: GameState, coin: Coin, value: number): Move |
   const to = coin.pathIndex + value;
   // Without a capture, a coin cannot go past the roaming area into the pivot.
   if (!canEnterPivot(state, coin.seat) && to > ROAMING_LAST_INDEX) return null;
-  if (to > LAST_TRACK_INDEX) {
-    // Any throw that goes past C3 takes the coin into the centre D4.
+  // Every box counts as one step. The centre is two boxes past C3 (C3, D3, D4), so it is reached
+  // only by exactly the right count. A coin never stops on D3, and a throw past the centre is not allowed.
+  if (to > FINISHED_INDEX) return null;
+  if (to === BEFORE_CENTRE_INDEX) return null;
+  if (to === FINISHED_INDEX) {
     return {
       coinId: coin.id,
       seat: coin.seat,
@@ -165,16 +187,27 @@ export function computeMove(state: GameState, coin: Coin, value: number): Move |
  */
 export function legalMovesFor(state: GameState, seat: number, value: number): Move[] {
   const draw = drawMove(state, seat, value);
-  if (draw && state.config.entryPolicy.mustEnterFirst) return [draw];
+  if (draw && mustDraw(state, seat, value)) return [{ ...draw, value }];
   const moves: Move[] = draw ? [draw] : [];
   for (const coin of coinsOfSeat(state, seat)) {
     const move = computeMove(state, coin, value);
     if (move) moves.push(move);
   }
-  return moves;
+  return moves.map((m) => ({ ...m, value }));
+}
+
+/**
+ * Every move the player can make with ANY of the numbers still to use. The player picks the
+ * number, so the numbers are not used in the order they were thrown.
+ */
+export function legalOptions(state: GameState, seat: number): Move[] {
+  const values = [...new Set(state.pending)];
+  return values.flatMap((v) => legalMovesFor(state, seat, v));
 }
 
 /** The client action that carries out a move. */
 export function actionForMove(move: Move): ClientAction {
-  return move.draws ? { type: 'ENTER' } : { type: 'MOVE', coinId: move.coinId };
+  return move.draws
+    ? { type: 'ENTER', value: move.value }
+    : { type: 'MOVE', coinId: move.coinId, value: move.value };
 }

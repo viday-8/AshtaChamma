@@ -36,7 +36,7 @@ export function makeGame(opts: Parameters<typeof makeConfig>[0] = {}): GameState
 export function placeCoin(
   state: GameState,
   coinId: string,
-  coin: Pick<Coin, 'state' | 'pathIndex'>,
+  coin: Pick<Coin, 'state' | 'pathIndex' | 'everDrawn'>,
 ): GameState {
   return {
     ...state,

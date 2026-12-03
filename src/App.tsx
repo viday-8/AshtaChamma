@@ -6,7 +6,8 @@ import { BoardPreviewScreen, HistoryScreen, HomeScreen, HowToPlayScreen, Setting
 import { LocalGameTransport, WebSocketTransport, type GameTransport } from './net/transport';
 import { clearGame, loadGame, loadSettings, rememberNames, saveSettings, type Settings } from './persist/store';
 import type { SetupRequest } from './game/playerConfig';
-import { DevMenu } from './ui/DevMenu';
+import { DevItems } from './ui/DevMenu';
+import { ScreenBar } from './ui/ScreenBar';
 import { GAME_EXIT_MS, withViewTransition } from './ui/viewTransition';
 
 /** Where the room server runs. Dev defaults to the local Worker; production can set VITE_API_URL. */
@@ -39,6 +40,8 @@ export default function App() {
   /** Developer tool: throws during render, to check the error screen. */
   const [devCrash, setDevCrash] = useState(false);
   const [gameLeaving, setGameLeaving] = useState(false);
+  /** Every screen change animates: the old screen fades and slides out, the new one comes in. */
+  const navigate = (next: Screen) => withViewTransition(() => setScreen(next));
 
   const home = () => {
     setError(null);
@@ -46,7 +49,7 @@ export default function App() {
       void screen.transport.disconnect();
       window.history.replaceState(null, '', window.location.pathname);
     }
-    setScreen({ name: 'home' });
+    navigate({ name: 'home' });
     setSettings(loadSettings());
   };
 
@@ -57,7 +60,7 @@ export default function App() {
       await transport.createRoom(req);
       rememberNames(req.names);
       // The setup board grows into the game board inside a view transition.
-      withViewTransition(() => setScreen({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null }));
+      navigate({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start the game.');
     }
@@ -66,11 +69,11 @@ export default function App() {
   const continueLocal = () => {
     const saved = loadGame();
     if (!saved) {
-      setScreen({ name: 'home' });
+      navigate({ name: 'home' });
       return;
     }
     const transport = new LocalGameTransport({ state: saved, allowTestThrows: saved.config.allowTestThrows });
-    setScreen({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null });
+    navigate({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null });
   };
 
   /** New game: the game gathers into the table, the board shrinks back, and the setup opens. */
@@ -94,7 +97,7 @@ export default function App() {
       const info = await transport.createRoom(req);
       const invite = `${window.location.origin}${window.location.pathname}?room=${info.roomId}`;
       window.history.replaceState(null, '', `?room=${info.roomId}`);
-      setScreen({ name: 'game', transport, mode: 'online', mySeat: info.seat, inviteLink: invite });
+      navigate({ name: 'game', transport, mode: 'online', mySeat: info.seat, inviteLink: invite });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the room.');
     } finally {
@@ -110,7 +113,7 @@ export default function App() {
       const info = await transport.joinRoom(roomId);
       const invite = `${window.location.origin}${window.location.pathname}?room=${roomId}`;
       window.history.replaceState(null, '', `?room=${roomId}`);
-      setScreen({ name: 'game', transport, mode: 'online', mySeat: info.seat, inviteLink: invite });
+      navigate({ name: 'game', transport, mode: 'online', mySeat: info.seat, inviteLink: invite });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not join the room.');
     } finally {
@@ -130,20 +133,25 @@ export default function App() {
         }
       : undefined;
 
+  const devItems = (
+    <DevItems
+      testMode={settings.defaultTestMode}
+      onTestMode={(on) => {
+        const next = { ...settings, defaultTestMode: on };
+        saveSettings(next);
+        setSettings(next);
+      }}
+      onCrash={() => setDevCrash(true)}
+      onFinishCoin={finishOneCoin}
+    />
+  );
+  // Screens without their own bar get one: Home on the left, the menu (with developer tools) on the right.
+  const hasOwnBar = screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup';
   const page = renderPage();
   return (
     <>
       {page}
-      <DevMenu
-        testMode={settings.defaultTestMode}
-        onTestMode={(on) => {
-          const next = { ...settings, defaultTestMode: on };
-          saveSettings(next);
-          setSettings(next);
-        }}
-        onCrash={() => setDevCrash(true)}
-        onFinishCoin={finishOneCoin}
-      />
+      {!hasOwnBar && <ScreenBar onHome={home} dev={devItems} />}
     </>
   );
 
@@ -153,14 +161,15 @@ export default function App() {
       return (
         <HomeScreen
           canContinue={loadGame() !== null}
-          onStart={() => setScreen({ name: 'setup' })}
+          onStart={() => navigate({ name: 'setup' })}
           onContinue={continueLocal}
-          onOnline={() => setScreen({ name: 'online' })}
-          onTeamUp={() => setScreen({ name: 'teamup' })}
-          onPreview={() => setScreen({ name: 'preview' })}
-          onHistory={() => setScreen({ name: 'history' })}
-          onHowTo={() => setScreen({ name: 'howto' })}
-          onSettings={() => setScreen({ name: 'settings' })}
+          onOnline={() => navigate({ name: 'online' })}
+          onTeamUp={() => navigate({ name: 'teamup' })}
+          onPreview={() => navigate({ name: 'preview' })}
+          onHistory={() => navigate({ name: 'history' })}
+          onHowTo={() => navigate({ name: 'howto' })}
+          onSettings={() => navigate({ name: 'settings' })}
+          devItems={devItems}
         />
       );
     case 'setup':
@@ -212,6 +221,7 @@ export default function App() {
           inviteLink={screen.inviteLink}
           onHome={home}
           onNewGame={newGame}
+          devItems={devItems}
           leaving={gameLeaving}
         />
       );

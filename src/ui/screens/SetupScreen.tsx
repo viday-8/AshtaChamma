@@ -2,7 +2,15 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Board, type BoardSeat } from '../Board';
 import { SEAT_COLORS, SEAT_SIDES, validateSetup, type SeatCount, type SetupRequest } from '../../game/playerConfig';
 import { loadProfiles } from '../../persist/store';
-import { SETUP_EXIT_MS } from '../viewTransition';
+
+/** How long the board takes to be chalked while the table is set up, and when Start is pressed. */
+const LIVE_DRAW_MS = 22000;
+const FINISH_DRAW_MS = 1400;
+
+function prefersReduced(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 export interface SetupScreenProps {
   defaultTestMode: boolean;
@@ -29,9 +37,34 @@ export function SetupScreen({
   const [totalSeats, setTotalSeats] = useState<SeatCount>(2);
   const [humanCount, setHumanCount] = useState(1);
   const [names, setNames] = useState<string[]>(['', '', '', '']);
-  const [teamMode, setTeamMode] = useState(mode === 'team');
+  /** Team Up is only reached from its own home choice; pass and play is always the standard game. */
+  const teamMode = mode === 'team';
   const [profiles] = useState(() => loadProfiles());
   const [exiting, setExiting] = useState(false);
+  /** The board is chalked from scratch while the table is set up (0 to 1). */
+  const [draw, setDraw] = useState(() => (prefersReduced() ? 1 : 0));
+  const [finishing, setFinishing] = useState(false);
+  useEffect(() => {
+    if (draw >= 1 && !finishing) return;
+    const dur = finishing ? FINISH_DRAW_MS : LIVE_DRAW_MS;
+    const from = draw;
+    const start = performance.now();
+    let raf = 0;
+    let lastSet = -Infinity;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / dur);
+      // Update the board about 12 times a second: smooth enough, and light enough not to lag.
+      if (t >= 1 || now - lastSet >= 80) {
+        lastSet = now;
+        setDraw(from + (1 - from) * t);
+      }
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+    // The drawing runs once on mount, and again (quicker) when Start game is pressed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishing]);
   /** True for a moment after the setup opens, so the controls slide back into place. */
   const [entering, setEntering] = useState(true);
   useEffect(() => {
@@ -66,12 +99,22 @@ export function SetupScreen({
     setHumanCount((h) => Math.min(h, n));
   };
 
+  /** Start game is pending until the board is fully chalked; then the zoom into the game begins. */
+  const pendingStart = useRef<SetupRequest | null>(null);
   const launch = () => {
     if (exiting) return;
-    const payload = { ...request, names: names.slice(0, humans) };
+    pendingStart.current = { ...request, names: names.slice(0, humans) };
     setExiting(true);
-    setTimeout(() => onStart(payload, defaultTestMode), SETUP_EXIT_MS);
+    setFinishing(true);
   };
+  useEffect(() => {
+    if (!finishing || draw < 1 || !pendingStart.current) return;
+    const payload = pendingStart.current;
+    pendingStart.current = null;
+    const t = setTimeout(() => onStart(payload, defaultTestMode), 120);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draw, finishing]);
 
   return (
     <main className="setup-page">
@@ -84,10 +127,6 @@ export function SetupScreen({
 
       <section className={`table-box${exiting ? ' exiting' : ''}${entering ? ' entering' : ''}`} aria-label="Table">
         <div className="tb-top">
-          <div className="segmented mini" role="group" aria-label="Game type">
-            <button type="button" aria-pressed={!teamMode} onClick={() => setTeamMode(false)}>Standard</button>
-            <button type="button" aria-pressed={teamMode} onClick={() => setTeamMode(true)}>Team Up</button>
-          </div>
           <div className="mini-stepper" role="group" aria-label="Seats">
             <button type="button" aria-label="Fewer seats" disabled={totalSeats <= 2} onClick={() => setSeatCount((totalSeats - 1) as SeatCount)}>−</button>
             <output className="stepper-out" aria-label="Total seats">{totalSeats} seats</output>
@@ -103,7 +142,7 @@ export function SetupScreen({
         <div className="tb-table">
           {/* The real game board, at setup size. Its name lets the board grow into the game. */}
           <div className="setup-board" style={{ viewTransitionName: 'game-board' } as CSSProperties}>
-            <Board seats={boardSeats} coins={[]} />
+            <Board seats={boardSeats} coins={[]} drawProgress={draw} />
           </div>
 
           {/* Seats keyed by position, so only a newly added seat pops in. */}

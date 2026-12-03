@@ -8,7 +8,7 @@ import { coinsOnBoardAt } from './boardState';
 import { needsPassDevice, nextSeat } from './turnEngine';
 import { winnerOf } from './winEngine';
 import { applyAction } from './gameEngine';
-import { routeForQuarterTurns } from './pathConfig';
+import { FINISHED_INDEX, routeForQuarterTurns } from './pathConfig';
 import { SAFE_CELL_IDS, isSafeCell } from './boardConfig';
 
 // The safe list is a readonly export; tests inject entries through this alias.
@@ -102,7 +102,7 @@ describe('Movement and occupancy (PRD 6.4, 6.5, 6.6, 7.2)', () => {
     expect(drawMove(game, 0, 14)?.draws).toHaveLength(3);
   });
 
-  it('with only one coin at home, 11 or 14 brings it out and moves it to the nearest X', () => {
+  it('with only one coin at home, 11 or 14 brings it out and walks 6 steps to the nearest X', () => {
     let game = makeGame({ total: 2, humans: 1 });
     for (let i = 0; i < 6; i++) game = placeCoin(game, `s0-c${i}`, { state: 'ON_BOARD', pathIndex: 20 + i });
     const route = routeForQuarterTurns(0);
@@ -115,8 +115,8 @@ describe('Movement and occupancy (PRD 6.4, 6.5, 6.6, 7.2)', () => {
     expect(isSafeCell(route[m14!.to])).toBe(true);
     const safe = route.map((id, i) => (isSafeCell(id) ? i : -1)).filter((i) => i >= 0);
     const nearest = (t: number) => safe.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a));
-    expect(m11?.to).toBe(nearest(11));
-    expect(m14?.to).toBe(nearest(14));
+    expect(m11?.to).toBe(nearest(6)); // 6 steps: the nearest X from the home place
+    expect(m14?.to).toBe(nearest(6));
   });
 
   it('draws 1 coin for 5, 6, 7 and 12, and 2 coins for 11', () => {
@@ -222,28 +222,32 @@ describe('Movement and occupancy (PRD 6.4, 6.5, 6.6, 7.2)', () => {
     }
   });
 
-  it('from C3 any throw takes the coin straight to D4 (after a capture)', () => {
+  it('from C3 the centre is two boxes away (C3, D3, D4): only a 2 reaches D4, a 1 would stop on D3', () => {
     let game = makeGame({ total: 2, humans: 1 });
     game = { ...game, captures: [1, 0] };
     game = placeCoin(game, 's0-c0', { state: 'ON_BOARD', pathIndex: 46 });
-    for (const value of [2, 3, 5, 14]) {
-      const finish = computeMove(game, game.coins[0], value);
-      expect(finish?.finishes).toBe(true);
-      expect(finish?.destinationId).toBe('D4');
-    }
+    expect(computeMove(game, game.coins[0], 2)?.destinationId).toBe('D4');
+    for (const value of [1, 3, 5, 14]) expect(computeMove(game, game.coins[0], value)).toBeNull();
   });
-  it('a throw past C3 takes the coin straight into the centre (after a capture)', () => {
+  it('every box counts: E4 needs 7 to reach the centre, C4 needs 3, C5 needs 4 (no stop on D3)', () => {
     let game = makeGame({ total: 2, humans: 1 });
     game = { ...game, captures: [1, 0] };
+    // E4 is index 41, C4 is 45, C5 is 44 (Player 1's route).
+    game = placeCoin(game, 's0-c0', { state: 'ON_BOARD', pathIndex: 41 });
+    expect(computeMove(game, game.coins[0], 6)).toBeNull(); // would stop on D3
+    expect(computeMove(game, game.coins[0], 7)?.destinationId).toBe('D4');
+    game = placeCoin(game, 's0-c0', { state: 'ON_BOARD', pathIndex: 45 });
+    expect(computeMove(game, game.coins[0], 2)).toBeNull(); // C4 to D3
+    expect(computeMove(game, game.coins[0], 3)?.destinationId).toBe('D4');
     game = placeCoin(game, 's0-c0', { state: 'ON_BOARD', pathIndex: 44 });
     expect(computeMove(game, game.coins[0], 2)?.destinationId).toBe('C3');
-    expect(computeMove(game, game.coins[0], 3)?.destinationId).toBe('D4');
-    game = placeCoin(game, 's0-c0', { state: 'ON_BOARD', pathIndex: 45 }); // C4: one step short of C3
-    expect(computeMove(game, game.coins[0], 2)?.finishes).toBe(true);
+    expect(computeMove(game, game.coins[0], 3)).toBeNull(); // C5 to D3
+    expect(computeMove(game, game.coins[0], 4)?.destinationId).toBe('D4');
+    expect(computeMove(game, game.coins[0], 5)).toBeNull();
   });
   it('a finished coin cannot move again', () => {
     let game = makeGame({ total: 2, humans: 1 });
-    game = placeCoin(game, 's0-c0', { state: 'FINISHED', pathIndex: 47 });
+    game = placeCoin(game, 's0-c0', { state: 'FINISHED', pathIndex: FINISHED_INDEX });
     expect(computeMove(game, game.coins[0], 2)).toBeNull();
   });
 
@@ -298,11 +302,11 @@ describe('Win condition (PRD 7.4)', () => {
   it('the engine ends the game when the seventh coin finishes', () => {
     let game = makeGame({ total: 2, humans: 1 });
     for (let i = 0; i < 6; i++) {
-      game = placeCoin(game, `s0-c${i}`, { state: 'FINISHED', pathIndex: 47 });
+      game = placeCoin(game, `s0-c${i}`, { state: 'FINISHED', pathIndex: FINISHED_INDEX });
     }
     game = placeCoin(game, 's0-c6', { state: 'ON_BOARD', pathIndex: 46 });
     game = { ...game, captures: [1, 0], phase: 'AWAIT_MOVE', lastThrow: { value: 2, faces: null, source: 'test' }, pending: [2], rolling: false };
-    const result = applyAction(game, { type: 'MOVE', seat: 0, coinId: 's0-c6' });
+    const result = applyAction(game, { type: 'MOVE', seat: 0, coinId: 's0-c6', value: 2 });
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.state.phase).toBe('GAME_OVER');

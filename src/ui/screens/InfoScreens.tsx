@@ -64,6 +64,7 @@ function DriftSeed({ s }: { s: (typeof DRIFT_SEEDS)[number] }) {
   );
 }
 
+/** The home screen: a title banner with the start button, the other choices at the bottom, and a top bar. */
 export function HomeScreen(props: {
   canContinue: boolean;
   onStart: () => void;
@@ -74,15 +75,24 @@ export function HomeScreen(props: {
   onHistory: () => void;
   onHowTo: () => void;
   onSettings: () => void;
+  /** Developer tools, shown inside the menu (development builds only). */
+  devItems?: React.ReactNode;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const go = (fn: () => void) => () => {
+    setMenuOpen(false);
+    fn();
+  };
 
-  /** Pointer position over the hero, used for a soft 3D tilt and a glow that follows the cursor. */
+  /** Pointer position over the banner: a soft tilt and a glow that follow the mouse (desktop). */
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`);
-    e.currentTarget.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`);
-    e.currentTarget.style.setProperty('--tx', `${((e.clientX - r.left) / r.width - 0.5) * 8}deg`);
-    e.currentTarget.style.setProperty('--ty', `${-((e.clientY - r.top) / r.height - 0.5) * 8}deg`);
+    const x = (e.clientX - r.left) / r.width;
+    const y = (e.clientY - r.top) / r.height;
+    e.currentTarget.style.setProperty('--mx', `${x * 100}%`);
+    e.currentTarget.style.setProperty('--my', `${y * 100}%`);
+    e.currentTarget.style.setProperty('--tx', `${(x - 0.5) * 8}deg`);
+    e.currentTarget.style.setProperty('--ty', `${-(y - 0.5) * 8}deg`);
   };
   const onLeave = (e: React.PointerEvent<HTMLDivElement>) => {
     e.currentTarget.style.setProperty('--tx', '0deg');
@@ -90,27 +100,51 @@ export function HomeScreen(props: {
   };
 
   return (
-    <main className="home-page">
+    <main className="home-page home-gold">
       <div className="drift-layer" aria-hidden="true">
         {DRIFT_SEEDS.map((s, i) => (
           <DriftSeed key={i} s={s} />
         ))}
       </div>
 
-      <section className="hero-glass" onPointerMove={onMove} onPointerLeave={onLeave} aria-labelledby="home-title">
+      <div className="home-topbar">
+        <button type="button" className="icon-round" aria-label="Game history" title="Game history" onClick={props.onHistory}>
+          <span className="icon-svg">{Icon.history}</span>
+        </button>
+        <button type="button" className="icon-round" aria-label="How to play" title="How to play" onClick={props.onHowTo}>
+          <span className="icon-glyph">i</span>
+        </button>
+        <div className="home-menu-wrap">
+          <button
+            type="button"
+            className="icon-round"
+            aria-label="Menu"
+            aria-expanded={menuOpen}
+            aria-controls="home-menu"
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>
+          </button>
+          {menuOpen && (
+            <nav id="home-menu" className="home-menu" aria-label="More">
+              <button type="button" onClick={go(props.onPreview)}>Board and routes</button>
+              <button type="button" onClick={go(props.onHowTo)}>How to play</button>
+              {props.devItems}
+            </nav>
+          )}
+        </div>
+      </div>
+
+      <section className="hero-glass home-banner" onPointerMove={onMove} onPointerLeave={onLeave} aria-labelledby="home-title">
         <div className="hero-sheen" aria-hidden="true" />
-        <p className="eyebrow">A tamarind-seed board game</p>
         <h1 id="home-title" className="hero-title">
           Chintapikkala Aata
           <span className="telugu" lang="te">చింతపిక్కల ఆట</span>
         </h1>
-        <p className="hero-lead">
-          Seven seeds, a chalk board and a throw that decides everything. Play on one device with friends, or against bots.
-        </p>
-
-        <div className="hero-actions">
-          <button type="button" className="btn-primary" onClick={props.onStart}>
-            <span className="btn-icon">{Icon.play}</span> Start game
+        <p className="hero-lead">Seven seeds, a chalk board and a throw that decides everything.</p>
+        <div className="banner-start">
+          <button type="button" className="btn-primary start-big" onClick={props.onStart}>
+            <span className="btn-icon">{Icon.play}</span> Pass and play
           </button>
           {props.canContinue && (
             <button type="button" className="btn-glass" onClick={props.onContinue}>
@@ -120,50 +154,21 @@ export function HomeScreen(props: {
         </div>
       </section>
 
-      <nav
-        className="tile-grid"
-        aria-label="More"
-        onPointerMove={(e) => {
-          const tile = (e.target as HTMLElement).closest<HTMLElement>('.tile');
-          if (!tile) return;
-          const r = tile.getBoundingClientRect();
-          tile.style.setProperty('--mx', `${e.clientX - r.left}px`);
-          tile.style.setProperty('--my', `${e.clientY - r.top}px`);
-        }}
-      >
-        <button type="button" className="tile" onClick={props.onOnline}>
-          <span className="tile-icon">{Icon.online}</span>
-          <span className="tile-title">Online play</span>
-          <span className="tile-sub">Invite friends with a room link</span>
+      <nav className="home-choices" aria-label="More choices">
+        <button type="button" className="choice" onClick={props.onOnline}>
+          <span className="choice-icon">{Icon.online}</span>
+          <span className="choice-label">Play online</span>
         </button>
-        <button type="button" className="tile" onClick={props.onPreview}>
-          <span className="tile-icon">{Icon.board}</span>
-          <span className="tile-title">Board and routes</span>
-          <span className="tile-sub">See every path on the board</span>
+        <button type="button" className="choice" onClick={props.onTeamUp}>
+          <span className="choice-icon">{Icon.team}</span>
+          <span className="choice-label">Team Up</span>
+          <span className="choice-note">Pending</span>
         </button>
-        <button type="button" className="tile" onClick={props.onHistory}>
-          <span className="tile-icon">{Icon.history}</span>
-          <span className="tile-title">Game history</span>
-          <span className="tile-sub">Past results on this device</span>
-        </button>
-        <button type="button" className="tile" onClick={props.onHowTo}>
-          <span className="tile-icon">{Icon.howto}</span>
-          <span className="tile-title">How to play</span>
-          <span className="tile-sub">Throws, draws and the pivot</span>
-        </button>
-        <button type="button" className="tile" onClick={props.onSettings}>
-          <span className="tile-icon">{Icon.settings}</span>
-          <span className="tile-title">Settings</span>
-          <span className="tile-sub">Animation and defaults</span>
-        </button>
-        <button type="button" className="tile tile-pending" onClick={props.onTeamUp}>
-          <span className="tile-icon">{Icon.team}</span>
-          <span className="tile-title">Team Up</span>
-          <span className="tile-sub">Rules pending confirmation</span>
-          <span className="tile-badge">Pending</span>
+        <button type="button" className="choice" onClick={props.onSettings}>
+          <span className="choice-icon">{Icon.settings}</span>
+          <span className="choice-label">Settings</span>
         </button>
       </nav>
-
     </main>
   );
 }
@@ -226,7 +231,7 @@ export function HistoryScreen({ onBack }: { onBack: () => void }) {
       {entries.length > 0 && (
         <table className="history-table">
           <thead>
-            <tr><th>Finished</th><th>Winner</th><th>Players</th><th>Captures</th><th>Turns</th></tr>
+            <tr><th>Finished</th><th>Winner</th><th>Players</th><th>Kills</th><th>Turns</th></tr>
           </thead>
           <tbody>
             {entries.slice(0, 5).map((e) => (
@@ -268,7 +273,7 @@ const RULES: { title: string; text: string }[] = [
   { title: 'Drawing coins', text: 'While coins are at home, a power throw must draw them out: 5, 6, 7 and 12 draw one, 11 draws two, 14 draws three.' },
   { title: 'Opening combo', text: 'With all seven coins at home, a 5 and an 11 (in either order) bring all seven out at once.' },
   { title: 'Moving', text: 'Numbers are used in the order they were thrown. Click a glowing coin to move it. Coins walk the outer ring.' },
-  { title: 'Captures', text: 'Landing on an opponent on a normal cell captures it, and the captured coin goes home. A capture gives another throw.' },
+  { title: 'Kills', text: 'Landing on an opponent on a normal cell kills their coin, and it goes home. A kill gives you another throw.' },
   { title: 'The pivot', text: 'After a capture, your coins may enter the inner pivot area and go round to the centre D4. Safe X cells cannot be captured on.' },
   { title: 'Winning', text: 'Bring all seven coins to the centre first. Team Up rules are still pending.' },
 ];

@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { HOME_SIDE_TURNS, HOME_SIDES, type HomeSide } from '../../game/boardConfig';
 import type { SeatConfig } from '../../game/playerConfig';
 import { normaliseTurns } from '../../game/coords';
-import { Board, type BoardSeat } from '../Board';
+import { Board, coinPoint, type BoardSeat } from '../Board';
+import { rotatePoint } from '../boardGeometry';
 import type { GameTransport, RoomUpdate } from '../../net/transport';
-import { legalMovesFor } from '../../game/movementEngine';
-import { chooseBotMove, chooseBotThrow } from '../../game/botEngine';
+import { legalOptions } from '../../game/movementEngine';
+import { chooseBotAction, chooseBotThrow } from '../../game/botEngine';
 import { actionForMove } from '../../game/movementEngine';
 import { FINISHED_INDEX, LAST_TRACK_INDEX } from '../../game/pathConfig';
 import { throwKind, rollSeeds } from '../../game/seedEngine';
 import { ThrowField } from '../ThrowField';
+import { KillFx, killWord } from '../KillFx';
+import { HomeIcon } from '../ScreenBar';
 import { VIEW } from '../boardGeometry';
 import { crossedEdges, wearEdges, type EdgeWear } from '../chalkWear';
 import { buildSeedLayout, type SeedLayout } from '../throwLayout';
@@ -26,6 +29,8 @@ export interface GameScreenProps {
   inviteLink?: string | null;
   onHome: () => void;
   onNewGame: () => void;
+  /** Developer tools, shown inside the menu (development builds only). */
+  devItems?: React.ReactNode;
   /** True while the game animates away for a new game. */
   leaving?: boolean;
 }
@@ -34,7 +39,25 @@ interface Anim {
   coinId: string;
   index: number;
   target: number;
+  /** Time per cell (ms). A coin walking home after a kill moves faster. */
+  stepMs?: number;
 }
+
+/** A kill, from the moment the killer's coin reaches the cell until the killed coin is home. */
+interface KillEvent {
+  id: number;
+  seat: number;
+  streak: number;
+  /** The killed coin as it was on the track, before the kill. */
+  victim: Coin;
+  /** waiting: the killer's coin is still walking. pop: the word is on screen. walk: the victim walks home. */
+  stage: 'waiting' | 'pop' | 'walk';
+  /** Screen position (px) of the cell where the kill happened, set when the word pops up. */
+  x: number;
+  y: number;
+}
+
+const WALK_HOME_STEP_MS = 80;
 
 const STEP_MS = 140;
 /** Time a player has to throw once the Throw button appears. After this, the game throws for them. */
@@ -78,7 +101,7 @@ function viewTurnsOf(state: GameState, mode: 'local' | 'online', mySeat: number 
   return normaliseTurns(HOME_SIDE_TURNS.bottom - HOME_SIDE_TURNS[side]);
 }
 
-export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame, leaving = false }: GameScreenProps) {
+export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame, leaving = false, devItems }: GameScreenProps) {
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -86,12 +109,17 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     if (leaving) setMenuOpen(false);
   }, [leaving]);
   const [anim, setAnim] = useState<Anim | null>(null);
+  /** The kill in progress, if any (see KillEvent). */
+  const [kill, setKill] = useState<KillEvent | null>(null);
   /** The latest throw as shown on the board (display only). id restarts the animation. */
   const [throwView, setThrowView] = useState<{ id: number; seeds: SeedLayout[]; value: number; kind: 'normal' | 'power' | null; seat: number | null } | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  /** The board area: a kill's word is placed on the cell it happened on. */
+  const boardRef = useRef<HTMLElement>(null);
   /** Where the stage and board are on screen (px), so seeds can rest in the free space beside each home. */
   const [layout, setLayout] = useState<{ w: number; h: number; ox: number; oy: number; s: number } | null>(null);
-  const lastThrowRef = useRef<GameState['lastThrow'] | null>(null);
+  /** The id of the last throw drawn with seeds. Compared by id: online updates are new objects each time. */
+  const lastThrowIdRef = useRef<number | null>(null);
   const prevCoinsRef = useRef<Coin[] | null>(null);
   /** Chalk wear on each grid segment. Coins crossing a line fade it; at 50% it is drawn again. */
   const [wear, setWear] = useState<Record<string, EdgeWear>>({});
@@ -102,23 +130,25 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   /** The newest state from the game. Actions and saves always use this one. */
   const liveState: GameState | null = update?.state ?? null;
   /** The throw whose seeds have finished settling. Until then, its number stays hidden. */
-  const [settledThrow, setSettledThrow] = useState<GameState['lastThrow']>(null);
+  const [settledThrowId, setSettledThrowId] = useState<number | null>(null);
   /** The board and numbers shown on screen. It lags behind while the seeds are in the air. */
   const [shownState, setShownState] = useState<GameState | null>(null);
   const liveThrow = liveState?.lastThrow ?? null;
-  const holding = !!liveThrow && !!liveThrow.faces && liveThrow !== settledThrow;
+  const liveThrowId = liveThrow?.id ?? null;
+  // A throw is "new" only when its id changes, not when an unrelated update repeats it.
+  const holding = !!liveThrow && !!liveThrow.faces && liveThrowId !== settledThrowId;
   const state: GameState | null = holding && shownState ? shownState : liveState;
 
   // Show the new state once the seeds have settled.
   useEffect(() => {
-    if (!holding || !liveThrow) return;
+    if (!holding) return;
     const t = setTimeout(() => {
-      setSettledThrow(liveThrow);
+      setSettledThrowId(liveThrowId);
       setShownState(liveState);
     }, prefersReducedMotion() ? 0 : SETTLE_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [liveThrow, holding]);
+  }, [liveThrowId, holding]);
 
   useEffect(() => {
     if (!holding && liveState) setShownState(liveState);
@@ -145,8 +175,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   // A new throw (by anyone) is drawn with the seeds the engine actually used.
   useEffect(() => {
     const thrown = liveState?.lastThrow ?? null;
-    if (!thrown || thrown === lastThrowRef.current || !thrown.faces) return;
-    lastThrowRef.current = thrown;
+    if (!thrown || !thrown.faces || thrown.id === undefined || thrown.id === lastThrowIdRef.current) return;
+    lastThrowIdRef.current = thrown.id;
     setThrowView((prev) => ({
       id: (prev?.id ?? 0) + 1,
       seeds: buildSeedLayout(thrown.faces!.map((f) => f === 'bright')),
@@ -204,21 +234,28 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   useEffect(() => {
     if (!anim) return;
-    if (anim.index >= anim.target) {
+    if (anim.index === anim.target) {
       setAnim(null);
       return;
     }
+    // Walk one cell towards the target (forwards for a move, backwards for a coin going home).
+    const step = Math.sign(anim.target - anim.index);
     const t = setTimeout(() => {
       // Each step crosses one chalk segment: that segment wears by 5%.
-      if (state) setWear((w) => wearEdges(w, crossedEdges(state, anim.coinId, anim.index, anim.index + 1)));
-      setAnim((a) => (a ? { ...a, index: a.index + 1 } : a));
-    }, STEP_MS);
+      const next = anim.index + step;
+      if (state) {
+        setWear((w) =>
+          wearEdges(w, crossedEdges(state, anim.coinId, Math.min(anim.index, next), Math.max(anim.index, next))),
+        );
+      }
+      setAnim((a) => (a ? { ...a, index: next } : a));
+    }, anim.stepMs ?? STEP_MS);
     return () => clearTimeout(t);
   }, [anim]);
 
   // Bots (local games only). Online games are driven by the server.
   useEffect(() => {
-    if (mode !== 'local' || !state || anim || holding) return;
+    if (mode !== 'local' || !state || anim || kill || holding) return;
     if (state.phase !== 'AWAIT_THROW' && state.phase !== 'AWAIT_MOVE') return;
     const seat = state.config.seats[state.currentSeat];
     if (!seat || seat.kind !== 'bot') return;
@@ -226,12 +263,12 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       if (state.phase === 'AWAIT_THROW') {
         transport.sendMove({ type: 'THROW', source: chooseBotThrow(state) }, state.version);
       } else if (state.pending.length) {
-        const move = chooseBotMove(state, state.currentSeat, state.pending[0]);
+        const move = chooseBotAction(state, state.currentSeat);
         if (move) transport.sendMove(actionForMove(move), state.version);
       }
     }, settings.botDelayMs);
     return () => clearTimeout(t);
-  }, [state, anim, holding, mode, transport, settings.botDelayMs]);
+  }, [state, anim, kill, holding, mode, transport, settings.botDelayMs]);
 
   // The turn switches instantly. Any pass-device state (only possible in an old save) is
   // cleared straight away, with no dialog.
@@ -289,10 +326,21 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     });
   }, [throwView, layout?.ox, layout?.oy, layout?.s, state?.config.seats, state?.currentSeat, mode, mySeat]);
 
+  /**
+   * Turn handover: when the turn passes to a human, they can throw only after a short pause, so
+   * the previous player's move has clearly finished. The timer restarts on each new turn.
+   */
+  const [handoverReady, setHandoverReady] = useState(true);
+  useEffect(() => {
+    setHandoverReady(false);
+    const t = setTimeout(() => setHandoverReady(true), 1100);
+    return () => clearTimeout(t);
+  }, [liveState?.currentSeat, liveState?.turnNumber]);
+
   // Throw timer: when this player's Throw button appears, the game throws for them after 15 seconds.
   const throwRef = useRef<() => void>(() => {});
   const humanToThrow = !!state && (mode === 'local' ? state.config.seats[state.currentSeat]?.kind === 'human' : mySeat === state.currentSeat);
-  const canThrowNow = humanToThrow && !!state && state.phase === 'AWAIT_THROW' && anim === null && !holding;
+  const canThrowNow = humanToThrow && !!state && state.phase === 'AWAIT_THROW' && anim === null && kill === null && !holding && handoverReady;
   useEffect(() => {
     if (!canThrowNow) return;
     const t = setTimeout(() => throwRef.current(), THROW_TIMEOUT_MS);
@@ -316,6 +364,68 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     return () => window.removeEventListener('keydown', onKey);
   }, [canThrowNow]);
 
+  /** The coin whose number choice is open (a pop-up above the coin). */
+  const [choiceCoinId, setChoiceCoinId] = useState<string | null>(null);
+  useEffect(() => {
+    setChoiceCoinId(null);
+  }, [liveState?.version]);
+  useEffect(() => {
+    if (!choiceCoinId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setChoiceCoinId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [choiceCoinId]);
+
+  /**
+   * A kill. It starts when a state shows a new capture; the word appears only once the killer's
+   * coin has reached the cell. Then the killed coin walks home from that cell.
+   */
+  const prevSnapRef = useRef<{ captures: number[]; coins: Coin[] } | null>(null);
+  /** Kills by the same player in one turn, in a row: 1 is "Kill", 2 is "Double kill", and so on. */
+  const streakRef = useRef<{ seat: number; turn: number; count: number } | null>(null);
+  const killIdRef = useRef(0);
+  useEffect(() => {
+    if (!liveState) return;
+    const prev = prevSnapRef.current;
+    prevSnapRef.current = { captures: liveState.captures, coins: liveState.coins };
+    if (!prev) return;
+    const killer = liveState.captures.findIndex((n, i) => n > (prev.captures[i] ?? 0));
+    if (killer < 0) return;
+    const victim = prev.coins.find((c) => {
+      const now = liveState.coins.find((x) => x.id === c.id);
+      return c.state === 'ON_BOARD' && now?.state === 'HOME' && c.seat !== killer;
+    });
+    if (!victim) return;
+    const last = streakRef.current;
+    const count = last && last.seat === killer && last.turn === liveState.turnNumber ? last.count + 1 : 1;
+    streakRef.current = { seat: killer, turn: liveState.turnNumber, count };
+    killIdRef.current += 1;
+    setKill({ id: killIdRef.current, seat: killer, streak: count, victim, stage: 'waiting', x: 0, y: 0 });
+  }, [liveState]);
+
+  // The killer's coin has arrived (no coin is walking): the word pops up on the cell.
+  useEffect(() => {
+    if (!kill || kill.stage !== 'waiting' || anim) return;
+    const rect = boardRef.current?.getBoundingClientRect();
+    const at = rotatePoint(coinPoint(seats, kill.victim, kill.victim.pathIndex, 0), viewDegRef.current / 90);
+    const x = rect ? rect.left + (at.x / VIEW) * rect.width : window.innerWidth / 2;
+    const y = rect ? rect.top + (at.y / VIEW) * rect.height : window.innerHeight / 2;
+    setKill((k) => (k && k.id === kill.id ? { ...k, stage: 'pop', x, y } : k));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kill, anim]);
+
+  /** The word has reached the killed player's card: the killed coin now walks home. */
+  const finishKill = (k: KillEvent) => {
+    setKill((cur) => (cur && cur.id === k.id ? { ...cur, stage: 'walk' } : cur));
+    setAnim({ coinId: k.victim.id, index: k.victim.pathIndex, target: -1, stepMs: WALK_HOME_STEP_MS });
+  };
+  // Once the killed coin is at home, the kill is over.
+  useEffect(() => {
+    if (kill?.stage === 'walk' && !anim) setKill(null);
+  }, [kill, anim]);
+
   const seats: BoardSeat[] = useMemo(
     () => (state ? state.config.seats.map((s) => ({ seat: s.seat, name: s.name, side: s.side })) : []),
     [state],
@@ -333,17 +443,23 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   const current = state.config.seats[state.currentSeat];
   const isMyTurn = mode === 'local' ? current.kind === 'human' : mySeat === state.currentSeat;
-  const busy = anim !== null;
-  const canAct = isMyTurn && !busy && !holding;
+  // A kill in progress counts as busy: no throw or move until the killed coin is home.
+  const busy = anim !== null || kill !== null;
+  const canAct = isMyTurn && !busy && !holding && handoverReady && choiceCoinId === null;
+  // Coins can be picked while a number chooser is open: tapping another coin moves the chooser to it.
+  const canPick = isMyTurn && !busy && !holding && handoverReady && state.phase === 'AWAIT_MOVE';
 
   const legalMoves = state.phase === 'AWAIT_MOVE' && state.pending.length && isMyTurn
-    ? legalMovesFor(state, state.currentSeat, state.pending[0])
+    ? legalOptions(state, state.currentSeat)
     : [];
   const legal = Object.fromEntries(legalMoves.map((m) => [m.coinId, m.destinationId]));
-  // The bonus marker shows while this player is still throwing (after a power throw).
-  const bonusThrow = state.phase === 'AWAIT_THROW' && isMyTurn && state.rolling && state.turnThrows.length > 0;
 
-  const displayIndex = (coin: Coin) => (anim && anim.coinId === coin.id ? anim.index : coin.pathIndex);
+  // The killed coin stays on its cell until the kill word has flown to the victim's card.
+  const displayIndex = (coin: Coin) => {
+    if (anim && anim.coinId === coin.id) return anim.index;
+    if (kill && kill.stage !== 'walk' && kill.victim.id === coin.id) return kill.victim.pathIndex;
+    return coin.pathIndex;
+  };
 
   const send = (action: Parameters<GameTransport['sendMove']>[0]) => {
     setError(null);
@@ -382,79 +498,152 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     const mine = mode === 'online' ? cfg.seat === mySeat : cfg.kind === 'human';
     const showThrow = isCurrent && mine && state.phase === 'AWAIT_THROW' && canAct;
     const showSequence = isCurrent && state.turnThrows.length > 0;
+    const tag = isCurrent && mine && state.phase === 'AWAIT_THROW' && state.rolling && state.turnThrows.length > 0
+      ? (state.killThrow ? 'Kill throw' : 'Bonus throw')
+      : isCurrent && mine && state.phase === 'AWAIT_THROW' && state.killThrow
+        ? 'Kill throw'
+        : null;
+    const hasKillPass = state.captures[cfg.seat] > 0;
     const color = SEAT_COLORS[cfg.seat];
+    const initial = (cfg.name.trim().charAt(0) || String(cfg.seat + 1)).toUpperCase();
     return (
-      <section
-        className={`seat-info pos-${side}${isCurrent ? ' current' : ''}`}
-        style={{ '--seat': color } as React.CSSProperties}
-        aria-label={`${cfg.name}, ${cfg.kind === 'bot' ? 'bot' : 'player'}`}
-        aria-current={isCurrent ? 'true' : undefined}
-      >
-        {/* Throw sits above the name, so the player's action is the first thing they see */}
-        {(showThrow || (isCurrent && bonusThrow && mine)) && (
-          <div className="seat-actions">
-            {isCurrent && bonusThrow && mine && <span className="bonus-tag">+ Bonus throw</span>}
-            {showThrow && (
-              <button type="button" className="throw-button" onClick={throwNow}>
-                <span key={state.version} className="throw-timer" aria-hidden="true" />
-                Throw
-              </button>
+      <Fragment key={cfg.seat}>
+        {/* The player's card: Throw on top, then the initial badge and name (name on the right), then the counts */}
+        <section
+          className={`seat-info pos-${side}${isCurrent ? ' current' : ''}`}
+          data-seat-card={cfg.seat}
+          style={{ '--seat': color } as React.CSSProperties}
+          aria-label={`${cfg.name}, ${cfg.kind === 'bot' ? 'bot' : 'player'}`}
+          aria-current={isCurrent ? 'true' : undefined}
+        >
+          {showThrow && (
+            <button type="button" className="throw-button" onClick={throwNow}>
+              <span key={state.version} className="throw-timer" aria-hidden="true" />
+              Throw
+            </button>
+          )}
+          <div className="seat-namerow">
+            <header className="home-card-head">
+              <span className="home-name">
+                <span className="seat-initial" aria-hidden="true">{initial}</span>
+                {cfg.name}
+                <small>{cfg.kind === 'bot' ? ' · bot' : mode === 'online' && cfg.seat === mySeat ? ' · you' : ''}</small>
+              </span>
+            </header>
+          </div>
+          <p className="home-stats">
+            Home {c.home} · Track {c.board} · Centre {c.finished} · Kills {state.captures[cfg.seat]}
+          </p>
+        </section>
+
+        {/* The throw numbers, beside the home semicircle; the bonus or kill tag sits under them */}
+        {(showSequence || tag) && (
+          <div className={`seat-seq pos-${side}`} style={{ '--seat': color } as React.CSSProperties}>
+            {showSequence && (
+              <div className="sequence" aria-label={`Throws: ${state.turnThrows.join(', ')}`}>
+                {state.turnThrows.map((v, i) => {
+                  const used = i < state.turnThrows.length - state.pending.length;
+                  const active = state.phase === 'AWAIT_MOVE' && i === state.turnThrows.length - state.pending.length;
+                  const power = throwKind(v) === 'power';
+                  const base = `seq${power ? ' power' : ''}`;
+                  return (
+                    <span key={i}>
+                      <span className={used ? `${base} used` : active ? `${base} active` : base}>{v}</span>
+                      {i < state.turnThrows.length - 1 && <span className={used ? 'seq-sep used' : 'seq-sep'}>, </span>}
+                    </span>
+                  );
+                })}
+              </div>
             )}
+            {tag && <span className={`bonus-tag${tag === 'Kill throw' ? ' is-kill' : ''}`}>{tag}</span>}
           </div>
         )}
 
-        {/* The throw numbers sit to the left of the name */}
-        <div className="seat-namerow">
-          {showSequence && (
-            <div className="sequence" aria-label={`Throws: ${state.turnThrows.join(', ')}`}>
-              {state.turnThrows.map((v, i) => {
-                const used = i < state.turnThrows.length - state.pending.length;
-                const active = state.phase === 'AWAIT_MOVE' && i === state.turnThrows.length - state.pending.length;
-                return (
-                  <span key={i}>
-                    <span className={used ? 'seq used' : active ? 'seq active' : 'seq'}>{v}</span>
-                    {i < state.turnThrows.length - 1 && <span className={used ? 'seq-sep used' : 'seq-sep'}>, </span>}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          <header className="home-card-head">
-            <span className="home-name">
-              {cfg.name}
-              <small>{cfg.kind === 'bot' ? ` · bot` : mode === 'online' && cfg.seat === mySeat ? ' · you' : ''}</small>
-            </span>
-          </header>
-        </div>
-        <p className="home-stats">
-          Home {c.home} · Track {c.board} · Centre {c.finished} · Captures {state.captures[cfg.seat]}
-        </p>
-      </section>
+        {/* Gold star on the home semicircle: this player has a kill pass (a capture), so the pivot is open */}
+        {hasKillPass && (
+          <span className={`kill-dot pos-${side}`} title="Kill pass" aria-label={`${cfg.name} has the kill pass`} />
+        )}
+      </Fragment>
     );
   };
 
   return (
     <main className={`game-screen${leaving ? ' is-leaving' : ''}`}>
       <div className="stage" ref={stageRef}>
-      <section className="board-wrap" aria-label="Board" style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
+      <section ref={boardRef} className="board-wrap" aria-label="Board" style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
           <Board
             degrees={boardDeg}
             seats={seats}
             coins={state.coins}
             displayIndex={displayIndex}
             legal={isMyTurn && !busy && !holding ? legal : {}}
+            selectedCoinId={choiceCoinId}
             wear={wear}
             onCoinClick={
-              canAct && state.phase === 'AWAIT_MOVE'
+              canPick
                 ? (id) => {
-                    const move = legalMoves.find((m) => m.coinId === id);
-                    if (move) playMove(move);
+                    // Tapping the coin whose chooser is open closes it.
+                    if (id === choiceCoinId) {
+                      setChoiceCoinId(null);
+                      return;
+                    }
+                    // Tapping a coin opens its number chooser, listing only the numbers that can move it
+                    // (a number that would overshoot the centre is not offered). Nothing moves until a
+                    // number is chosen. Tapping another coin while a chooser is open moves the chooser to it.
+                    const opts = legalMoves.filter((m) => m.coinId === id);
+                    if (opts.length > 0) setChoiceCoinId(id);
                   }
                 : undefined
             }
           />
+          {choiceCoinId && canPick && (() => {
+            const coin = state.coins.find((c) => c.id === choiceCoinId);
+            const opts = legalMoves.filter((m) => m.coinId === choiceCoinId);
+            if (!coin || opts.length === 0) return null;
+            const at = rotatePoint(coinPoint(seats, coin, coin.pathIndex, 0), boardDeg / 90);
+            return (
+              <div
+                className="number-choice"
+                role="group"
+                aria-label="Choose a number to move this coin"
+                style={{ left: `${(at.x / VIEW) * 100}%`, top: `${(at.y / VIEW) * 100}%` }}
+              >
+                {opts.map((m) => {
+                  const power = throwKind(m.value ?? 0) === 'power';
+                  const coinNum = Number(m.coinId.split('-c')[1] ?? 0) + 1;
+                  const label = m.draws
+                    ? `Draw ${m.draws.length} coins`
+                    : m.finishes ? 'Reaches the centre' : `Coin ${coinNum} moves ${m.value} steps`;
+                  return (
+                    <button
+                      key={`${m.value}-${m.destinationId}-${m.draws ? 'd' : 'm'}`}
+                      type="button"
+                      className={`choice-num${power ? ' power' : ''}`}
+                      title={label}
+                      aria-label={`${m.value}: ${label}`}
+                      onClick={() => {
+                        setChoiceCoinId(null);
+                        playMove(m);
+                      }}
+                    >
+                      {m.value}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
       </section>
           {state.config.seats.map((seatCfg) => renderCard(seatCfg))}
+          {throwView && throwView.seat !== null && (() => {
+            const thrower = state.config.seats[throwView.seat];
+            const side = displaySideOf(thrower.side, turns);
+            return (
+              <div key={throwView.id} className={`throw-pop pos-${side}${throwView.kind === 'power' ? ' power' : ''}`} aria-hidden="true">
+                {throwView.value}
+              </div>
+            );
+          })()}
           {throwView && layout && (
             <ThrowField
               key={throwView.id}
@@ -467,6 +656,11 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       </div>
 
       {/* Three-dot menu: log, developer tools, invite link, home and new game */}
+      {/* Home, always at the top left (also on phones) */}
+      <button type="button" className="icon-round game-home" aria-label="Home" title="Home" onClick={onHome}>
+        <span className="icon-svg"><HomeIcon /></span>
+      </button>
+
       <div className={`menu-wrap${menuOpen ? ' open' : ''}`}>
         <button
           type="button"
@@ -479,6 +673,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         </button>
         <aside className="drawer" aria-label="Game menu">
           <h2>Menu</h2>
+          {devItems}
           {error && <p role="alert" className="error-text">{error}</p>}
           {mode === 'online' && waiting.length > 0 && inviteLink && (
             <p className="muted">
@@ -507,6 +702,19 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         </aside>
       </div>
 
+      {kill && kill.stage === 'pop' && (
+        <KillFx
+          key={kill.id}
+          word={killWord(kill.streak)}
+          x={kill.x}
+          y={kill.y}
+          targetSeat={kill.victim.seat}
+          onDone={() => finishKill(kill)}
+        />
+      )}
+
+      <LiveFeed log={state.log} seats={state.config.seats} />
+
       {gameOver && (
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="over-title">
           <div className="overlay-card">
@@ -514,7 +722,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             <p>Turns played: {state.turnNumber}</p>
             <table>
               <thead>
-                <tr><th>Player</th><th>Captures</th><th>Centre</th></tr>
+                <tr><th>Player</th><th>Kills</th><th>Centre</th></tr>
               </thead>
               <tbody>
                 {state.config.seats.map((s) => (
@@ -536,5 +744,28 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       {/* Keep the last log line available for screen readers without a visible notice. */}
       <span className="sr-only" aria-live="polite">{lastLog?.text ?? ''}</span>
     </main>
+  );
+}
+
+/**
+ * The live feed: what is happening in the game, one line at a time, like a live chat.
+ * New lines come in at the bottom and the whole feed slides up, so older lines keep moving up.
+ */
+function LiveFeed({ log, seats }: { log: LogEntry[]; seats: SeatConfig[] }) {
+  const visible = log.slice(-14);
+  const start = log.length - visible.length;
+  return (
+    <div className="live-feed" aria-live="polite" aria-label="Live game updates">
+      <ul key={log.length} className="live-feed-list">
+        {visible.map((e, i) => {
+          const color = e.seat !== null && seats[e.seat] ? SEAT_COLORS[e.seat] : undefined;
+          return (
+            <li key={start + i} style={{ color }}>
+              {e.text}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

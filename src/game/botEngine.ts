@@ -1,6 +1,6 @@
 import { isSafeCell } from './boardConfig';
 import { isThreatenedCoin, opponentThreatCount } from './captureEngine';
-import { legalMovesFor } from './movementEngine';
+import { legalMovesFor, legalOptions } from './movementEngine';
 import { finishedCount } from './winEngine';
 import { COINS_PER_SEAT } from './playerConfig';
 import type { GameState, Move, ThrowSource } from './types';
@@ -26,9 +26,20 @@ export function chooseBotThrow(_state: GameState, rand: Rand = Math.random): Thr
   return { kind: 'seeds', faces: rollSeeds(rand) };
 }
 
+/** The bot's move among every legal option (any of the numbers still to use). */
+export function chooseBotAction(state: GameState, seat: number, rand: Rand = Math.random): Move | null {
+  const moves = legalOptions(state, seat);
+  if (moves.length === 0) return null;
+  return pickFromOptions(state, seat, moves, rand);
+}
+
 export function chooseBotMove(state: GameState, seat: number, value: number, rand: Rand = Math.random): Move | null {
   const moves = legalMovesFor(state, seat, value);
   if (moves.length === 0) return null;
+  return pickFromOptions(state, seat, moves, rand);
+}
+
+function pickFromOptions(state: GameState, seat: number, moves: Move[], rand: Rand): Move {
   const level = state.config.seats[seat]?.botLevel ?? 'mixed';
   if (level === 'easy') return pick(moves, rand);
   if (level === 'hard') return chooseHard(state, seat, moves);

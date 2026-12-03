@@ -1,4 +1,4 @@
-import { chooseBotMove, chooseBotThrow } from '../../src/game/botEngine';
+import { chooseBotAction, chooseBotThrow } from '../../src/game/botEngine';
 import { actionForMove } from '../../src/game/movementEngine';
 import { DEFAULT_ENTRY_POLICY, DEFAULT_EXTRA_TURN_POLICY } from '../../src/game/entryEngine';
 import { applyAction, createGame } from '../../src/game/gameEngine';
@@ -140,7 +140,7 @@ export class RoomCore {
       if (!result.ok) return false;
       this.data.game = result.state;
     } else if (game.pending.length) {
-      const move = chooseBotMove(game, seat, game.pending[0]);
+      const move = chooseBotAction(game, seat);
       if (!move) return false;
       const result = applyAction(game, { ...actionForMove(move), seat });
       if (!result.ok) return false;

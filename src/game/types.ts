@@ -10,6 +10,8 @@ export interface Coin {
   state: CoinState;
   /** -1 in home, 0..LAST_TRACK_INDEX on the track, FINISHED_INDEX at the centre. */
   pathIndex: number;
+  /** True once this coin has been drawn out of home at least once (stays true after a kill sends it home). */
+  everDrawn?: boolean;
 }
 
 export type Phase = 'AWAIT_THROW' | 'AWAIT_MOVE' | 'PASS_DEVICE' | 'GAME_OVER';
@@ -25,6 +27,11 @@ export interface ThrowResult {
   source: 'random' | 'seeds' | 'test';
   /** The seat that threw (for display). */
   seat?: number;
+  /**
+   * Identifies this throw. Each throw has its own id, so the screen can tell a new throw from
+   * the same throw arriving again in a later state (online updates are new objects each time).
+   */
+  id?: number;
 }
 
 export interface LogEntry {
@@ -59,6 +66,8 @@ export interface GameState {
   rolling: boolean;
   /** A capture owes the player one more throw, after the queued numbers are used. */
   owed: boolean;
+  /** The current throw is a kill throw: it was earned by a capture, not by a power number. */
+  killThrow: boolean;
   captures: number[];
   finishedAt: string | null;
   winner: number | null;
@@ -73,8 +82,8 @@ export interface GameState {
 /** An action as sent by a client. The seat is filled in by the engine caller. */
 export type ClientAction =
   | { type: 'THROW'; source: ThrowSource }
-  | { type: 'MOVE'; coinId: string }
-  | { type: 'ENTER' }
+  | { type: 'MOVE'; coinId: string; value?: number }
+  | { type: 'ENTER'; value?: number }
   | { type: 'ACK_PASS' }
   | { type: 'TEST_FINISH_COIN'; coinId: string };
 
@@ -91,6 +100,8 @@ export interface Move {
   capturedCoinId: string | null;
   /** Set on a draw move: the home coins that come out onto the home place. */
   draws?: string[];
+  /** The thrown number this move uses. */
+  value?: number;
 }
 
 export type ApplyResult =

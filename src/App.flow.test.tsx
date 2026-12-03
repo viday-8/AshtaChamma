@@ -17,18 +17,19 @@ describe('Screens from home to a game', () => {
     // 0.4 gives seven cream faces: a power throw, so the player throws again.
     vi.spyOn(Math, 'random').mockReturnValue(0.4);
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pass and play' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
 
-    expect(await screen.findByRole('button', { name: 'Throw' })).toBeInTheDocument();
+    // The game starts once the chalk has finished drawing (about 1.5 seconds after Start).
+    expect(await screen.findByRole('button', { name: 'Throw' }, { timeout: 8000 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Throw' }));
     // The numbers show once the seeds have settled (about 2.4 seconds).
     expect((await screen.findAllByText(/throws again/, {}, { timeout: 4000 })).length).toBeGreaterThan(0);
-  });
+  }, 20000);
 
   it('adding a player turns a bot seat into a named player', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pass and play' }));
     expect(screen.getByText('1 player')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add a player' }));
     expect(screen.getByText('2 players')).toBeInTheDocument();
@@ -47,7 +48,8 @@ describe('Screens from home to a game', () => {
         <App />
       </ErrorBoundary>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Developer tools' }));
+    // Developer tools now live inside the right-hand menu.
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     fireEvent.click(screen.getByRole('button', { name: 'Test the error screen' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong');
   });

@@ -18,8 +18,13 @@ export const PLAYER_1_PATH: readonly string[] = [
 
 export const ROUTE_LENGTH = PLAYER_1_PATH.length; // 47 track cells
 export const LAST_TRACK_INDEX = ROUTE_LENGTH - 1; // index of C3
-/** pathIndex used for a coin that has reached the centre. */
-export const FINISHED_INDEX = ROUTE_LENGTH;
+/**
+ * Every box counts as one step, so the centre is two boxes past C3: C3, then D3, then D4 (the centre).
+ * D3 is counted in the steps but a coin never stops on it: from C3 the centre needs exactly 2.
+ */
+export const BEFORE_CENTRE_INDEX = ROUTE_LENGTH; // D3 for Player 1 (not a stopping place)
+/** pathIndex used for a coin that has reached the centre (D4). */
+export const FINISHED_INDEX = ROUTE_LENGTH + 1;
 
 /**
  * Roaming area: the outer ring. Track indices 0..23 (D1 round to E1).
