@@ -1,8 +1,15 @@
-# Root config: lets a plain `npx wrangler deploy` (from this folder) deploy the room server.
-# Same Worker as server/wrangler.toml. Keep the two in step. The game page is built separately (npm run build).
+# Root config: the whole game in one Worker, used by Cloudflare's Git deploy and by `npx wrangler deploy`.
+# - Serves the built game page from dist/ (run `npm run build` first; the build step does this).
+# - Serves the room API under /api/* (the same code as server/src).
+# server/wrangler.toml is only for local development (`npm run api:dev`).
 name = "chintapikkala-aata-api"
 main = "server/src/worker.ts"
 compatibility_date = "2025-01-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+# Files in dist/ are served directly. Any other path (the /api/* room calls) is handled by the Worker code.
 
 # One Durable Object per room (PRD 11.3).
 [[durable_objects.bindings]]
