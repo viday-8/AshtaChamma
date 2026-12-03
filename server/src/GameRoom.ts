@@ -1,11 +1,14 @@
 import { RoomCore, type RoomCreateRequest, type RoomData } from './roomCore';
 import type { ClientMessage, ServerMessage } from '../../src/net/protocol';
+import { cleanChatText } from '../../src/net/chat';
 
 /** Rooms with no activity for this long are deleted (PRD 11.5). */
 const IDLE_MS = 24 * 60 * 60 * 1000;
 /** Bots play instantly. */
 const BOT_DELAY_MS = 0;
 const STORAGE_KEY = 'room';
+/** Minimum time between chat messages from one player (ms). */
+const CHAT_MIN_GAP_MS = 400;
 
 interface Env {
   GAME_ROOM: DurableObjectNamespace;
@@ -19,6 +22,8 @@ export class GameRoom {
   private room: RoomCore | null = null;
   private sessions = new Map<WebSocket, string | undefined>();
   private botTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When each connection last sent a chat message (for the short gap). */
+  private chatAt = new WeakMap<WebSocket, number>();
 
   constructor(
     private readonly ctx: DurableObjectState,
@@ -112,6 +117,28 @@ export class GameRoom {
       this.send(ws, { type: 'welcome', roomId: room.roomId(), seat: joined.seat, token: joined.token });
       this.broadcast();
       this.ensureBotTurn();
+      return;
+    }
+
+    if (message.type === 'chat') {
+      const who = room.senderFor(this.sessions.get(ws));
+      if (!who) {
+        this.send(ws, { type: 'error', message: 'Join the room before chatting.' });
+        return;
+      }
+      const text = cleanChatText(String(message.text ?? ''));
+      if (!text) return;
+      const now = Date.now();
+      if (now - (this.chatAt.get(ws) ?? 0) < CHAT_MIN_GAP_MS) {
+        this.send(ws, { type: 'error', message: 'Wait a moment before sending another message.' });
+        return;
+      }
+      this.chatAt.set(ws, now);
+      // Relayed to every joined player. Nothing is saved.
+      const event: ServerMessage = { type: 'chat', seat: who.seat, name: who.name, text };
+      for (const [socket, token] of this.sessions) {
+        if (token !== undefined) this.send(socket, event);
+      }
       return;
     }
 

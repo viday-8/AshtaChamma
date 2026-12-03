@@ -111,6 +111,14 @@ export class RoomCore {
     return { ok: true, seat: open, token: newToken };
   }
 
+  /** The seat and name behind a player's token, for chat. Chat is not stored in the room. */
+  senderFor(token: string | undefined): { seat: number; name: string } | null {
+    if (token === undefined) return null;
+    const seat = this.data.tokens[token];
+    if (seat === undefined) return null;
+    return { seat, name: this.data.game.config.seats[seat]?.name ?? `Player ${seat + 1}` };
+  }
+
   /** Sets a seat's name in both the room config and the game state (they are separate copies once stored). */
   private setSeatName(seat: number, name: string): void {
     const rename = (seats: GameConfig['seats']) => seats.map((s) => (s.seat === seat ? { ...s, name } : s));

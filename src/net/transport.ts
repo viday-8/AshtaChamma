@@ -3,6 +3,7 @@ import { applyAction, createGame } from '../game/gameEngine';
 import { buildSeats, type SetupRequest } from '../game/playerConfig';
 import type { ClientAction, GameConfig, GameState } from '../game/types';
 import type { CreateRoomResponse, ServerMessage, ClientMessage } from './protocol';
+import type { ChatEvent } from './chat';
 
 export interface RoomInfo {
   roomId: string;
@@ -31,6 +32,10 @@ export interface GameTransport {
   subscribeToErrors(callback: (message: string) => void): () => void;
   currentState(): GameState | null;
   disconnect(): Promise<void>;
+  /** Online only: sends a chat message to the room. */
+  sendChat?(text: string): void;
+  /** Online only: receives chat messages from the room. Returns an unsubscribe function. */
+  subscribeToChat?(callback: (event: ChatEvent) => void): () => void;
 }
 
 type Listener<T> = (value: T) => void;
@@ -188,6 +193,7 @@ export class WebSocketTransport implements GameTransport {
   private lastUpdate: RoomUpdate | null = null;
   private updateListeners = new Set<Listener<RoomUpdate>>();
   private errorListeners = new Set<Listener<string>>();
+  private chatListeners = new Set<Listener<ChatEvent>>();
 
   constructor(
     private readonly apiBase: string,
@@ -275,6 +281,8 @@ export class WebSocketTransport implements GameTransport {
         };
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);
+      } else if (message.type === 'chat') {
+        emitTo(this.chatListeners, { seat: message.seat, name: message.name, text: message.text });
       } else if (message.type === 'error') {
         if (!welcomed) {
           // The join was refused (full room, name taken, unknown room): stop, and report it.
@@ -324,6 +332,20 @@ export class WebSocketTransport implements GameTransport {
   subscribeToErrors(callback: Listener<string>): () => void {
     this.errorListeners.add(callback);
     return () => this.errorListeners.delete(callback);
+  }
+
+  sendChat(text: string): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      emitTo(this.errorListeners, 'Not connected to the game. Reconnecting…');
+      return;
+    }
+    const message: ClientMessage = { type: 'chat', text };
+    this.socket.send(JSON.stringify(message));
+  }
+
+  subscribeToChat(callback: Listener<ChatEvent>): () => void {
+    this.chatListeners.add(callback);
+    return () => this.chatListeners.delete(callback);
   }
 
   currentState(): GameState | null {

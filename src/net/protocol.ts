@@ -7,12 +7,14 @@ import type { SetupRequest } from '../game/playerConfig';
  */
 export type ClientMessage =
   | { type: 'join'; token?: string; name?: string }
-  | { type: 'action'; expectedVersion: number; action: ClientAction };
+  | { type: 'action'; expectedVersion: number; action: ClientAction }
+  | { type: 'chat'; text: string };
 
 export type ServerMessage =
   | { type: 'welcome'; roomId: string; seat: number; token: string }
   | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[] }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | { type: 'chat'; seat: number; name: string; text: string };
 
 export interface CreateRoomRequest extends SetupRequest {}
 

@@ -195,3 +195,14 @@ describe('Player names when joining', () => {
     expect(room.state().config.seats[0].name).toBe('Asha');
   });
 });
+
+describe('Chat sender', () => {
+  it('gives the seat and name behind a joined player, and nothing for an unknown token', () => {
+    const room = RoomCore.create({ roomId: 'CHAT01', totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false });
+    const host = room.join(undefined, 'Asha');
+    if (!host.ok) throw new Error('join failed');
+    expect(room.senderFor(host.token)).toEqual({ seat: 0, name: 'Asha' });
+    expect(room.senderFor('nobody')).toBeNull();
+    expect(room.senderFor(undefined)).toBeNull();
+  });
+});

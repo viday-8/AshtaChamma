@@ -11,6 +11,7 @@ import { actionForMove } from '../../game/movementEngine';
 import { FINISHED_INDEX, LAST_TRACK_INDEX } from '../../game/pathConfig';
 import { throwKind, rollSeeds } from '../../game/seedEngine';
 import { ThrowField } from '../ThrowField';
+import { OnlineChat } from '../OnlineChat';
 import { KillFx, killWord } from '../KillFx';
 import { HomeIcon } from '../ScreenBar';
 import { VIEW } from '../boardGeometry';
@@ -716,6 +717,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       )}
 
       <LiveFeed log={state.log} seats={state.config.seats} />
+
+      {mode === 'online' && <OnlineChat transport={transport} />}
 
       {gameOver && (
         <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="over-title">
