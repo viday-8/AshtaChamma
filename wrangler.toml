@@ -1,0 +1,14 @@
+# Root config: lets a plain `npx wrangler deploy` (from this folder) deploy the room server.
+# Same Worker as server/wrangler.toml. Keep the two in step. The game page is built separately (npm run build).
+name = "chintapikkala-aata-api"
+main = "server/src/worker.ts"
+compatibility_date = "2025-01-01"
+
+# One Durable Object per room (PRD 11.3).
+[[durable_objects.bindings]]
+name = "GAME_ROOM"
+class_name = "GameRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoom"]
