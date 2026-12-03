@@ -26,33 +26,31 @@ describe('Screens from home to a game', () => {
     expect((await screen.findAllByText(/throws again/, {}, { timeout: 4000 })).length).toBeGreaterThan(0);
   });
 
-  it('the bot count follows the number of human players', () => {
+  it('adding a player turns a bot seat into a named player', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
-    expect(screen.getByText(/Bot players:/)).toHaveTextContent('Bot players: 1');
-    fireEvent.change(screen.getByLabelText('Human players'), { target: { value: '2' } });
-    expect(screen.getByText(/Bot players:/)).toHaveTextContent('Bot players: 0');
+    expect(screen.getByText('1 player')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a player' }));
+    expect(screen.getByText('2 players')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name for seat 2')).toBeInTheDocument();
   });
-
   it('Team Up shows "Rules pending" and cannot start a game', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: /Team Up/ }));
-    expect(screen.getByText('Rules pending.')).toBeInTheDocument();
+    expect(screen.getByText(/Rules pending/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start game' })).toBeDisabled();
   });
 
-  it('the error screen appears on a deliberate crash', () => {
+  it('the error screen appears on a deliberate crash (developer menu)', () => {
     render(
       <ErrorBoundary>
         <App />
       </ErrorBoundary>,
     );
-    fireEvent.click(screen.getByRole('button', { name: /Test the error screen/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Developer tools' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Test the error screen' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong');
   });
-});
-
-describe('Board and routes preview', () => {
   it('draws Player 1\'s route with 47 numbered cells and passes the route check', () => {
     render(<BoardPreviewScreen onBack={() => {}} />);
     expect(screen.getByText(/Route check: OK, 47 cells/)).toBeInTheDocument();

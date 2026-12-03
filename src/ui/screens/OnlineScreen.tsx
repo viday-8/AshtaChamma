@@ -20,7 +20,7 @@ export function OnlineScreen({ initialRoomId, onCreate, onJoin, onBack, error, b
   return (
     <main className="screen">
       <h1>Online play</h1>
-      <p className="notice">
+      <p className="notice online-note">
         Online rooms need the room server to be running (see README, section “Online play”). Each human joins from their
         own device with the invite link. Bots are run by the server.
       </p>
@@ -67,7 +67,7 @@ export function OnlineScreen({ initialRoomId, onCreate, onJoin, onBack, error, b
         <button
           type="button"
           disabled={busy}
-          onClick={() => onCreate({ totalSeats, humanCount: humans, names: [], botLevel: 'normal', teamMode: false })}
+          onClick={() => onCreate({ totalSeats, humanCount: humans, names: [], botLevel: 'mixed', teamMode: false })}
         >
           Create room
         </button>

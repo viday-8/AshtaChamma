@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { HOME_SIDE_TURNS, SAFE_CELL_IDS, isSafeCell, type HomeSide } from '../game/boardConfig';
 import { allCellIds, idToCell } from '../game/coords';
 import { FINISHED_INDEX, LAST_TRACK_INDEX, routeForSide } from '../game/pathConfig';
@@ -34,6 +35,11 @@ export interface BoardProps {
   showSafeMarks?: boolean;
   /** Chalk wear per grid segment (see chalkWear.ts). */
   wear?: Record<string, { fade: number; redraw: number }>;
+  /**
+   * How far the whole board is turned, in degrees (clockwise). The viewer's own home is turned
+   * to the bottom. Text stays upright; only the positions turn.
+   */
+  degrees?: number;
 }
 
 const COIN_RX = 10;
@@ -108,7 +114,14 @@ export function Board({
   onCoinClick,
   showSafeMarks = true,
   wear = {},
+  degrees = 0,
 }: BoardProps) {
+  const upright: CSSProperties = {
+    transform: `rotate(${-degrees}deg)`,
+    transformBox: 'fill-box',
+    transformOrigin: 'center',
+    transition: 'transform 800ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+  };
   const { x: gx, y: gy } = gridBounds();
   const routeIds =
     routeSeat !== null && seats[routeSeat] ? routeForSide(seats[routeSeat].side) : null;
@@ -162,7 +175,8 @@ export function Board({
         </filter>
       </defs>
 
-      {/* No background here: the page shows the stone photo, so the board margins stay clear. */}
+      {/* The whole board turns as one layer, so the viewer's home is at the bottom */}
+      <g className="rotor" style={{ transform: `rotate(${degrees}deg)` }}>
 
       <g filter="url(#chalk)" className="chalk-layer">
         {/* Four semicircular home extensions, outlined in chalk */}
@@ -198,7 +212,7 @@ export function Board({
       {allCellIds().map((id) => {
         const { col, row } = idToCell(id);
         return (
-          <text key={`lbl-${id}`} x={gx + col * CELL + 4} y={gy + row * CELL + 12} className="cell-label">
+          <text key={`lbl-${id}`} x={gx + col * CELL + 4} y={gy + row * CELL + 12} className="cell-label" style={upright}>
             {id}
           </text>
         );
@@ -235,7 +249,7 @@ export function Board({
             return (
               <g key={`r-${id}`} transform={`translate(${p.x} ${p.y})`}>
                 <circle r={10} className="route-dot" />
-                <text textAnchor="middle" dominantBaseline="central" className="route-num">
+                <text textAnchor="middle" dominantBaseline="central" className="route-num" style={upright}>
                   {i + 1}
                 </text>
               </g>
@@ -292,13 +306,14 @@ export function Board({
               strokeWidth={2.5 * scale}
               transform="rotate(20)"
             />
-            <text textAnchor="middle" dominantBaseline="central" className="coin-num" fontSize={11 * scale}>
+            <text textAnchor="middle" dominantBaseline="central" className="coin-num" fontSize={11 * scale} style={upright}>
               {coinNumber(coin.id)}
             </text>
           </g>
         );
       })}
 
+      </g>
     </svg>
   );
 }

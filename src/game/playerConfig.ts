@@ -1,11 +1,12 @@
 import { HOME_SIDES, type HomeSide } from './boardConfig';
 
 export type SeatKind = 'human' | 'bot';
-export type BotLevel = 'easy' | 'normal' | 'hard';
+/** 'mixed' is the default: priority rules first, then the Hard safety-and-progress scoring. */
+export type BotLevel = 'easy' | 'normal' | 'hard' | 'mixed';
 export type SeatCount = 2 | 3 | 4;
 
 export const COINS_PER_SEAT = 7;
-export const BOT_LEVELS: readonly BotLevel[] = ['easy', 'normal', 'hard'];
+export const BOT_LEVELS: readonly BotLevel[] = ['easy', 'normal', 'hard', 'mixed'];
 
 /**
  * Home sides used for each seat count (PRD section 4.2 asks for a documented,

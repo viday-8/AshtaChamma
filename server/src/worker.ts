@@ -37,7 +37,7 @@ function parseSetup(body: unknown): SetupRequest | null {
     totalSeats: Number(b.totalSeats) as SeatCount,
     humanCount: Number(b.humanCount),
     names: Array.isArray(b.names) ? b.names.slice(0, 4).map((n) => String(n).slice(0, 20)) : [],
-    botLevel: (b.botLevel ?? 'normal') as BotLevel,
+    botLevel: (b.botLevel ?? 'mixed') as BotLevel,
     teamMode: Boolean(b.teamMode),
   };
   return validateSetup(req).length === 0 ? req : null;

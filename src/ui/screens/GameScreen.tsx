@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { HOME_SIDE_TURNS, HOME_SIDES, type HomeSide } from '../../game/boardConfig';
+import type { SeatConfig } from '../../game/playerConfig';
+import { normaliseTurns } from '../../game/coords';
 import { Board, type BoardSeat } from '../Board';
 import type { GameTransport, RoomUpdate } from '../../net/transport';
 import { legalMovesFor } from '../../game/movementEngine';
@@ -23,6 +26,8 @@ export interface GameScreenProps {
   inviteLink?: string | null;
   onHome: () => void;
   onNewGame: () => void;
+  /** True while the game animates away for a new game. */
+  leaving?: boolean;
 }
 
 interface Anim {
@@ -52,10 +57,34 @@ function countsFor(coins: Coin[], seat: number) {
   };
 }
 
-export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame }: GameScreenProps) {
+/** Where a home is drawn after the board has turned by the given quarter turns. */
+function displaySideOf(side: HomeSide, turns: number): HomeSide {
+  return HOME_SIDES[(HOME_SIDE_TURNS[side] + turns) % 4];
+}
+
+/**
+ * The seat whose home is drawn at the bottom: the viewer. Online that is your own seat. Locally it is
+ * the human whose turn it is, or the last human to play while a bot is moving.
+ */
+function viewerSeatOf(state: GameState, mode: 'local' | 'online', mySeat: number | null): number {
+  if (mode === 'online') return mySeat ?? 0;
+  if (state.config.seats[state.currentSeat]?.kind === 'human') return state.currentSeat;
+  return state.lastHumanSeat ?? state.config.seats.find((s) => s.kind === 'human')?.seat ?? 0;
+}
+
+/** Quarter turns that bring the viewer's home to the bottom. */
+function viewTurnsOf(state: GameState, mode: 'local' | 'online', mySeat: number | null): number {
+  const side = state.config.seats[viewerSeatOf(state, mode, mySeat)]?.side ?? 'bottom';
+  return normaliseTurns(HOME_SIDE_TURNS.bottom - HOME_SIDE_TURNS[side]);
+}
+
+export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame, leaving = false }: GameScreenProps) {
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (leaving) setMenuOpen(false);
+  }, [leaving]);
   const [anim, setAnim] = useState<Anim | null>(null);
   /** The latest throw as shown on the board (display only). id restarts the animation. */
   const [throwView, setThrowView] = useState<{ id: number; seeds: SeedLayout[]; value: number; kind: 'normal' | 'power' | null; seat: number | null } | null>(null);
@@ -67,6 +96,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   /** Chalk wear on each grid segment. Coins crossing a line fade it; at 50% it is drawn again. */
   const [wear, setWear] = useState<Record<string, EdgeWear>>({});
   const savedOverGameRef = useRef(false);
+  /** Accumulated board angle, so the board always turns the short way round. */
+  const viewDegRef = useRef(0);
 
   /** The newest state from the game. Actions and saves always use this one. */
   const liveState: GameState | null = update?.state ?? null;
@@ -240,7 +271,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
    */
   const restingSeeds = useMemo(() => {
     if (!throwView) return [];
-    const side = state?.config.seats.find((s) => s.seat === throwView.seat)?.side ?? 'top';
+    const seatSide = state?.config.seats.find((s) => s.seat === throwView.seat)?.side ?? 'top';
+    const side = state ? displaySideOf(seatSide, viewTurnsOf(state, mode, mySeat)) : seatSide;
     if (!layout) return throwView.seeds;
     const { ox, oy, s } = layout;
     const k = s / VIEW;
@@ -255,7 +287,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       const [dx, dy] = spots[i % spots.length];
       return { ...seed, trayX: (cx + dx - ox) / k, trayY: (cy + dy - oy) / k };
     });
-  }, [throwView, layout?.ox, layout?.oy, layout?.s, state?.config.seats]);
+  }, [throwView, layout?.ox, layout?.oy, layout?.s, state?.config.seats, state?.currentSeat, mode, mySeat]);
 
   // Throw timer: when this player's Throw button appears, the game throws for them after 15 seconds.
   const throwRef = useRef<() => void>(() => {});
@@ -333,9 +365,18 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const lastLog: LogEntry | undefined = state.log[state.log.length - 1];
 
   /** One player's information, beside their home. Throw, draw and move cues appear here only. */
-  const renderCard = (side: 'top' | 'left' | 'right' | 'bottom') => {
-    const cfg = state.config.seats.find((s) => s.side === side);
-    if (!cfg) return null;
+  const turns = viewTurnsOf(state, mode, mySeat);
+  // The board turns the short way round to the viewer's home at the bottom
+  const targetDeg = turns * 90;
+  const curDeg = ((viewDegRef.current % 360) + 360) % 360;
+  let delta = (((targetDeg - curDeg) % 360) + 360) % 360;
+  if (delta > 180) delta -= 360;
+  viewDegRef.current += delta;
+  const boardDeg = viewDegRef.current;
+
+  const renderCard = (seatCfg: SeatConfig) => {
+    const side = displaySideOf(seatCfg.side, turns);
+    const cfg = seatCfg;
     const c = countsFor(state.coins, cfg.seat);
     const isCurrent = cfg.seat === state.currentSeat && !gameOver;
     const mine = mode === 'online' ? cfg.seat === mySeat : cfg.kind === 'human';
@@ -349,50 +390,55 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         aria-label={`${cfg.name}, ${cfg.kind === 'bot' ? 'bot' : 'player'}`}
         aria-current={isCurrent ? 'true' : undefined}
       >
-        <header className="home-card-head">
-          <span className="home-name">
-            {cfg.name}
-            <small>{cfg.kind === 'bot' ? ` · bot` : mode === 'online' && cfg.seat === mySeat ? ' · you' : ''}</small>
-          </span>
-        </header>
-        <p className="home-stats">
-          Home {c.home} · Track {c.board} · Centre {c.finished} · Captures {state.captures[cfg.seat]}
-        </p>
-
-        <div className="seat-actions">
-        {showSequence && (
-          <div className="sequence" aria-label={`Throws: ${state.turnThrows.join(', ')}`}>
-            {state.turnThrows.map((v, i) => {
-              const used = i < state.turnThrows.length - state.pending.length;
-              const active = state.phase === 'AWAIT_MOVE' && i === state.turnThrows.length - state.pending.length;
-              return (
-                <span key={i}>
-                  <span className={used ? 'seq used' : active ? 'seq active' : 'seq'}>{v}</span>
-                  {i < state.turnThrows.length - 1 && <span className={used ? 'seq-sep used' : 'seq-sep'}>, </span>}
-                </span>
-              );
-            })}
+        {/* Throw sits above the name, so the player's action is the first thing they see */}
+        {(showThrow || (isCurrent && bonusThrow && mine)) && (
+          <div className="seat-actions">
+            {isCurrent && bonusThrow && mine && <span className="bonus-tag">+ Bonus throw</span>}
+            {showThrow && (
+              <button type="button" className="throw-button" onClick={throwNow}>
+                <span key={state.version} className="throw-timer" aria-hidden="true" />
+                Throw
+              </button>
+            )}
           </div>
         )}
 
-        {isCurrent && bonusThrow && mine && <span className="bonus-tag">+ Bonus throw</span>}
-
-        {showThrow && (
-          <button type="button" className="throw-button" onClick={throwNow}>
-            <span key={state.version} className="throw-timer" aria-hidden="true" />
-            Throw
-          </button>
-        )}
+        {/* The throw numbers sit to the left of the name */}
+        <div className="seat-namerow">
+          {showSequence && (
+            <div className="sequence" aria-label={`Throws: ${state.turnThrows.join(', ')}`}>
+              {state.turnThrows.map((v, i) => {
+                const used = i < state.turnThrows.length - state.pending.length;
+                const active = state.phase === 'AWAIT_MOVE' && i === state.turnThrows.length - state.pending.length;
+                return (
+                  <span key={i}>
+                    <span className={used ? 'seq used' : active ? 'seq active' : 'seq'}>{v}</span>
+                    {i < state.turnThrows.length - 1 && <span className={used ? 'seq-sep used' : 'seq-sep'}>, </span>}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          <header className="home-card-head">
+            <span className="home-name">
+              {cfg.name}
+              <small>{cfg.kind === 'bot' ? ` · bot` : mode === 'online' && cfg.seat === mySeat ? ' · you' : ''}</small>
+            </span>
+          </header>
         </div>
+        <p className="home-stats">
+          Home {c.home} · Track {c.board} · Centre {c.finished} · Captures {state.captures[cfg.seat]}
+        </p>
       </section>
     );
   };
 
   return (
-    <main className="game-screen">
+    <main className={`game-screen${leaving ? ' is-leaving' : ''}`}>
       <div className="stage" ref={stageRef}>
-      <section className="board-wrap" aria-label="Board">
+      <section className="board-wrap" aria-label="Board" style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
           <Board
+            degrees={boardDeg}
             seats={seats}
             coins={state.coins}
             displayIndex={displayIndex}
@@ -408,10 +454,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             }
           />
       </section>
-          {renderCard('top')}
-          {renderCard('right')}
-          {renderCard('bottom')}
-          {renderCard('left')}
+          {state.config.seats.map((seatCfg) => renderCard(seatCfg))}
           {throwView && layout && (
             <ThrowField
               key={throwView.id}
@@ -448,20 +491,6 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
               <li key={`${state.log.length}-${i}`}>{entry.text}</li>
             ))}
           </ol>
-          {state.config.allowTestThrows && import.meta.env.DEV && !gameOver && (
-            <>
-              <h2>Developer tools</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  const coin = state.coins.find((c) => c.seat === state.currentSeat && c.state !== 'FINISHED');
-                  if (coin) send({ type: 'TEST_FINISH_COIN', coinId: coin.id });
-                }}
-              >
-                Finish one coin
-              </button>
-            </>
-          )}
           <div className="button-row">
             <button type="button" onClick={onHome}>Home</button>
             {mode === 'local' && (

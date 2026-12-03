@@ -29,10 +29,22 @@ export function chooseBotThrow(_state: GameState, rand: Rand = Math.random): Thr
 export function chooseBotMove(state: GameState, seat: number, value: number, rand: Rand = Math.random): Move | null {
   const moves = legalMovesFor(state, seat, value);
   if (moves.length === 0) return null;
-  const level = state.config.seats[seat]?.botLevel ?? 'normal';
+  const level = state.config.seats[seat]?.botLevel ?? 'mixed';
   if (level === 'easy') return pick(moves, rand);
   if (level === 'hard') return chooseHard(state, seat, moves);
+  if (level === 'mixed') return chooseMixed(state, seat, moves);
   return choosePriority(state, seat, moves, rand);
+}
+
+/**
+ * The default bot: a strategic mix. A winning move comes first, then captures. Every other
+ * choice is scored the Hard way (safety, progress, escaping threats), so it plays like a careful
+ * human, not a list.
+ */
+function chooseMixed(state: GameState, seat: number, moves: Move[]): Move {
+  const winning = moves.find((m) => m.finishes && finishedCount(state, seat) + 1 >= COINS_PER_SEAT);
+  if (winning) return winning;
+  return chooseHard(state, seat, moves);
 }
 
 function choosePriority(state: GameState, seat: number, moves: Move[], rand: Rand): Move {

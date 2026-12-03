@@ -97,7 +97,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   botDelayMs: 0,
   defaultTestMode: true,
-  defaultBotLevel: 'normal',
+  defaultBotLevel: 'mixed',
   animate: true,
 };
 

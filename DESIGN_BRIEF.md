@@ -61,6 +61,10 @@ how many coins 12 draws, online deployment.
 - Telugu title line: smaller, muted, under the English title.
 - Monospace for board cell labels (A1, B2 …).
 
+### Glass everywhere
+- Every non-game screen is one glass card on the stone background (max width about 880px).
+- Form controls, tables, notices and menus use the same glass tokens.
+
 ### Shape and motion
 - Radius: 18px for panels and cards; 12px for buttons; 999px for pills and tags.
 - Shadow: deep and soft (`0 14px 40px` at 45% black).
@@ -118,23 +122,27 @@ how many coins 12 draws, online deployment.
 ## 4. Screens to design
 
 1. **Home** (`/`)
-   - Title: "Chintapikkala Aata" with the Telugu title beneath.
-   - A short tagline.
-   - Menu (large glass buttons, full width): Start game · Continue game (only if a save exists)
-     · Online play · Team Up (rules pending) · Board and routes · Game history · How to play
-     · Settings.
+   - A glass hero card: eyebrow line, English title with the Telugu title beneath, a tagline,
+     and the gold "Start game" button (plus "Continue game" when a save exists). The hero tilts
+     slightly toward the pointer, with a warm glow that follows it and a slow sheen.
+   - Decorative tamarind seeds drift slowly behind the glass (hidden from screen readers).
+   - Below the hero: a three-column grid of glass tiles, each with an icon, a title and a short
+     line: Online play, Board and routes, Game history, How to play, Settings, and Team Up
+     (marked "Pending"). Tiles lift on hover and show a cursor-following glow.
    - Dev only: a button to test the error screen.
 
-2. **Setup** (Start game / Team Up)
-   - Game type: Standard or Team Up (Team Up shows the "Rules pending" notice and cannot start).
-   - Total players: 2, 3 or 4 (radio buttons).
-   - Human players: 1 to the total (a select). A live line: "Bot players: N (filled automatically)".
-   - Bot level: Easy, Normal or Hard.
-   - Test mode checkbox (on by default).
-   - Player names: one row per human seat with its home side. Bots show "Bot N · side home".
-     Name fields suggest names used before.
-   - Team Up: show the two teams (A: seats 1 and 3; B: seats 2 and 4) for layout only.
-   - Buttons: Back, Start game (disabled until valid).
+2. **Setup** ("Set the table", opened by Start game)
+   - One **table box**, no step cards. Top row: Standard / Team Up (a "Rules pending." note appears
+     when Team Up is chosen) on the left, and a seat stepper ("− 3 seats +") on the right.
+   - The **table** in the middle: a round disc with one chip per seat. A human seat shows its
+     number and a name field typed straight onto the seat. A bot seat shows "Bot".
+   - Bottom row: a player stepper ("− 3 players + Player") on the left, the bot level
+     (Easy / Normal / Hard) in the middle, and the bot count on the right. Hovering or focusing a
+     bot level shows a short tooltip that explains it.
+   - A dock at the bottom: a status line and the gold Start game button.
+   - Back is a round glass button at the top left.
+   - Developer tools (Test mode, the error-screen test, Finish one coin in a game) sit behind a
+     burger button at the top left of every screen. It shows only in development builds.
 
 3. **Game** (the main screen)
    - Board filling the screen, with each player's information beside their home (section 3).

@@ -4,8 +4,10 @@ import { SetupScreen } from './ui/screens/SetupScreen';
 import { OnlineScreen } from './ui/screens/OnlineScreen';
 import { BoardPreviewScreen, HistoryScreen, HomeScreen, HowToPlayScreen, SettingsScreen } from './ui/screens/InfoScreens';
 import { LocalGameTransport, WebSocketTransport, type GameTransport } from './net/transport';
-import { clearGame, loadGame, loadSettings, rememberNames, type Settings } from './persist/store';
+import { clearGame, loadGame, loadSettings, rememberNames, saveSettings, type Settings } from './persist/store';
 import type { SetupRequest } from './game/playerConfig';
+import { DevMenu } from './ui/DevMenu';
+import { GAME_EXIT_MS, withViewTransition } from './ui/viewTransition';
 
 /** Where the room server runs. Dev defaults to the local Worker; production can set VITE_API_URL. */
 const API_BASE: string =
@@ -34,6 +36,9 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Developer tool: throws during render, to check the error screen. */
+  const [devCrash, setDevCrash] = useState(false);
+  const [gameLeaving, setGameLeaving] = useState(false);
 
   const home = () => {
     setError(null);
@@ -51,7 +56,8 @@ export default function App() {
       const transport = new LocalGameTransport({ allowTestThrows: testMode });
       await transport.createRoom(req);
       rememberNames(req.names);
-      setScreen({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null });
+      // The setup board grows into the game board inside a view transition.
+      withViewTransition(() => setScreen({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start the game.');
     }
@@ -67,10 +73,17 @@ export default function App() {
     setScreen({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null });
   };
 
+  /** New game: the game gathers into the table, the board shrinks back, and the setup opens. */
   const newGame = () => {
     clearGame();
     setError(null);
-    setScreen({ name: 'setup' });
+    setGameLeaving(true);
+    setTimeout(() => {
+      withViewTransition(() => {
+        setGameLeaving(false);
+        setScreen({ name: 'setup' });
+      });
+    }, GAME_EXIT_MS);
   };
 
   const createOnline = async (req: SetupRequest) => {
@@ -105,6 +118,36 @@ export default function App() {
     }
   };
 
+  if (devCrash) throw new Error('Deliberate test crash (developer tools)');
+
+  const current = screen;
+  const finishOneCoin =
+    current.name === 'game'
+      ? () => {
+          const st = current.transport.currentState();
+          const coin = st?.coins.find((c) => c.seat === st.currentSeat && c.state !== 'FINISHED');
+          if (st && coin) current.transport.sendMove({ type: 'TEST_FINISH_COIN', coinId: coin.id }, st.version);
+        }
+      : undefined;
+
+  const page = renderPage();
+  return (
+    <>
+      {page}
+      <DevMenu
+        testMode={settings.defaultTestMode}
+        onTestMode={(on) => {
+          const next = { ...settings, defaultTestMode: on };
+          saveSettings(next);
+          setSettings(next);
+        }}
+        onCrash={() => setDevCrash(true)}
+        onFinishCoin={finishOneCoin}
+      />
+    </>
+  );
+
+  function renderPage() {
   switch (screen.name) {
     case 'home':
       return (
@@ -125,7 +168,6 @@ export default function App() {
         <>
           {error && <p role="alert" className="error-text">{error}</p>}
           <SetupScreen
-            defaultBotLevel={settings.defaultBotLevel}
             defaultTestMode={settings.defaultTestMode}
             onStart={startLocal}
             onBack={home}
@@ -136,7 +178,6 @@ export default function App() {
       return (
         <SetupScreen
           mode="team"
-          defaultBotLevel={settings.defaultBotLevel}
           defaultTestMode={settings.defaultTestMode}
           onStart={startLocal}
           onBack={home}
@@ -171,7 +212,9 @@ export default function App() {
           inviteLink={screen.inviteLink}
           onHome={home}
           onNewGame={newGame}
+          leaving={gameLeaving}
         />
       );
+  }
   }
 }

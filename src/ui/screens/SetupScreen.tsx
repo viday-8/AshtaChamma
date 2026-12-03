@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { SEAT_COLORS, SEAT_SIDES, botCountFor, validateSetup, type BotLevel, type SeatCount, type SetupRequest } from '../../game/playerConfig';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Board, type BoardSeat } from '../Board';
+import { SEAT_COLORS, SEAT_SIDES, validateSetup, type SeatCount, type SetupRequest } from '../../game/playerConfig';
 import { loadProfiles } from '../../persist/store';
+import { SETUP_EXIT_MS } from '../viewTransition';
 
 export interface SetupScreenProps {
-  defaultBotLevel: BotLevel;
   defaultTestMode: boolean;
   onStart: (request: SetupRequest, testMode: boolean) => void;
   onBack: () => void;
@@ -11,143 +12,157 @@ export interface SetupScreenProps {
   submitLabel?: string;
 }
 
-export function SetupScreen({ defaultBotLevel, defaultTestMode, onStart, onBack, mode = 'standard', submitLabel = 'Start game' }: SetupScreenProps) {
+/** Bots always play the strategic mix (see botEngine). There is no level to pick. */
+const BOT_LEVEL = 'mixed' as const;
+
+/**
+ * The setup is the game board itself, with the seats around it. Start game slides the controls
+ * away, and the board grows into the game (see withViewTransition in App).
+ */
+export function SetupScreen({
+  defaultTestMode,
+  onStart,
+  onBack,
+  mode = 'standard',
+  submitLabel = 'Start game',
+}: SetupScreenProps) {
   const [totalSeats, setTotalSeats] = useState<SeatCount>(2);
   const [humanCount, setHumanCount] = useState(1);
   const [names, setNames] = useState<string[]>(['', '', '', '']);
-  const [botLevel, setBotLevel] = useState<BotLevel>(defaultBotLevel);
-  const [testMode, setTestMode] = useState(defaultTestMode);
   const [teamMode, setTeamMode] = useState(mode === 'team');
-  const profiles = loadProfiles();
+  const [profiles] = useState(() => loadProfiles());
+  const [exiting, setExiting] = useState(false);
+  /** True for a moment after the setup opens, so the controls slide back into place. */
+  const [entering, setEntering] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setEntering(false), 720);
+    return () => clearTimeout(t);
+  }, []);
+  /** Seats that are being removed. They shrink out, and the rest keep their place and colour. */
+  const [leaving, setLeaving] = useState(0);
+  const prevSeats = useRef(totalSeats);
+  useEffect(() => {
+    const before = prevSeats.current;
+    prevSeats.current = totalSeats;
+    if (totalSeats >= before) return;
+    setLeaving(before - totalSeats);
+    const t = setTimeout(() => setLeaving(0), 260);
+    return () => clearTimeout(t);
+  }, [totalSeats]);
 
   const humans = Math.min(humanCount, totalSeats);
-  const bots = botCountFor(totalSeats, humans);
-  const request: SetupRequest = { totalSeats, humanCount: humans, names, botLevel, teamMode };
+  const request: SetupRequest = { totalSeats, humanCount: humans, names, botLevel: BOT_LEVEL, teamMode };
   const problems = validateSetup(request);
-  const teamBlocked = teamMode;
+  const rendered = totalSeats + leaving;
+  const layout = SEAT_SIDES[rendered as SeatCount];
+  const boardSeats: BoardSeat[] = SEAT_SIDES[totalSeats].map((side, seat) => ({
+    seat,
+    name: (names[seat] ?? '').trim() || (seat < humans ? `Player ${seat + 1}` : `Bot ${seat + 1}`),
+    side,
+  }));
 
-  const setName = (i: number, value: string) => {
-    setNames((prev) => prev.map((n, idx) => (idx === i ? value : n)));
+  const setSeatCount = (n: SeatCount) => {
+    setTotalSeats(n);
+    setHumanCount((h) => Math.min(h, n));
+  };
+
+  const launch = () => {
+    if (exiting) return;
+    const payload = { ...request, names: names.slice(0, humans) };
+    setExiting(true);
+    setTimeout(() => onStart(payload, defaultTestMode), SETUP_EXIT_MS);
   };
 
   return (
-    <main className="screen">
-      <h1>{teamMode ? 'Team Up setup' : 'Game setup'}</h1>
+    <main className="setup-page">
+      <header className={`setup-head${exiting ? ' is-exiting' : ''}`}>
+        <button type="button" className="setup-back" onClick={onBack} aria-label="Back to home">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <h1 className="setup-title">Set the table</h1>
+      </header>
 
-      <fieldset>
-        <legend>Game type</legend>
-        <label>
-          <input type="radio" name="mode" checked={!teamMode} onChange={() => setTeamMode(false)} /> Standard game
-        </label>
-        <label>
-          <input type="radio" name="mode" checked={teamMode} onChange={() => setTeamMode(true)} /> Team Up (rules pending)
-        </label>
-      </fieldset>
+      <section className={`table-box${exiting ? ' exiting' : ''}${entering ? ' entering' : ''}`} aria-label="Table">
+        <div className="tb-top">
+          <div className="segmented mini" role="group" aria-label="Game type">
+            <button type="button" aria-pressed={!teamMode} onClick={() => setTeamMode(false)}>Standard</button>
+            <button type="button" aria-pressed={teamMode} onClick={() => setTeamMode(true)}>Team Up</button>
+          </div>
+          <div className="mini-stepper" role="group" aria-label="Seats">
+            <button type="button" aria-label="Fewer seats" disabled={totalSeats <= 2} onClick={() => setSeatCount((totalSeats - 1) as SeatCount)}>−</button>
+            <output className="stepper-out" aria-label="Total seats">{totalSeats} seats</output>
+            <button type="button" aria-label="More seats" disabled={totalSeats >= 4} onClick={() => setSeatCount((totalSeats + 1) as SeatCount)}>+</button>
+          </div>
+          <div className="mini-stepper" role="group" aria-label="Players">
+            <button type="button" aria-label="Remove a player" disabled={humans <= 1} onClick={() => setHumanCount(Math.max(1, humans - 1))}>−</button>
+            <output className="stepper-out" aria-label="Human players">{humans} player{humans === 1 ? '' : 's'}</output>
+            <button type="button" aria-label="Add a player" disabled={humans >= totalSeats} onClick={() => setHumanCount(Math.min(totalSeats, humans + 1))}>+</button>
+          </div>
+        </div>
 
-      <fieldset>
-        <legend>Total players</legend>
-        {([2, 3, 4] as SeatCount[]).map((n) => (
-          <label key={n}>
-            <input
-              type="radio"
-              name="total"
-              checked={totalSeats === n}
-              onChange={() => {
-                setTotalSeats(n);
-                setHumanCount((h) => Math.min(h, n));
-              }}
-            />{' '}
-            {n}
-          </label>
-        ))}
-      </fieldset>
+        <div className="tb-table">
+          {/* The real game board, at setup size. Its name lets the board grow into the game. */}
+          <div className="setup-board" style={{ viewTransitionName: 'game-board' } as CSSProperties}>
+            <Board seats={boardSeats} coins={[]} />
+          </div>
 
-      <label>
-        Human players{' '}
-        <select value={humans} onChange={(e) => setHumanCount(Number(e.target.value))}>
-          {Array.from({ length: totalSeats }, (_, i) => i + 1).map((n) => (
-            <option key={n} value={n}>{n}</option>
-          ))}
-        </select>
-      </label>
-      <p className="muted" aria-live="polite">
-        Bot players: <strong>{bots}</strong> (filled automatically)
-      </p>
+          {/* Seats keyed by position, so only a newly added seat pops in. */}
+          {Array.from({ length: rendered }, (_, seat) => {
+            const side = layout[seat];
+            const isLeaving = seat >= totalSeats;
+            const isBot = seat >= humans;
+            const color = SEAT_COLORS[seat];
+            const cls = `seat-chip pos-${side} ${isLeaving ? 'is-leaving' : isBot ? 'is-bot' : 'is-human'}`;
+            if (isLeaving || isBot) {
+              return (
+                <div key={seat} className={cls} style={{ '--seat': color } as CSSProperties}>
+                  <span className="seat-token">{seat + 1}</span>
+                  <span className="seat-name">{isLeaving ? '' : 'Bot'}</span>
+                </div>
+              );
+            }
+            return (
+              <div key={seat} className={cls} style={{ '--seat': color } as CSSProperties}>
+                <span className="seat-token">{seat + 1}</span>
+                <input
+                  type="text"
+                  className="seat-input"
+                  list="profile-names"
+                  maxLength={20}
+                  value={names[seat]}
+                  placeholder={`Player ${seat + 1}`}
+                  aria-label={`Name for seat ${seat + 1}`}
+                  onChange={(e) => setNames((prev) => prev.map((n, i) => (i === seat ? e.target.value : n)))}
+                />
+              </div>
+            );
+          })}
+          <datalist id="profile-names">
+            {profiles.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
+        </div>
 
-      <label>
-        Bot level{' '}
-        <select value={botLevel} onChange={(e) => setBotLevel(e.target.value as BotLevel)}>
-          <option value="easy">Easy (random legal moves)</option>
-          <option value="normal">Normal (PRD priorities)</option>
-          <option value="hard">Hard (safety-aware)</option>
-        </select>
-      </label>
-
-      <label className="checkbox">
-        <input type="checkbox" checked={testMode} onChange={(e) => setTestMode(e.target.checked)} />{' '}
-        Test mode (choose throw values manually)
-      </label>
-
-      <h2>Player names</h2>
-      <ul className="names">
-        {Array.from({ length: totalSeats }, (_, seat) => {
-          const isBot = seat >= humans;
-          return (
-            <li key={seat} className="name-row">
-              <span className="swatch" style={{ background: SEAT_COLORS[seat] }} aria-hidden="true" />
-              {isBot ? (
-                <span>Bot {seat + 1} · {SEAT_SIDES[totalSeats][seat]} home</span>
-              ) : (
-                <label>
-                  Name for seat {seat + 1} ({SEAT_SIDES[totalSeats][seat]} home){' '}
-                  <input
-                    type="text"
-                    list="profile-names"
-                    maxLength={20}
-                    value={names[seat]}
-                    placeholder={`Player ${seat + 1}`}
-                    onChange={(e) => setName(seat, e.target.value)}
-                  />
-                </label>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <datalist id="profile-names">
-        {profiles.map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
-
-      {teamMode && (
-        <section className="notice" aria-label="Team Up status">
-          <strong>Rules pending.</strong>
-          <p>
-            Team Up gameplay is waiting for the owner to confirm team coin count, turn order, teammate captures and
-            victory (PRD section 4.5). Teams are shown for layout only. The game cannot start in Team Up mode yet.
-          </p>
-          <ul>
-            <li>Team A: seats 1 and 3 (top and bottom)</li>
-            <li>Team B: seats 2 and 4 (right and left)</li>
-          </ul>
-        </section>
-      )}
-
-      {problems.length > 0 && (
-        <p role="alert" className="error-text">{problems.join(' ')}</p>
-      )}
-
-      <div className="button-row">
-        <button type="button" onClick={onBack}>Back</button>
+        {/* Status and Start game: over the middle of the board, never blurred */}
+      <div className="board-core">
+        <p className="dock-status" role={problems.length && !teamMode ? 'alert' : 'status'}>
+          {teamMode
+            ? 'Rules pending. Team Up cannot start yet.'
+            : problems.length
+              ? problems.join(' ')
+              : `${totalSeats} seats · ${humans} human${humans === 1 ? '' : 's'} · ${totalSeats - humans} bot${totalSeats - humans === 1 ? '' : 's'}`}
+        </p>
         <button
           type="button"
-          disabled={problems.length > 0 || teamBlocked}
-          onClick={() => onStart({ ...request, names: names.slice(0, humans) }, testMode)}
+          className="btn-primary dock-start"
+          disabled={(problems.length > 0 || teamMode) || exiting}
+          onClick={launch}
         >
           {submitLabel}
         </button>
       </div>
+      </section>
     </main>
   );
 }

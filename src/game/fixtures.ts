@@ -15,7 +15,7 @@ export function makeConfig(opts: {
     totalSeats: (opts.total ?? 2) as 2 | 3 | 4,
     humanCount: opts.humans ?? 1,
     names: [],
-    botLevel: opts.botLevel ?? 'normal',
+    botLevel: opts.botLevel ?? 'mixed',
     teamMode: false,
   });
   return {
