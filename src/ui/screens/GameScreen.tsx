@@ -108,6 +108,11 @@ function viewerSeatOf(state: GameState, mode: 'local' | 'online', mySeat: number
 
 /** Quarter turns that bring the viewer's home to the bottom. */
 function viewTurnsOf(state: GameState, mode: 'local' | 'online', mySeat: number | null): number {
+  // Pass and play never turns the board: the first player is drawn at the bottom for the whole game.
+  if (mode === 'local') {
+    const first = state.config.seats[0]?.side ?? 'bottom';
+    return normaliseTurns(HOME_SIDE_TURNS.bottom - HOME_SIDE_TURNS[first]);
+  }
   const side = state.config.seats[viewerSeatOf(state, mode, mySeat)]?.side ?? 'bottom';
   return normaliseTurns(HOME_SIDE_TURNS.bottom - HOME_SIDE_TURNS[side]);
 }
@@ -116,7 +121,7 @@ function viewTurnsOf(state: GameState, mode: 'local' | 'online', mySeat: number 
  * Phones and tablets tall enough: the four player boxes sit in the four corners, above and below the board
  * (see the corner layout in index.css). Very short screens keep the names beside the board.
  */
-const CORNER_QUERY = '(max-width: 899px) and (min-height: 740px)';
+const CORNER_QUERY = '(max-width: 899px) and (min-height: 740px), (min-width: 900px) and (orientation: portrait)';
 function useCornerLayout(): boolean {
   const supported = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
   const [match, setMatch] = useState(() => (supported ? window.matchMedia(CORNER_QUERY).matches : false));

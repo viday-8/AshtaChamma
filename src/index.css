@@ -573,7 +573,7 @@ pre {
 }
 
 /* Laptops and desktops: player bands above and below, and side columns for the left and right players */
-@media (min-width: 900px) {
+@media (min-width: 900px) and (orientation: landscape) {
   .stage {
     --top: 92px;
     --bottom: 92px;
@@ -6914,7 +6914,7 @@ main.screen.guide .guide-nav {
   margin: 3px 0 0;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 900px) and (orientation: landscape) {
   /* The top name is level with the top of the top semicircle, the bottom name level with the bottom of the bottom one,
      both in the free column at the right of the board. */
   .game-screen .seat-info.pos-top,
@@ -7000,7 +7000,7 @@ main.screen.guide .guide-nav {
   }
 }
 
-@media (max-width: 899px) and (min-height: 740px) {
+@media (max-width: 899px) and (min-height: 740px), (min-width: 900px) and (orientation: portrait) {
   .game-screen {
     --card-gap: 30px;
   }
@@ -7081,7 +7081,7 @@ main.screen.guide .guide-nav {
 }
 
 /* Corner layout: the members row is compact, and the gap and Throw button a little tighter on shorter tall phones */
-@media (max-width: 899px) and (min-height: 740px) {
+@media (max-width: 899px) and (min-height: 740px), (min-width: 900px) and (orientation: portrait) {
   .game-screen {
     --card-gap: 26px;
   }
@@ -7115,7 +7115,7 @@ main.screen.guide .guide-nav {
 
 /* ───────── The same four-corner arrangement on every screen size ───────── */
 /* Phones and tablets: the board leaves room above and below for the four player boxes */
-@media (max-width: 899px) and (min-height: 740px) {
+@media (max-width: 899px) and (min-height: 740px), (min-width: 900px) and (orientation: portrait) {
   .game-screen .stage {
     --top: 196px;
     --bottom: 206px;
@@ -7123,9 +7123,19 @@ main.screen.guide .guide-nav {
   }
 }
 
+/* Tablets in portrait: the boxes need less room, so the board takes the rest of the screen */
+@media (min-width: 600px) and (min-height: 900px) and (orientation: portrait) {
+  .game-screen .stage {
+    --card-gap: 18px;
+    --top: 190px;
+    --bottom: 148px;
+    --s: min(100vw - 24px, var(--app-h) - 190px - 148px - 8px);
+  }
+}
+
 /* Desktop: the four corners are the free columns beside the board. Top boxes line up with the top edge of the
    board, bottom boxes with its bottom edge. Left boxes keep their text left, right boxes keep their text right. */
-@media (min-width: 900px) {
+@media (min-width: 900px) and (orientation: landscape) {
   .game-screen .seat-info.pos-top,
   .game-screen .seat-info.pos-left {
     left: auto;
