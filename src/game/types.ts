@@ -48,6 +48,7 @@ export interface GameConfig {
   /** Show the pass-device screen between human turns (local play only). */
   passDevice: boolean;
   /** Team Up. Gameplay rules are pending, so this must stay false to start a game. */
+  /** Team Up game: each seat is a team, and the seats take turns on one device or in one room. */
   teamMode: boolean;
 }
 
@@ -69,8 +70,19 @@ export interface GameState {
   /** The current throw is a kill throw: it was earned by a capture, not by a power number. */
   killThrow: boolean;
   captures: number[];
+  /**
+   * Coins each seat has brought into the pivot so far, counted by entry (a coin still inside, or already
+   * at the centre, both count). Missing in older saves: treat as 0.
+   */
+  pivotEntries?: number[];
   finishedAt: string | null;
+  /** The seat that finished first (placings[0]). Null until the game is over. */
   winner: number | null;
+  /**
+   * Seats in finishing order: 1st, 2nd, and so on. A seat is added when all its coins reach the
+   * centre. When one seat is left, it is added last. Missing in older saves: treat as [].
+   */
+  placings?: number[];
   passTo: number | null;
   lastHumanSeat: number | null;
   turnNumber: number;

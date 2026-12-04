@@ -84,24 +84,21 @@ function Seed({ s, t }: { s: SeedLayout; t: number }) {
   const width = Math.max(0.1, Math.abs(c));
   const front = c >= 0;
   const body = bodyPath(s.rx, s.ry, s.bend);
-  // Fully opaque on both faces, so the seeds never look faded.
-  const shade = 1;
+  // No SVG filters here: they are re-run on every frame of the toss, which made the page heavy.
   const edgeWidth = 0.9 / Math.max(width, 0.35);
   return (
     <g transform={`translate(${st.x} ${st.y}) rotate(${s.tilt}) scale(${st.scale * width}, ${st.scale * (1 - Math.abs(st.sway))})`}>
-      <g filter="url(#seedGrain)" opacity={shade}>
-        {/* Body: glossy, shaded from the light at top left */}
-        <path d={body} fill="url(#seedBody)" stroke="#23120a" strokeWidth={edgeWidth} />
-        {/* Soft rim light along the top edge */}
-        <path d={body} fill="none" stroke="#e9b98a" strokeOpacity={0.18} strokeWidth={1.4} transform="translate(-0.6 -0.8)" />
-        {/* Seam running along the seed */}
-        <path d={`M ${-s.rx * 0.08} ${-s.ry * 0.78} Q ${s.bend * 1.4} 0 ${-s.rx * 0.08} ${s.ry * 0.76}`} fill="none" stroke="#1d0e05" strokeOpacity={0.4} strokeWidth={0.8} />
-        {/* Specular highlight */}
-        <ellipse cx={-s.rx * 0.38} cy={-s.ry * 0.5} rx={s.rx * 0.24} ry={s.ry * 0.13} fill="#fff" opacity={0.42} filter="url(#seedSoft)" transform={`rotate(-18 ${-s.rx * 0.38} ${-s.ry * 0.5})`} />
-        {front && s.bright && (
-          <path d={creamPath(s.rx, s.ry)} fill="url(#seedCream)" opacity={0.96} filter="url(#seedSoft)" />
-        )}
-      </g>
+      {/* Body: glossy, shaded from the light at top left */}
+      <path d={body} fill="url(#seedBody)" stroke="#23120a" strokeWidth={edgeWidth} />
+      {/* Soft rim light along the top edge */}
+      <path d={body} fill="none" stroke="#e9b98a" strokeOpacity={0.18} strokeWidth={1.4} transform="translate(-0.6 -0.8)" />
+      {/* Seam running along the seed */}
+      <path d={`M ${-s.rx * 0.08} ${-s.ry * 0.78} Q ${s.bend * 1.4} 0 ${-s.rx * 0.08} ${s.ry * 0.76}`} fill="none" stroke="#1d0e05" strokeOpacity={0.4} strokeWidth={0.8} />
+      {/* Specular highlight */}
+      <ellipse cx={-s.rx * 0.38} cy={-s.ry * 0.5} rx={s.rx * 0.24} ry={s.ry * 0.13} fill="#fff" opacity={0.42} transform={`rotate(-18 ${-s.rx * 0.38} ${-s.ry * 0.5})`} />
+      {front && s.bright && (
+        <path d={creamPath(s.rx, s.ry)} fill="url(#seedCream)" opacity={0.96} />
+      )}
     </g>
   );
 }
@@ -150,19 +147,6 @@ export function ThrowField({ seeds, value, kind, viewBox }: ThrowFieldProps) {
           <stop offset="60%" stopColor="#f2e1b0" />
           <stop offset="100%" stopColor="#d7bb7a" />
         </radialGradient>
-        <filter id="seedSoft" x="-30%" y="-30%" width="160%" height="160%">
-          <feGaussianBlur stdDeviation="0.8" />
-        </filter>
-        {/* Faint grain over the body, so the surface is not a flat colour */}
-        <filter id="seedGrain" x="-20%" y="-20%" width="140%" height="140%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="5" result="noise" />
-          <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0.1  0 0 0 0 0.05  0 0 0 0 0.02  0 0 0 -1.6 0.9" result="speck" />
-          <feComposite in="speck" in2="SourceAlpha" operator="in" result="speckIn" />
-          <feMerge>
-            <feMergeNode in="SourceGraphic" />
-            <feMergeNode in="speckIn" />
-          </feMerge>
-        </filter>
       </defs>
 
       {seeds.map((s, i) => {
@@ -177,8 +161,7 @@ export function ThrowField({ seeds, value, kind, viewBox }: ThrowFieldProps) {
             rx={s.rx * 0.9}
             ry={s.ry * 0.5}
             fill="#000"
-            filter="url(#seedSoft)"
-            opacity={Math.min(0.45, height / 260)}
+            opacity={Math.min(0.3, height / 260)}
           />
         ) : null;
       })}

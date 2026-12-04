@@ -35,11 +35,12 @@ describe('Screens from home to a game', () => {
     expect(screen.getByText('2 players')).toBeInTheDocument();
     expect(screen.getByLabelText('Name for seat 2')).toBeInTheDocument();
   });
-  it('Team Up shows "Rules pending" and cannot start a game', () => {
+  it('Team Up offers pass and play or online; pass and play sets up teams, then starts', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: /Team Up/ }));
-    expect(screen.getByText(/Rules pending/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Start game' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Pass and play/ }));
+    expect(screen.queryByText(/Rules pending/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Start game' })).toBeEnabled();
   });
 
   it('the error screen appears on a deliberate crash (developer menu)', () => {

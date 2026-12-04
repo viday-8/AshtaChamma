@@ -38,7 +38,7 @@ describe('Online chat', () => {
     expect(screen.queryByText('Good luck')).toBeNull();
   });
 
-  it('sends what the player types, and clears the input', () => {
+  it('sends what the player types, then closes back to the chat icon', () => {
     const { transport, sendChat } = fakeTransport();
     render(<OnlineChat transport={transport} />);
     fireEvent.click(screen.getByRole('button', { name: 'Open chat' }));
@@ -46,6 +46,7 @@ describe('Online chat', () => {
     fireEvent.change(input, { target: { value: '  Your turn  ' } });
     fireEvent.submit(input.closest('form')!);
     expect(sendChat).toHaveBeenCalledWith('Your turn');
-    expect((input as HTMLInputElement).value).toBe('');
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open chat' })).toBeTruthy();
   });
 });

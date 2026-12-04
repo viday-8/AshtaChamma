@@ -1,5 +1,5 @@
-import { buildSeedLayout } from './throwLayout';
-import { CENTRE, CELL, GRID } from './boardGeometry';
+import { buildSeedLayout, launchFromHome } from './throwLayout';
+import { CENTRE, CELL, GRID, homeSlot, rotatePoint } from './boardGeometry';
 
 function seeded(seed: number) {
   let a = seed >>> 0;
@@ -45,5 +45,21 @@ describe('Throw layout on the board', () => {
       expect(upright).toBe(s.bright ? 0 : 180);
       expect(s.turn).toBeGreaterThanOrEqual(3 * 360);
     }
+  });
+});
+
+describe('Throw launch', () => {
+  it('starts each seed from its own slot in the thrower\'s home, turned to the board', () => {
+    const seeds = buildSeedLayout([true, false, true, false, true, false, true], seeded(3));
+    const launched = launchFromHome(seeds, 'left', 1);
+    launched.forEach((s, i) => {
+      const p = rotatePoint(homeSlot('left', i), 1);
+      expect(s.startX).toBeCloseTo(p.x, 6);
+      expect(s.startY).toBeCloseTo(p.y, 6);
+      // The landing spot and the faces are unchanged: only the start moves.
+      expect(s.landX).toBe(seeds[i].landX);
+      expect(s.landY).toBe(seeds[i].landY);
+      expect(s.bright).toBe(seeds[i].bright);
+    });
   });
 });

@@ -1,5 +1,4 @@
 import type { ClientAction, GameState } from '../game/types';
-import type { SetupRequest } from '../game/playerConfig';
 
 /**
  * Messages between the browser and the room server (PRD 11.2 and 11.4).
@@ -8,15 +7,48 @@ import type { SetupRequest } from '../game/playerConfig';
 export type ClientMessage =
   | { type: 'join'; token?: string; name?: string }
   | { type: 'action'; expectedVersion: number; action: ClientAction }
-  | { type: 'chat'; text: string };
+  | { type: 'chat'; text: string }
+  /** Team Up lobby: move a player to another team slot. The host can move anyone; others move only themselves. */
+  | { type: 'move'; player: number; toSlot: number }
+  /** Team Up lobby: the host starts the game once everyone has joined. */
+  | { type: 'start' };
+
+/** What the player sets up before creating a room. */
+export type OnlineSetup =
+  | { mode: 'standard'; players: 2 | 3 | 4 }
+  | { mode: 'team'; players: number; teamSize: number };
+
+/** One player in a Team Up lobby. */
+export interface LobbyPlayer {
+  index: number;
+  name: string | null;
+  joined: boolean;
+  /** The team slot (0 to 3) the player is in. */
+  slot: number;
+}
+
+/** The Team Up lobby as the room shows it. The game cannot start from it yet (rules pending). */
+export interface LobbyView {
+  players: LobbyPlayer[];
+  slots: number[][];
+  teamSize: number;
+  /** The player index that starts the game (the first to join). */
+  host: number;
+  /** Team Up (teams share a seat) or standard (each player has a seat). */
+  teamMode: boolean;
+  /** Has the host started the game? Once started, the room plays and this lobby is done. */
+  started: boolean;
+  /** Once started: the team seat each player's team plays from (-1 if none). */
+  seatOf: number[];
+}
 
 export type ServerMessage =
   | { type: 'welcome'; roomId: string; seat: number; token: string }
-  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[] }
+  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView }
   | { type: 'error'; message: string }
   | { type: 'chat'; seat: number; name: string; text: string };
 
-export interface CreateRoomRequest extends SetupRequest {}
+export type CreateRoomRequest = OnlineSetup;
 
 export interface CreateRoomResponse {
   roomId: string;

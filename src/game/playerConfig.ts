@@ -65,9 +65,8 @@ export function validateSetup(req: SetupRequest): string[] {
   }
   if (!BOT_LEVELS.includes(req.botLevel)) problems.push('Unknown bot level.');
   if (req.teamMode) {
-    problems.push('Team Up rules are pending owner confirmation (PRD section 4.5).');
+    problems.push('Team Up games are set up with the team layout (see teamSeats.ts).');
   }
-  if (req.teamMode && req.totalSeats !== 4) problems.push('Team Up needs 4 seats.');
   return problems;
 }
 

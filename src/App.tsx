@@ -2,10 +2,16 @@ import { useEffect, useState } from 'react';
 import { GameScreen } from './ui/screens/GameScreen';
 import { SetupScreen } from './ui/screens/SetupScreen';
 import { OnlineEntry, OnlineLobby } from './ui/screens/OnlineScreen';
-import { BoardPreviewScreen, HistoryScreen, HomeScreen, HowToPlayScreen, SettingsScreen } from './ui/screens/InfoScreens';
+import { LocalTeamSetup } from './ui/screens/TeamBoard';
+import type { TeamLayout } from './game/teamLayout';
+import { BoardPreviewScreen, HistoryScreen, HomeScreen, RulesScreen, SettingsScreen } from './ui/screens/InfoScreens';
+import { HowToPlayGuide } from './ui/screens/HowToPlayGuide';
+import { TeamUpChoice } from './ui/screens/TeamUpChoice';
 import { LocalGameTransport, recallRoomToken, WebSocketTransport, type GameTransport } from './net/transport';
+import { usePresenceCounts } from './net/presence';
 import { clearGame, loadGame, loadSettings, rememberNames, saveSettings, type Settings } from './persist/store';
 import type { SetupRequest } from './game/playerConfig';
+import type { OnlineSetup } from './net/protocol';
 import { DevItems } from './ui/DevMenu';
 import { ScreenBar } from './ui/ScreenBar';
 import { GAME_EXIT_MS, withViewTransition } from './ui/viewTransition';
@@ -18,19 +24,21 @@ const WS_BASE: string = API_BASE
   : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`;
 
 /** Online play is two human players, no bots. */
-const ONLINE_SETUP: SetupRequest = { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false };
 
 type Screen =
   | { name: 'home' }
   | { name: 'setup' }
   | { name: 'teamup' }
+  | { name: 'teamchoice' }
+  | { name: 'teamonline' }
   | { name: 'online' }
   | { name: 'lobby'; transport: GameTransport; roomId: string; seat: number | null; link: string }
   | { name: 'preview' }
   | { name: 'history' }
-  | { name: 'howto' }
+  | { name: 'rules' }
+  | { name: 'guide' }
   | { name: 'settings' }
-  | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; inviteLink: string | null };
+  | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; inviteLink: string | null; presencePlayers?: number };
 
 function roomFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get('room');
@@ -46,6 +54,8 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Live player counts from the room server (null when it cannot be reached). */
+  const live = usePresenceCounts(API_BASE);
   /** Developer tool: throws during render, to check the error screen. */
   const [devCrash, setDevCrash] = useState(false);
   const [gameLeaving, setGameLeaving] = useState(false);
@@ -75,6 +85,18 @@ export default function App() {
     }
   };
 
+  /** Team Up on one device: each team is a seat, and the device passes between the teams. */
+  const startLocalTeam = async (layout: TeamLayout) => {
+    setError(null);
+    try {
+      const transport = new LocalGameTransport({ allowTestThrows: settings.defaultTestMode });
+      await transport.createTeamGame(layout, settings.defaultTestMode);
+      navigate({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null, presencePlayers: layout.slots.flat().length });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not start the game.');
+    }
+  };
+
   const continueLocal = () => {
     const saved = loadGame();
     if (!saved) {
@@ -98,13 +120,13 @@ export default function App() {
     }, GAME_EXIT_MS);
   };
 
-  /** Creates a two-player room; the creator is the first player. Then the lobby waits for the other. */
-  const createOnline = async (name: string) => {
+  /** Creates the room the player set up; the creator is the first player. Then the lobby waits for the others. */
+  const createOnline = async (setup: OnlineSetup, name: string) => {
     setBusy(true);
     setError(null);
     try {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
-      const info = await transport.createRoom(ONLINE_SETUP, name);
+      const info = await transport.createRoom(setup, name);
       window.history.replaceState(null, '', `?room=${info.roomId}`);
       navigate({ name: 'lobby', transport, roomId: info.roomId, seat: info.seat, link: inviteLink(info.roomId) });
     } catch (e) {
@@ -131,8 +153,8 @@ export default function App() {
   };
 
   // The room is full of players: the game starts.
-  const startOnline = (lobby: Extract<Screen, { name: 'lobby' }>) => {
-    navigate({ name: 'game', transport: lobby.transport, mode: 'online', mySeat: lobby.seat, inviteLink: lobby.link });
+  const startOnline = (lobby: Extract<Screen, { name: 'lobby' }>, mySeat: number) => {
+    navigate({ name: 'game', transport: lobby.transport, mode: 'online', mySeat, inviteLink: lobby.link });
   };
 
   // Opened from an invite link on a device that already has a seat in that room: rejoin it straight away.
@@ -168,7 +190,7 @@ export default function App() {
     />
   );
   // Screens without their own bar get one: Home on the left, the menu (with developer tools) on the right.
-  const hasOwnBar = screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup';
+  const hasOwnBar = screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup' || screen.name === 'teamchoice';
   // The lobby has its own "Leave room" button, so it does not need the top bar.
   const page = renderPage();
   return (
@@ -187,11 +209,13 @@ export default function App() {
           onStart={() => navigate({ name: 'setup' })}
           onContinue={continueLocal}
           onOnline={() => navigate({ name: 'online' })}
-          onTeamUp={() => navigate({ name: 'teamup' })}
+          onTeamUp={() => navigate({ name: 'teamchoice' })}
           onPreview={() => navigate({ name: 'preview' })}
           onHistory={() => navigate({ name: 'history' })}
-          onHowTo={() => navigate({ name: 'howto' })}
+          onRules={() => navigate({ name: 'rules' })}
+          onGuide={() => navigate({ name: 'guide' })}
           onSettings={() => navigate({ name: 'settings' })}
+          liveTotal={live ? live.total : null}
           devItems={devItems}
         />
       );
@@ -203,25 +227,51 @@ export default function App() {
             defaultTestMode={settings.defaultTestMode}
             onStart={startLocal}
             onBack={home}
+            liveCount={live ? live.local : null}
           />
         </>
       );
     case 'teamup':
       return (
-        <SetupScreen
-          mode="team"
-          defaultTestMode={settings.defaultTestMode}
-          onStart={startLocal}
+        <>
+          <main className="screen">
+            {error && <p role="alert" className="error-text">{error}</p>}
+            <h1>Team Up on one device</h1>
+            <LocalTeamSetup onStart={startLocalTeam} busy={busy} liveCount={live ? live.teamLocal : null} />
+          </main>
+        </>
+      );
+    case 'teamchoice':
+      return (
+        <TeamUpChoice
           onBack={home}
+          onPassAndPlay={() => navigate({ name: 'teamup' })}
+          onOnline={() => navigate({ name: 'teamonline' })}
+          live={live ? live.teamLocal + live.teamOnline : null}
         />
       );
     case 'online':
       return (
         <OnlineEntry
           initialCode={roomFromUrl()}
+          mode="standard"
+          liveCount={live ? live.online : null}
           onCreate={createOnline}
           onJoin={joinOnline}
           onBack={home}
+          error={error}
+          busy={busy}
+        />
+      );
+    case 'teamonline':
+      return (
+        <OnlineEntry
+          initialCode={roomFromUrl()}
+          mode="team"
+          liveCount={live ? live.teamOnline : null}
+          onCreate={createOnline}
+          onJoin={joinOnline}
+          onBack={() => navigate({ name: 'teamchoice' })}
           error={error}
           busy={busy}
         />
@@ -234,7 +284,8 @@ export default function App() {
           roomId={screen.roomId}
           seat={screen.seat}
           link={screen.link}
-          onReady={() => startOnline(screen)}
+          onReady={(mySeat) => startOnline(screen, mySeat)}
+          apiBase={API_BASE}
           onLeave={home}
         />
       );
@@ -242,8 +293,16 @@ export default function App() {
       return <BoardPreviewScreen onBack={home} />;
     case 'history':
       return <HistoryScreen onBack={home} />;
-    case 'howto':
-      return <HowToPlayScreen onBack={home} />;
+    case 'rules':
+      return <RulesScreen onBack={home} />;
+    case 'guide':
+      return (
+        <HowToPlayGuide
+          onBack={home}
+          onRules={() => navigate({ name: 'rules' })}
+          onStart={() => navigate({ name: 'setup' })}
+        />
+      );
     case 'settings':
       return <SettingsScreen onBack={home} />;
     case 'game':
@@ -258,6 +317,8 @@ export default function App() {
           onNewGame={newGame}
           devItems={devItems}
           leaving={gameLeaving}
+          apiBase={API_BASE}
+          presencePlayers={screen.presencePlayers}
         />
       );
   }

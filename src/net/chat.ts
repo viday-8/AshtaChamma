@@ -1,8 +1,8 @@
-/** Chat in online games. Messages are not stored: each one is shown for a few seconds, then gone. */
+/** Chat in online games. Messages are not stored: each one is shown for a while, then gone. */
 
 export const CHAT_MAX_LENGTH = 120;
-/** How long a chat bubble stays on screen (ms). */
-export const CHAT_SHOW_MS = 3000;
+/** How long a chat bubble stays on screen before it fades out (ms). */
+export const CHAT_SHOW_MS = 10000;
 
 /** A message as the room sends it to every player. */
 export interface ChatEvent {

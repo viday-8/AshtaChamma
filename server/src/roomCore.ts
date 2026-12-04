@@ -4,7 +4,10 @@ import { DEFAULT_ENTRY_POLICY, DEFAULT_EXTRA_TURN_POLICY } from '../../src/game/
 import { applyAction, createGame } from '../../src/game/gameEngine';
 import { buildSeats, cleanPlayerName, validateSetup, type SetupRequest } from '../../src/game/playerConfig';
 import { rollSeeds } from '../../src/game/seedEngine';
+import { autoSplit, movePlayer, teamSetupProblems, type TeamLayout } from '../../src/game/teamLayout';
+import { buildLobbySeats } from '../../src/game/teamSeats';
 import type { ClientAction, GameConfig, GameState } from '../../src/game/types';
+import type { LobbyView } from '../../src/net/protocol';
 
 /**
  * The authoritative room logic (PRD 11.4). Pure TypeScript with no Cloudflare
@@ -19,12 +22,29 @@ export interface RoomData {
   tokens: Record<string, number>;
   createdAt: number;
   lastActiveAt: number;
+  /** Team Up lobby. Present only for a Team Up room, which waits in the lobby (rules pending). */
+  lobby?: LobbyData;
+}
+
+export interface LobbyData extends TeamLayout {
+  /** Players in the room (2 to 8 for Team Up, 2 to 4 for standard). */
+  players: number;
+  /** Team Up (teams share a seat) or standard (each player has a seat). */
+  teamMode: boolean;
+  /** A name for each player index. Empty until that player joins. */
+  names: string[];
+  /** Set when the host starts the game. The room then plays from its team seats. */
+  started?: boolean;
+  /** Once started: the team seat for each player index (-1 if none). */
+  seatOf?: number[];
 }
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 export interface RoomCreateRequest extends SetupRequest {
   roomId: string;
+  /** Team Up: the players and their team layout. When set, the room is a Team Up lobby. */
+  lobby?: { players: number; teamSize: number; teamMode: boolean };
 }
 
 export class RoomCore {
@@ -35,6 +55,7 @@ export class RoomCore {
   }
 
   static create(request: RoomCreateRequest, now: number = Date.now()): RoomCore {
+    if (request.lobby) return RoomCore.createTeamLobby(request, now);
     const problems = validateSetup(request);
     if (problems.length) throw new Error(problems.join(' '));
     const config: GameConfig = {
@@ -57,6 +78,35 @@ export class RoomCore {
     });
   }
 
+  /** A Team Up room: the players wait in the lobby, and the game cannot start from it yet. */
+  static createTeamLobby(request: RoomCreateRequest, now: number): RoomCore {
+    const lobby = request.lobby!;
+    const teamMode = lobby.teamMode;
+    const size = teamMode ? lobby.teamSize : 1;
+    const problems = teamSetupProblems(lobby.players, size);
+    if (!teamMode && (lobby.players < 2 || lobby.players > 4)) problems.push('A standard room has 2 to 4 players.');
+    if (problems.length) throw new Error(problems.join(' '));
+    const layout = autoSplit(lobby.players, size);
+    // The engine needs some game to hold; a Team Up room never plays it (see actionFor).
+    const config: GameConfig = {
+      seats: buildSeats({ totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false }),
+      entryPolicy: DEFAULT_ENTRY_POLICY,
+      extraTurnPolicy: DEFAULT_EXTRA_TURN_POLICY,
+      allowTestThrows: true,
+      passDevice: false,
+      teamMode: false,
+    };
+    return new RoomCore({
+      roomId: request.roomId,
+      config,
+      game: createGame(config),
+      tokens: {},
+      createdAt: now,
+      lastActiveAt: now,
+      lobby: { players: lobby.players, teamMode, teamSize: size, slots: layout.slots, names: Array.from({ length: lobby.players }, () => '') },
+    });
+  }
+
   static fromData(data: RoomData): RoomCore {
     return new RoomCore(data);
   }
@@ -74,10 +124,22 @@ export class RoomCore {
   }
 
   claimedSeats(): number[] {
-    return [...new Set(Object.values(this.data.tokens))].sort((a, b) => a - b);
+    const lobby = this.data.lobby;
+    const players = [...new Set(Object.values(this.data.tokens))];
+    const seats = lobby?.started ? players.map((p) => lobby.seatOf?.[p] ?? -1).filter((s) => s >= 0) : players;
+    return [...new Set(seats)].sort((a, b) => a - b);
+  }
+
+  /** The seat a joined player plays from. A Team Up player plays from their team's seat. */
+  seatOfPlayer(player: number): number | undefined {
+    const lobby = this.data.lobby;
+    if (!lobby?.started) return player;
+    const seat = lobby.seatOf?.[player] ?? -1;
+    return seat >= 0 ? seat : undefined;
   }
 
   humanSeats(): number[] {
+    if (this.data.lobby && !this.data.lobby.started) return Array.from({ length: this.data.lobby.players }, (_, i) => i);
     return this.data.config.seats.filter((s) => s.kind === 'human').map((s) => s.seat);
   }
 
@@ -87,15 +149,52 @@ export class RoomCore {
     return this.humanSeats().filter((seat) => !claimed.has(seat));
   }
 
+  /** The Team Up lobby as every player sees it, or null for a normal room. */
+  lobbyView(): LobbyView | null {
+    const lobby = this.data.lobby;
+    if (!lobby) return null;
+    const joined = new Set(this.claimedSeats());
+    return {
+      started: lobby.started === true,
+      teamMode: lobby.teamMode,
+      seatOf: lobby.seatOf ?? [],
+      players: Array.from({ length: lobby.players }, (_, i) => ({
+        index: i,
+        name: joined.has(i) ? lobby.names[i] : null,
+        joined: joined.has(i),
+        slot: lobby.slots.findIndex((s) => s.includes(i)),
+      })),
+      slots: lobby.slots,
+      teamSize: lobby.teamSize,
+      host: 0,
+    };
+  }
+
+  /** Team Up: a player moves themselves to another team, before the game starts. */
+  moveInLobby(token: string | undefined, player: number, toSlot: number): Result {
+    const lobby = this.data.lobby;
+    if (!lobby) return { ok: false, error: 'Teams can only be changed in a Team Up room.' };
+    if (lobby.started) return { ok: false, error: 'The game has started, so the teams are set.' };
+    if (!lobby.teamMode) return { ok: false, error: 'Standard rooms have no teams.' };
+    const mine = token === undefined ? undefined : this.data.tokens[token];
+    if (mine === undefined) return { ok: false, error: 'Join the room first.' };
+    if (mine !== player) return { ok: false, error: 'You can only move yourself.' };
+    const next = movePlayer({ teamSize: lobby.teamSize, slots: lobby.slots }, player, toSlot);
+    if (!next) return { ok: false, error: 'That team is full.' };
+    lobby.slots = next.slots;
+    return { ok: true };
+  }
+
   /**
-   * A player joins. A known token gets its seat back. A new player takes the first open human seat,
-   * and the name they typed becomes that seat's name (names must be unique in the room).
+   * A player joins. A known token gets its place back. A new player takes the first open place,
+   * and the name they typed becomes that player's name (names must be unique in the room).
    */
   join(token: string | undefined, name?: string, now: number = Date.now()): Result<{ seat: number; token: string }> {
     this.data.lastActiveAt = now;
     if (token !== undefined && this.data.tokens[token] !== undefined) {
       return { ok: true, seat: this.data.tokens[token], token };
     }
+    if (this.data.lobby) return this.joinLobby(token, name, now);
     const open = this.waitingFor()[0];
     if (open === undefined) return { ok: false, error: 'This room is full.' };
     const typed = cleanPlayerName(name ?? '');
@@ -114,12 +213,30 @@ export class RoomCore {
   /** The seat and name behind a player's token, for chat. Chat is not stored in the room. */
   senderFor(token: string | undefined): { seat: number; name: string } | null {
     if (token === undefined) return null;
-    const seat = this.data.tokens[token];
+    const player = this.data.tokens[token];
+    if (player === undefined) return null;
+    const seat = this.seatOfPlayer(player);
     if (seat === undefined) return null;
-    return { seat, name: this.data.game.config.seats[seat]?.name ?? `Player ${seat + 1}` };
+    const name = this.data.lobby?.names[player] || this.data.game.config.seats[seat]?.name || `Player ${player + 1}`;
+    return { seat, name };
   }
 
-  /** Sets a seat's name in both the room config and the game state (they are separate copies once stored). */
+  private joinLobby(token: string | undefined, name: string | undefined, now: number): Result<{ seat: number; token: string }> {
+    const lobby = this.data.lobby!;
+    this.data.lastActiveAt = now;
+    if (lobby.started) return { ok: false, error: 'The game has started. Ask the host for the room code.' };
+    const open = this.waitingFor()[0];
+    if (open === undefined) return { ok: false, error: 'This room is full.' };
+    const typed = cleanPlayerName(name ?? '');
+    const label = typed || `Player ${open + 1}`;
+    const taken = lobby.names.some((n, i) => i !== open && this.claimedSeats().includes(i) && n.toLowerCase() === label.toLowerCase());
+    if (typed && taken) return { ok: false, error: 'That name is already taken in this room. Pick another.' };
+    lobby.names[open] = label;
+    const newToken = generateToken();
+    this.data.tokens[newToken] = open;
+    return { ok: true, seat: open, token: newToken };
+  }
+
   private setSeatName(seat: number, name: string): void {
     const rename = (seats: GameConfig['seats']) => seats.map((s) => (s.seat === seat ? { ...s, name } : s));
     this.data.config = { ...this.data.config, seats: rename(this.data.config.seats) };
@@ -129,10 +246,54 @@ export class RoomCore {
     };
   }
 
+  /**
+   * The host starts the game with the players who have joined (at least two). Team Up: each team
+   * with a joined player is one seat. Standard: each joined player has a seat. Players who have not
+   * joined take no seat.
+   */
+  startGame(token: string | undefined, now: number = Date.now()): Result {
+    const lobby = this.data.lobby;
+    if (!lobby) return { ok: false, error: 'Only an online room is started from the lobby.' };
+    if (lobby.started) return { ok: false, error: 'The game has already started.' };
+    if (token === undefined || this.data.tokens[token] !== 0) return { ok: false, error: 'Only the host can start the game.' };
+    const joined = new Set(this.claimedSeats());
+    const layout: TeamLayout = { teamSize: lobby.teamSize, slots: lobby.slots };
+    let seats;
+    try {
+      seats = buildLobbySeats(layout, joined, lobby.teamMode, (p) => lobby.names[p] || `Player ${p + 1}`);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : 'Not enough players to start.' };
+    }
+    const config: GameConfig = {
+      seats,
+      entryPolicy: DEFAULT_ENTRY_POLICY,
+      extraTurnPolicy: DEFAULT_EXTRA_TURN_POLICY,
+      allowTestThrows: true,
+      passDevice: false,
+      teamMode: lobby.teamMode,
+    };
+    // Each joined player's seat: the seat of their team (Team Up) or their own seat (standard).
+    const seatOfTeam = new Map<number, number>();
+    seats.forEach((seat, index) => seatOfTeam.set(index, index));
+    lobby.seatOf = Array.from({ length: lobby.players }, (_, player) => {
+      if (!joined.has(player)) return -1;
+      if (!lobby.teamMode) return seats.findIndex((s) => s.name === (lobby.names[player] || `Player ${player + 1}`));
+      const slot = lobby.slots.findIndex((s) => s.includes(player));
+      return seats.findIndex((s) => s.teamId === `T${slot + 1}`);
+    });
+    lobby.started = true;
+    this.data.config = config;
+    this.data.game = createGame(config);
+    this.data.lastActiveAt = now;
+    return { ok: true };
+  }
+
   actionFor(token: string | undefined, expectedVersion: number, action: ClientAction, now: number = Date.now()): Result {
     this.data.lastActiveAt = now;
-    const seat = token === undefined ? undefined : this.data.tokens[token];
+    const player = token === undefined ? undefined : this.data.tokens[token];
+    const seat = player === undefined ? undefined : this.seatOfPlayer(player);
     if (seat === undefined) return { ok: false, error: 'Join the room before playing.' };
+    if (this.data.lobby && !this.data.lobby.started) return { ok: false, error: 'Start the game first. The host starts it once everyone has joined.' };
     if (this.waitingFor().length > 0) {
       return { ok: false, error: 'Waiting for every player to join before the game starts.' };
     }
@@ -153,6 +314,7 @@ export class RoomCore {
 
   /** True when the server should play a bot turn now. */
   needsBotStep(): boolean {
+    if (this.data.lobby && !this.data.lobby.started) return false;
     if (this.waitingFor().length > 0) return false;
     const game = this.data.game;
     if (game.phase !== 'AWAIT_THROW' && game.phase !== 'AWAIT_MOVE') return false;

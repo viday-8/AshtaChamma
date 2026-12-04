@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { LiveCount } from '../LiveCount';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { Board, type BoardSeat } from '../Board';
 
 import { SAFE_CELLS_VERIFIED } from '../../game/boardConfig';
@@ -8,7 +10,7 @@ import { clearHistory, loadHistory, loadSettings, saveSettings, type Settings } 
 import { HOME_SIDES } from '../../game/boardConfig';
 
 /* ── Home-screen icons (inline, no dependency) ── */
-const Icon = {
+export const Icon = {
   online: (
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" /><circle cx="18" cy="6" r="2.6" /><circle cx="18" cy="18" r="2.6" /><path d="M8.3 10.8 15.8 7.2M8.3 13.2l7.5 3.6" /></svg>
   ),
@@ -66,6 +68,8 @@ function DriftSeed({ s }: { s: (typeof DRIFT_SEEDS)[number] }) {
 
 /** The home screen: a title banner with the start button, the other choices at the bottom, and a top bar. */
 export function HomeScreen(props: {
+  /** Players in play right now, on every device and mode. Null when the server cannot be reached. */
+  liveTotal: number | null;
   canContinue: boolean;
   onStart: () => void;
   onContinue: () => void;
@@ -73,7 +77,8 @@ export function HomeScreen(props: {
   onTeamUp: () => void;
   onPreview: () => void;
   onHistory: () => void;
-  onHowTo: () => void;
+  onRules: () => void;
+  onGuide: () => void;
   onSettings: () => void;
   /** Developer tools, shown inside the menu (development builds only). */
   devItems?: React.ReactNode;
@@ -111,8 +116,8 @@ export function HomeScreen(props: {
         <button type="button" className="icon-round" aria-label="Game history" title="Game history" onClick={props.onHistory}>
           <span className="icon-svg">{Icon.history}</span>
         </button>
-        <button type="button" className="icon-round" aria-label="How to play" title="How to play" onClick={props.onHowTo}>
-          <span className="icon-glyph">i</span>
+        <button type="button" className="icon-round" aria-label="Rules" title="Rules" onClick={props.onRules}>
+          <span className="icon-glyph icon-glyph-word">Rules</span>
         </button>
         <div className="home-menu-wrap">
           <button
@@ -128,7 +133,8 @@ export function HomeScreen(props: {
           {menuOpen && (
             <nav id="home-menu" className="home-menu" aria-label="More">
               <button type="button" onClick={go(props.onPreview)}>Board and routes</button>
-              <button type="button" onClick={go(props.onHowTo)}>How to play</button>
+              <button type="button" onClick={go(props.onGuide)}>How to play</button>
+              <button type="button" onClick={go(props.onRules)}>Rules</button>
               {props.devItems}
             </nav>
           )}
@@ -142,6 +148,7 @@ export function HomeScreen(props: {
           <span className="telugu" lang="te">చింతపిక్కల ఆట</span>
         </h1>
         <p className="hero-lead">Seven seeds, a chalk board and a throw that decides everything.</p>
+        <LiveCount count={props.liveTotal} text={(n) => `${n} ${n === 1 ? 'player' : 'players'} in play now`} />
         <div className="banner-start">
           <button type="button" className="btn-primary start-big" onClick={props.onStart}>
             <span className="btn-icon">{Icon.play}</span> Pass and play
@@ -159,10 +166,13 @@ export function HomeScreen(props: {
           <span className="choice-icon">{Icon.online}</span>
           <span className="choice-label">Play online</span>
         </button>
+        <button type="button" className="choice" onClick={props.onGuide}>
+          <span className="choice-icon"><span className="icon-glyph">?</span></span>
+          <span className="choice-label">How to play</span>
+        </button>
         <button type="button" className="choice" onClick={props.onTeamUp}>
           <span className="choice-icon">{Icon.team}</span>
           <span className="choice-label">Team Up</span>
-          <span className="choice-note">Pending</span>
         </button>
         <button type="button" className="choice" onClick={props.onSettings}>
           <span className="choice-icon">{Icon.settings}</span>
@@ -221,6 +231,7 @@ export function BoardPreviewScreen({ onBack }: { onBack: () => void }) {
 
 export function HistoryScreen({ onBack }: { onBack: () => void }) {
   const [entries, setEntries] = useState(loadHistory());
+  const [askClear, setAskClear] = useState(false);
   return (
     <main className="screen">
       <h1>Game history</h1>
@@ -249,19 +260,25 @@ export function HistoryScreen({ onBack }: { onBack: () => void }) {
       <div className="button-row">
         <button type="button" onClick={onBack}>Back</button>
         {entries.length > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm('Delete all game history on this device?')) {
-                clearHistory();
-                setEntries([]);
-              }
-            }}
-          >
+          <button type="button" onClick={() => setAskClear(true)}>
             Clear history
           </button>
         )}
       </div>
+      {askClear && (
+        <ConfirmDialog
+          title="Clear game history?"
+          message="All finished games on this device will be deleted."
+          confirmLabel="Clear history"
+          danger
+          onCancel={() => setAskClear(false)}
+          onConfirm={() => {
+            setAskClear(false);
+            clearHistory();
+            setEntries([]);
+          }}
+        />
+      )}
     </main>
   );
 }
@@ -275,18 +292,18 @@ const RULES: { title: string; text: string }[] = [
   { title: 'Moving', text: 'Every box is one step. Tap a coin to move it. If only one number fits, it moves at once. If several fit, choose the number. Numbers that would overshoot are not offered.' },
   { title: 'Before the first kill', text: 'Until you have made a kill, your coins stop on the outer ring. They cannot go into the inner area yet.' },
   { title: 'Kills', text: 'Landing on an opponent\'s coin on a normal cell kills it, and that coin goes home. A kill gives you another throw. Kills in a row are called Double kill, Triple kill and so on. X cells are safe: no kills there.' },
-  { title: 'The pivot', text: 'After your first kill, your coins may enter the inner area and go round to the centre, D4.' },
+  { title: 'The pivot', text: 'After your first kill, your coins may enter the inner area and go round to the centre, D4. Each player may bring at most 3 coins into the inner area. A fourth waits until every other player has made a kill.' },
   { title: 'The centre', text: 'The centre is two boxes past C3: C3, then D3, then D4. A coin never stops on D3. The count must be exact: from E4 it takes 7, from C4 it takes 3, from C5 it takes 4, and from C3 it takes 2.' },
-  { title: 'Winning', text: 'Bring all seven of your coins to the centre first. Team Up rules are still pending.' },
+  { title: 'Winning', text: 'Bring all seven of your coins to the centre first to win. With more than two players, the game goes on for every place: the next to bring all seven in is 2nd, and so on. The last player left is last. In Team Up, each team is one side: it shares seven coins, takes one turn at a time, and the first team to finish wins.' },
 ];
 
-export function HowToPlayScreen({ onBack }: { onBack: () => void }) {
+export function RulesScreen({ onBack }: { onBack: () => void }) {
   const [index, setIndex] = useState(0);
   const rule = RULES[index];
   const last = RULES.length - 1;
   return (
     <main className="screen prose">
-      <h1>How to play</h1>
+      <h1>Rules</h1>
       <article className="rule-card" key={index} style={{ animation: 'rise 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both' }}>
         <span className="rule-num">Rule {index + 1} of {RULES.length}</span>
         <h2>{rule.title}</h2>
@@ -304,7 +321,7 @@ export function HowToPlayScreen({ onBack }: { onBack: () => void }) {
           <button type="button" disabled={index === last} onClick={() => setIndex((i) => Math.min(last, i + 1))}>Next</button>
         </div>
       </div>
-      <p className="muted small">Some rules are still pending: seed scoring details, extra-turn counts for 12, and Team Up.</p>
+      <p className="muted small">Some rules are still pending: seed scoring details and extra-turn counts for 12.</p>
     </main>
   );
 }

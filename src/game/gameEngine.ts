@@ -1,10 +1,10 @@
 import { grantsExtraTurn } from './entryEngine';
-import { legalOptions, computeMove, drawMove, mustDraw } from './movementEngine';
+import { legalMovesFor, legalOptions, computeMove, drawMove, mustDraw, pivotEntryCounts } from './movementEngine';
 import { isThrowValue, scoreSeeds, SEED_COUNT, isValidSeedResult, throwKind } from './seedEngine';
 import { coinById } from './boardState';
-import { FINISHED_INDEX } from './pathConfig';
+import { FINISHED_INDEX, ROAMING_LAST_INDEX } from './pathConfig';
 import { COINS_PER_SEAT, type SeatConfig } from './playerConfig';
-import { finishedCount, winnerOf } from './winEngine';
+import { finishedCount } from './winEngine';
 import { isHumanSeat, nextSeat, needsPassDevice } from './turnEngine';
 import type {
   ApplyResult,
@@ -24,9 +24,6 @@ export function validateConfig(config: GameConfig): string[] {
   const count = config.seats.length;
   if (count < 2 || count > 4) problems.push('A game needs 2, 3 or 4 seats.');
   if (!config.seats.some((s) => s.kind === 'human')) problems.push('At least one human seat is needed.');
-  if (config.teamMode) {
-    problems.push('Team Up rules are pending owner confirmation (PRD section 4.5). Start a standard game.');
-  }
   return problems;
 }
 
@@ -52,8 +49,10 @@ export function createGame(config: GameConfig): GameState {
     owed: false,
     killThrow: false,
     captures: config.seats.map(() => 0),
+    pivotEntries: config.seats.map(() => 0),
     finishedAt: null,
     winner: null,
+    placings: [],
     passTo: null,
     lastHumanSeat: null,
     turnNumber: 1,
@@ -79,10 +78,27 @@ function addLog(state: GameState, text: string, seat: number | null): GameState 
   return { ...state, log };
 }
 
+/**
+ * Records finishing places. A seat that has all its coins at the centre takes the next place.
+ * The game goes on until one seat is left: that seat is last, and the game is over.
+ */
 function finishIfWon(state: GameState): GameState {
-  const winner = winnerOf(state);
-  if (winner === null) return state;
-  const named = addLog(state, `${seatOf(state, winner).name} wins the game!`, winner);
+  const before = state.placings ?? [];
+  let placings = [...before];
+  let next = state;
+  for (const seat of state.config.seats) {
+    if (placings.includes(seat.seat)) continue;
+    if (finishedCount(state, seat.seat) < COINS_PER_SEAT) continue;
+    placings = [...placings, seat.seat];
+    const place = placings.length;
+    next = addLog(next, `${seat.name} finished ${ordinal(place)}.`, seat.seat);
+  }
+  if (placings.length === before.length) return state;
+  const remaining = state.config.seats.map((s) => s.seat).filter((s) => !placings.includes(s));
+  if (remaining.length > 1) return { ...next, placings };
+  placings = [...placings, ...remaining];
+  const winner = placings[0];
+  const named = addLog({ ...next, placings }, `${seatOf(state, winner).name} wins the game!`, winner);
   return {
     ...named,
     phase: 'GAME_OVER',
@@ -92,12 +108,24 @@ function finishIfWon(state: GameState): GameState {
   };
 }
 
+function ordinal(n: number): string {
+  if (n === 1) return '1st';
+  if (n === 2) return '2nd';
+  if (n === 3) return '3rd';
+  return `${n}th`;
+}
+
 /**
  * Ends the turn and hands it to the next seat. The next turn starts with an empty queue
  * and a fresh throw.
  */
 function endTurn(state: GameState): GameState {
-  const next = nextSeat(state.config, state.currentSeat);
+  // A seat that has already finished takes no more turns.
+  const placed = state.placings ?? [];
+  let next = nextSeat(state.config, state.currentSeat);
+  for (let k = 0; k < state.config.seats.length && placed.includes(next); k++) {
+    next = nextSeat(state.config, next);
+  }
   const pass = needsPassDevice(state.config, next, state.lastHumanSeat);
   return {
     ...state,
@@ -205,8 +233,16 @@ function advance(state: GameState): GameState {
       s = applyMove(s, { ...plan, value: forced });
       continue;
     }
-    // Otherwise any queued number may be used, so the choice is over all of them together.
     const mover = seatOf(s, s.currentSeat);
+    // A queued number with no legal move at all is cancelled now, and shown as no move.
+    const dead = s.pending.find((value) => legalMovesFor(s, s.currentSeat, value).length === 0);
+    if (dead !== undefined) {
+      const idx = s.pending.indexOf(dead);
+      const pending = [...s.pending.slice(0, idx), ...s.pending.slice(idx + 1)];
+      s = addLog({ ...s, pending }, `${mover.name}'s ${dead} has no move, so it is cancelled.`, mover.seat);
+      continue;
+    }
+    // Otherwise any queued number may be used, so the choice is over all of them together.
     const options = legalOptions(s, s.currentSeat);
     if (options.length === 0) {
       s = addLog({ ...s, pending: [] }, `${mover.name} has no legal move with ${s.pending.join(', ')}.`, mover.seat);
@@ -279,7 +315,10 @@ function performTrackMove(state: GameState, move: Move): GameState {
   });
 
   const captures = state.captures.map((n, i) => (i === mover.seat && captured ? n + 1 : n));
-  let next: GameState = { ...state, coins, captures };
+  // A coin moving from the roaming area into the pivot is one pivot entry for its owner.
+  const enters = coin.pathIndex <= ROAMING_LAST_INDEX && move.to > ROAMING_LAST_INDEX;
+  const pivotEntries = pivotEntryCounts(state).map((n, i) => (enters && i === mover.seat ? n + 1 : n));
+  let next: GameState = { ...state, coins, captures, pivotEntries };
 
   if (captured) {
     const victim = seatOf(next, captured.seat);
@@ -309,7 +348,10 @@ function performDraw(state: GameState, plan: Move): GameState {
     return c;
   });
   const captures = state.captures.map((n, i) => (i === mover.seat && captured ? n + 1 : n));
-  let next: GameState = { ...state, coins, captures };
+  // A single coin walking out to an X cell can land in the pivot: that is a pivot entry too.
+  const enters = draws.length > 0 && plan.to > ROAMING_LAST_INDEX;
+  const pivotEntries = pivotEntryCounts(state).map((n, i) => (enters && i === plan.seat ? n + 1 : n));
+  let next: GameState = { ...state, coins, captures, pivotEntries };
   next = addLog(next, `${mover.name} drew ${draws.length} coin(s) to the home place.`, mover.seat);
   if (captured) {
     const victim = seatOf(next, captured.seat);
@@ -350,6 +392,10 @@ function fail(error: string): ApplyResult {
 }
 
 /** Applies one action. Pure: the input state is never mutated. */
+export function settlePlacings(state: GameState): GameState {
+  return finishIfWon(state);
+}
+
 export function applyAction(state: GameState, action: GameAction): ApplyResult {
   if (state.phase === 'GAME_OVER') return fail('The game is over.');
   if (!seatExists(state, action.seat)) return fail('Unknown seat.');

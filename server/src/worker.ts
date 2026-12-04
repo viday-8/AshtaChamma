@@ -1,11 +1,12 @@
-import { validateSetup, type SetupRequest, type SeatCount, type BotLevel } from '../../src/game/playerConfig';
 import type { CreateRoomResponse } from '../../src/net/protocol';
 import type { RoomCreateRequest } from './roomCore';
 
 export { GameRoom } from './GameRoom';
+export { Presence } from './presence';
 
 interface Env {
   GAME_ROOM: DurableObjectNamespace;
+  PRESENCE: DurableObjectNamespace;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no look-alike characters
@@ -30,17 +31,25 @@ function newRoomCode(): string {
   return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 }
 
-function parseSetup(body: unknown): SetupRequest | null {
+/**
+ * Reads the room the player set up. Standard: 2 to 4 players, all human. Team Up: 2 to 8 players
+ * in a team layout (the layout is checked again in RoomCore).
+ */
+function parseOnline(body: unknown): RoomCreateRequest | null {
   if (!body || typeof body !== 'object') return null;
-  const b = body as Partial<SetupRequest>;
-  const req: SetupRequest = {
-    totalSeats: Number(b.totalSeats) as SeatCount,
-    humanCount: Number(b.humanCount),
-    names: Array.isArray(b.names) ? b.names.slice(0, 4).map((n) => String(n).slice(0, 20)) : [],
-    botLevel: (b.botLevel ?? 'mixed') as BotLevel,
-    teamMode: Boolean(b.teamMode),
-  };
-  return validateSetup(req).length === 0 ? req : null;
+  const b = body as Record<string, unknown>;
+  if (b.mode === 'standard') {
+    const players = Number(b.players);
+    if (![2, 3, 4].includes(players)) return null;
+    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, roomId: '', lobby: { players, teamSize: 1, teamMode: false } };
+  }
+  if (b.mode === 'team') {
+    const players = Number(b.players);
+    const teamSize = Number(b.teamSize);
+    if (!Number.isInteger(players) || !Number.isInteger(teamSize)) return null;
+    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, roomId: '', lobby: { players, teamSize, teamMode: true } };
+  }
+  return null;
 }
 
 export default {
@@ -51,6 +60,20 @@ export default {
       return new Response(null, { status: 204, headers: CORS });
     }
 
+    if (url.pathname === '/api/presence' && (request.method === 'GET' || request.method === 'POST')) {
+      const stub = env.PRESENCE.get(env.PRESENCE.idFromName('global'));
+      if (request.method === 'GET') {
+        const res = await stub.fetch('https://presence/counts');
+        return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json', ...CORS } });
+      }
+      const res = await stub.fetch('https://presence/beat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: await request.text(),
+      });
+      return new Response(null, { status: res.status, headers: CORS });
+    }
+
     if (url.pathname === '/api/rooms' && request.method === 'POST') {
       let body: unknown;
       try {
@@ -58,7 +81,7 @@ export default {
       } catch {
         return json({ error: 'Send the room settings as JSON.' }, 400);
       }
-      const setup = parseSetup(body);
+      const setup = parseOnline(body);
       if (!setup) return json({ error: 'Those room settings are not valid.' }, 400);
 
       const roomId = newRoomCode();

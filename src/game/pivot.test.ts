@@ -1,4 +1,5 @@
-import { computeMove, legalMovesFor } from './movementEngine';
+import { computeMove, legalMovesFor, PIVOT_FREE_ENTRIES, pivotEntriesOf, pivotEntryBlocked } from './movementEngine';
+import { applyAction } from './gameEngine';
 import { makeGame, placeCoin } from './fixtures';
 import { PIVOT_ENTRY_INDEX, PLAYER_1_PATH, ROAMING_LAST_INDEX, routeForQuarterTurns } from './pathConfig';
 import { cellToId, idToCell, rotateCell } from './coords';
@@ -50,5 +51,58 @@ describe('Roaming area and pivot area', () => {
     let game = makeGame({ total: 2, humans: 1 });
     for (let i = 0; i < 7; i++) game = placeCoin(game, `s0-c${i}`, { state: 'ON_BOARD', pathIndex: 3 + i });
     expect(legalMovesFor(game, 0, 6).some((m) => !m.draws)).toBe(true);
+  });
+});
+
+describe('Pivot entry limit', () => {
+  it('a player may bring 3 coins into the pivot; the 4th is refused while another player has no kill', () => {
+    let game = makeGame({ total: 2, humans: 1 });
+    game = { ...game, captures: [1, 0], pivotEntries: [PIVOT_FREE_ENTRIES, 0] };
+    game = placeCoin(game, 's0-c0', { state: 'ON_BOARD', pathIndex: 21 });
+    expect(pivotEntryBlocked(game, 0)).toBe(true);
+    expect(computeMove(game, game.coins[0], 3)).toBeNull();
+  });
+
+  it('the 3rd entry is still allowed', () => {
+    let game = makeGame({ total: 2, humans: 1 });
+    game = { ...game, captures: [1, 0], pivotEntries: [2, 0] };
+    game = placeCoin(game, 's0-c0', { state: 'ON_BOARD', pathIndex: 21 });
+    expect(computeMove(game, game.coins[0], 3)?.destinationId).toBe('F2');
+  });
+
+  it('the limit lifts once every other player has made a kill', () => {
+    let game = makeGame({ total: 2, humans: 1 });
+    game = { ...game, captures: [1, 1], pivotEntries: [5, 0] };
+    expect(pivotEntryBlocked(game, 0)).toBe(false);
+  });
+
+  it('coins already inside the pivot can keep moving', () => {
+    let game = makeGame({ total: 2, humans: 1 });
+    game = { ...game, captures: [1, 0], pivotEntries: [3, 0] };
+    game = placeCoin(game, 's0-c0', { state: 'ON_BOARD', pathIndex: 25 });
+    expect(computeMove(game, game.coins[0], 1)).not.toBeNull();
+  });
+
+  it('each entry is counted when a coin moves from the roaming area into the pivot', () => {
+    let game = makeGame({ total: 2, humans: 1 });
+    game = { ...game, captures: [1, 0], phase: 'AWAIT_MOVE', pending: [3], turnThrows: [3], rolling: false, lastThrow: { value: 3, faces: null, source: 'test' } };
+    game = placeCoin(game, 's0-c0', { state: 'ON_BOARD', pathIndex: 21 });
+    const result = applyAction(game, { type: 'MOVE', seat: 0, coinId: 's0-c0', value: 3 });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.state.pivotEntries?.[0]).toBe(1);
+  });
+});
+
+describe('Pivot entry limit: older saves and threats', () => {
+  it('a save from before the limit still counts the coins already in the pivot', () => {
+    let game = makeGame({ total: 2, humans: 1 });
+    game = { ...game, captures: [1, 0] };
+    const { pivotEntries: _unused, ...legacy } = game;
+    let g = placeCoin(legacy as typeof game, 's0-c0', { state: 'ON_BOARD', pathIndex: 25 });
+    g = placeCoin(g, 's0-c1', { state: 'ON_BOARD', pathIndex: 26 });
+    g = placeCoin(g, 's0-c2', { state: 'ON_BOARD', pathIndex: 27 });
+    g = placeCoin(g, 's0-c3', { state: 'ON_BOARD', pathIndex: 21 });
+    expect(pivotEntriesOf(g, 0)).toBe(3);
+    expect(computeMove(g, g.coins[3], 3)).toBeNull();
   });
 });

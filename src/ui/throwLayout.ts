@@ -1,4 +1,5 @@
-import { CENTRE, CELL, GRID } from './boardGeometry';
+import type { HomeSide } from '../game/boardConfig';
+import { CENTRE, CELL, GRID, homeSlot, rotatePoint } from './boardGeometry';
 
 /**
  * Layout for one throw, shown on the board. Every seed has its own size, bean shape, start,
@@ -35,6 +36,26 @@ export const TRAY_SPOTS: readonly { x: number; y: number }[] = [
   { x: 446, y: 22 }, { x: 472, y: 22 }, { x: 498, y: 22 }, { x: 524, y: 22 },
   { x: 459, y: 50 }, { x: 485, y: 50 }, { x: 511, y: 50 },
 ];
+
+/**
+ * Starts each seed from its own seed slot in the thrower's home, so the toss leaves the player's
+ * home and lands in the centre. The arc keeps its shape: same landing spot, same lift and sideways
+ * curve. `quarterTurns` turns the home to where it is drawn on screen.
+ */
+export function launchFromHome(seeds: SeedLayout[], side: HomeSide, quarterTurns: number): SeedLayout[] {
+  return seeds.map((s, i) => {
+    const start = rotatePoint(homeSlot(side, i), quarterTurns);
+    const midX = (s.startX + s.landX) / 2;
+    const lift = Math.min(s.startY, s.landY) - s.apexY;
+    return {
+      ...s,
+      startX: start.x,
+      startY: start.y,
+      apexX: (start.x + s.landX) / 2 + (s.apexX - midX),
+      apexY: Math.max(12, Math.min(start.y, s.landY) - lift),
+    };
+  });
+}
 
 export function buildSeedLayout(faces: boolean[], rand: () => number = Math.random): SeedLayout[] {
   const between = (lo: number, hi: number) => lo + rand() * (hi - lo);

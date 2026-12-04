@@ -1,7 +1,7 @@
 import { isSafeCell } from './boardConfig';
 import { MAX_THROW } from './seedEngine';
 import { cellOfCoin, routeOfSeat } from './boardState';
-import { LAST_TRACK_INDEX, ROAMING_LAST_INDEX } from './pathConfig';
+import { maxIndexFor } from './movementEngine';
 import type { Coin, GameState } from './types';
 
 /**
@@ -31,7 +31,7 @@ export function opponentThreatCount(state: GameState, cellId: string, seat: numb
 
     for (const coin of otherCoins) {
       if (coin.state !== 'ON_BOARD') continue;
-      const maxIndex = state.captures[other.seat] > 0 ? LAST_TRACK_INDEX : ROAMING_LAST_INDEX;
+      const maxIndex = maxIndexFor(state, other.seat);
       for (let d = 1; d <= MAX_THROW; d++) {
         const target = coin.pathIndex + d;
         if (target > maxIndex) break;

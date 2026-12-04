@@ -32,8 +32,6 @@ export interface BoardProps {
   legal?: Record<string, string>;
   onCoinClick?: (coinId: string) => void;
   showSafeMarks?: boolean;
-  /** Chalk wear per grid segment (see chalkWear.ts). */
-  wear?: Record<string, { fade: number; redraw: number }>;
   /**
    * How far the whole board is turned, in degrees (clockwise). The viewer's own home is turned
    * to the bottom. Text stays upright; only the positions turn.
@@ -188,7 +186,6 @@ export function Board({
   legal = {},
   onCoinClick,
   showSafeMarks = true,
-  wear = {},
   degrees = 0,
   drawProgress,
 }: BoardProps) {
@@ -238,20 +235,17 @@ export function Board({
   }
 
 
+  // Two stacked layers: the chalk lines (static, so coin moves never repaint them) and the coins.
   return (
+    <div className="board-stack">
     <svg
       viewBox={`0 0 ${VIEW} ${VIEW}`}
-      role="img"
-      aria-label="Chintapikkala Aata board"
-      className="board"
+      aria-hidden="true"
+      focusable="false"
+      className="board board-lines"
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
-        <linearGradient id="chalkStick" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fffdf6" />
-          <stop offset="55%" stopColor="#ece5d0" />
-          <stop offset="100%" stopColor="#b9b09a" />
-        </linearGradient>
         {/* Rough, powdery edges so the lines look drawn by hand with chalk. */}
         <filter id="chalk" x="-3%" y="-3%" width="106%" height="106%">
           <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="edge" />
@@ -278,26 +272,14 @@ export function Board({
           </g>
         ))}
 
-        {/* Grid: one segment per cell edge, so each one can wear and be redrawn */}
+        {/* Grid: one chalk line per cell edge */}
         {chalkEdges(gx, gy).map((e, idx) => {
-          const w = wear[e.key];
-          const fade = w?.fade ?? 1;
-          const redraw = w?.redraw ?? 0;
           const frac = drawing ? chalkedFraction(drawProgress!, drawTotal, idx) : 1;
           const drawProps = drawing ? chalkDashProps(frac) : {};
           return (
             <g key={e.key}>
-              <line x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} className="chalk-underlay" style={{ opacity: 0.16 * fade }} {...drawProps} />
-              <line
-                key={`${e.key}-${redraw}`}
-                x1={e.x1}
-                y1={e.y1}
-                x2={e.x2}
-                y2={e.y2}
-                className={redraw > 0 && !drawing ? 'chalk chalk-redraw' : 'chalk'}
-                style={{ opacity: 0.94 * fade, strokeDasharray: drawing || redraw === 0 ? undefined : CELL }}
-                {...drawProps}
-              />
+              <line x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} className="chalk-underlay" {...drawProps} />
+              <line x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} className="chalk" {...drawProps} />
             </g>
           );
         })}
@@ -319,6 +301,24 @@ export function Board({
             );
           })}
       </g>
+
+      </g>
+    </svg>
+    <svg
+      viewBox={`0 0 ${VIEW} ${VIEW}`}
+      role="img"
+      aria-label="Chintapikkala Aata board"
+      className="board board-coins"
+      preserveAspectRatio="xMidYMid meet"
+    >
+      <defs>
+        <linearGradient id="chalkStick" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fffdf6" />
+          <stop offset="55%" stopColor="#ece5d0" />
+          <stop offset="100%" stopColor="#b9b09a" />
+        </linearGradient>
+      </defs>
+      <g className="rotor" style={{ transform: `rotate(${degrees}deg)` }}>
 
       {/* Route overlay: the numbered path of one seat */}
       {routeIds && (
@@ -407,5 +407,6 @@ export function Board({
         </g>
       )}
     </svg>
+    </div>
   );
 }

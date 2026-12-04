@@ -120,6 +120,29 @@ export class GameRoom {
       return;
     }
 
+    if (message.type === 'start') {
+      const started = room.startGame(this.sessions.get(ws));
+      if (!started.ok) {
+        this.send(ws, { type: 'error', message: started.error });
+        return;
+      }
+      await this.save();
+      this.broadcast();
+      this.ensureBotTurn();
+      return;
+    }
+
+    if (message.type === 'move') {
+      const moved = room.moveInLobby(this.sessions.get(ws), message.player, message.toSlot);
+      if (!moved.ok) {
+        this.send(ws, { type: 'error', message: moved.error });
+        return;
+      }
+      await this.save();
+      this.broadcast();
+      return;
+    }
+
     if (message.type === 'chat') {
       const who = room.senderFor(this.sessions.get(ws));
       if (!who) {
@@ -179,6 +202,7 @@ export class GameRoom {
       state: room.state(),
       claimedSeats: room.claimedSeats(),
       waitingFor: room.waitingFor(),
+      lobby: room.lobbyView() ?? undefined,
     };
     for (const ws of this.sessions.keys()) this.send(ws, message);
   }

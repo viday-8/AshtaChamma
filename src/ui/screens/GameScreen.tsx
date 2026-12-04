@@ -10,13 +10,17 @@ import { chooseBotAction, chooseBotThrow } from '../../game/botEngine';
 import { actionForMove } from '../../game/movementEngine';
 import { FINISHED_INDEX, LAST_TRACK_INDEX } from '../../game/pathConfig';
 import { throwKind, rollSeeds } from '../../game/seedEngine';
+import { usedThrows } from '../../game/turnSequence';
 import { ThrowField } from '../ThrowField';
 import { OnlineChat } from '../OnlineChat';
 import { KillFx, killWord } from '../KillFx';
 import { HomeIcon } from '../ScreenBar';
 import { VIEW } from '../boardGeometry';
-import { crossedEdges, wearEdges, type EdgeWear } from '../chalkWear';
-import { buildSeedLayout, type SeedLayout } from '../throwLayout';
+import { buildSeedLayout, launchFromHome, type SeedLayout } from '../throwLayout';
+import { CentreCelebration } from '../CentreCelebration';
+import { usePresenceBeat } from '../../net/presence';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { GameOverScreen } from '../GameOverScreen';
 import { appendHistory, clearGame, saveGame, type Settings } from '../../persist/store';
 import { SEAT_COLORS } from '../../game/playerConfig';
 import type { Coin, GameState, LogEntry, Move } from '../../game/types';
@@ -34,6 +38,10 @@ export interface GameScreenProps {
   devItems?: React.ReactNode;
   /** True while the game animates away for a new game. */
   leaving?: boolean;
+  /** The room server address (for the live player count). */
+  apiBase?: string;
+  /** Pass and play: how many people are on this device (a Team Up game counts every player). */
+  presencePlayers?: number;
 }
 
 interface Anim {
@@ -102,10 +110,12 @@ function viewTurnsOf(state: GameState, mode: 'local' | 'online', mySeat: number 
   return normaliseTurns(HOME_SIDE_TURNS.bottom - HOME_SIDE_TURNS[side]);
 }
 
-export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame, leaving = false, devItems }: GameScreenProps) {
+export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame, leaving = false, devItems, apiBase, presencePlayers }: GameScreenProps) {
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  /** A question waiting for the player's answer in the game's own dialog (see ConfirmDialog). */
+  const [askConfirm, setAskConfirm] = useState<'home' | 'new' | null>(null);
   useEffect(() => {
     if (leaving) setMenuOpen(false);
   }, [leaving]);
@@ -122,8 +132,6 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   /** The id of the last throw drawn with seeds. Compared by id: online updates are new objects each time. */
   const lastThrowIdRef = useRef<number | null>(null);
   const prevCoinsRef = useRef<Coin[] | null>(null);
-  /** Chalk wear on each grid segment. Coins crossing a line fade it; at 50% it is drawn again. */
-  const [wear, setWear] = useState<Record<string, EdgeWear>>({});
   const savedOverGameRef = useRef(false);
   /** Accumulated board angle, so the board always turns the short way round. */
   const viewDegRef = useRef(0);
@@ -134,6 +142,14 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const [settledThrowId, setSettledThrowId] = useState<number | null>(null);
   /** The board and numbers shown on screen. It lags behind while the seeds are in the air. */
   const [shownState, setShownState] = useState<GameState | null>(null);
+  // While the game runs, the server counts the people in it (see presence.ts).
+  const teamGame = !!liveState?.config.teamMode;
+  usePresenceBeat(
+    apiBase,
+    mode === 'local' ? (teamGame ? 'team-local' : 'local') : teamGame ? 'team-online' : 'online',
+    mode === 'local' ? (presencePlayers ?? liveState?.config.seats.filter((seat) => seat.kind === 'human').length ?? 0) : 1,
+    !!liveState && liveState.phase !== 'GAME_OVER',
+  );
   const liveThrow = liveState?.lastThrow ?? null;
   const liveThrowId = liveThrow?.id ?? null;
   // A throw is "new" only when its id changes, not when an unrelated update repeats it.
@@ -228,8 +244,6 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       setAnim({ coinId: moved.id, index: start, target: end });
     } else {
       setAnim(null);
-      // No animation: the whole path is crossed at once.
-      setWear((w) => wearEdges(w, crossedEdges(state, moved.id, start, end)));
     }
   }, [state, settings.animate]);
 
@@ -242,14 +256,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     // Walk one cell towards the target (forwards for a move, backwards for a coin going home).
     const step = Math.sign(anim.target - anim.index);
     const t = setTimeout(() => {
-      // Each step crosses one chalk segment: that segment wears by 5%.
-      const next = anim.index + step;
-      if (state) {
-        setWear((w) =>
-          wearEdges(w, crossedEdges(state, anim.coinId, Math.min(anim.index, next), Math.max(anim.index, next))),
-        );
-      }
-      setAnim((a) => (a ? { ...a, index: next } : a));
+      setAnim((a) => (a ? { ...a, index: a.index + step } : a));
     }, anim.stepMs ?? STEP_MS);
     return () => clearTimeout(t);
   }, [anim]);
@@ -341,7 +348,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   // Throw timer: when this player's Throw button appears, the game throws for them after 15 seconds.
   const throwRef = useRef<() => void>(() => {});
   const humanToThrow = !!state && (mode === 'local' ? state.config.seats[state.currentSeat]?.kind === 'human' : mySeat === state.currentSeat);
-  const canThrowNow = humanToThrow && !!state && state.phase === 'AWAIT_THROW' && anim === null && kill === null && !holding && handoverReady;
+  const canThrowNow = humanToThrow && !!state && state.phase === 'AWAIT_THROW' && anim === null && kill === null && !holding && handoverReady && askConfirm === null;
   useEffect(() => {
     if (!canThrowNow) return;
     const t = setTimeout(() => throwRef.current(), THROW_TIMEOUT_MS);
@@ -427,6 +434,34 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     if (kill?.stage === 'walk' && !anim) setKill(null);
   }, [kill, anim]);
 
+  /**
+   * Centre celebration: a coin that has just reached the centre celebrates on its owner's card.
+   * It waits until the coin's walk has ended, so the celebration starts when the coin arrives.
+   */
+  const [centreQueue, setCentreQueue] = useState<{ key: number; seat: number }[]>([]);
+  const [celebrations, setCelebrations] = useState<{ key: number; seat: number }[]>([]);
+  const finishedIdsRef = useRef<Set<string> | null>(null);
+  const celebrateKeyRef = useRef(0);
+  useEffect(() => {
+    if (!liveState) return;
+    const finished = new Set(liveState.coins.filter((c) => c.state === 'FINISHED').map((c) => c.id));
+    const before = finishedIdsRef.current;
+    finishedIdsRef.current = finished;
+    if (!before) return;
+    const arrived = liveState.coins.filter((c) => finished.has(c.id) && !before.has(c.id));
+    if (arrived.length === 0) return;
+    const entries = arrived.map((c) => {
+      celebrateKeyRef.current += 1;
+      return { key: celebrateKeyRef.current, seat: c.seat };
+    });
+    setCentreQueue((q) => [...q, ...entries]);
+  }, [liveState]);
+  useEffect(() => {
+    if (anim || centreQueue.length === 0) return;
+    setCelebrations((list) => [...list, ...centreQueue]);
+    setCentreQueue([]);
+  }, [anim, centreQueue]);
+
   const seats: BoardSeat[] = useMemo(
     () => (state ? state.config.seats.map((s) => ({ seat: s.seat, name: s.name, side: s.side })) : []),
     [state],
@@ -462,6 +497,24 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     return coin.pathIndex;
   };
 
+  /**
+   * Home during a game asks first. Leaving a local game deletes its saved progress; a finished game
+   * has nothing to lose, so it goes straight home.
+   */
+  const goHome = () => {
+    if (gameOver) {
+      onHome();
+      return;
+    }
+    setMenuOpen(false);
+    setAskConfirm('home');
+  };
+  const confirmHome = () => {
+    setAskConfirm(null);
+    if (mode === 'local') clearGame();
+    onHome();
+  };
+
   const send = (action: Parameters<GameTransport['sendMove']>[0]) => {
     setError(null);
     transport.sendMove(action, state.version);
@@ -478,7 +531,6 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   const waiting = update?.waitingFor ?? [];
   const gameOver = state.phase === 'GAME_OVER';
-  const winner = gameOver && state.winner !== null ? state.config.seats[state.winner] : null;
   const lastLog: LogEntry | undefined = state.log[state.log.length - 1];
 
   /** One player's information, beside their home. Throw, draw and move cues appear here only. */
@@ -490,6 +542,10 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   if (delta > 180) delta -= 360;
   viewDegRef.current += delta;
   const boardDeg = viewDegRef.current;
+
+  // The seeds leave the thrower's home, turned to where that home is drawn on screen.
+  const throwerSide = throwView && throwView.seat !== null ? state.config.seats[throwView.seat]?.side : undefined;
+  const launchSeeds = throwerSide ? launchFromHome(restingSeeds, throwerSide, Math.round(boardDeg / 90)) : restingSeeds;
 
   const renderCard = (seatCfg: SeatConfig) => {
     const side = displaySideOf(seatCfg.side, turns);
@@ -543,8 +599,10 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             {showSequence && (
               <div className="sequence" aria-label={`Throws: ${state.turnThrows.join(', ')}`}>
                 {state.turnThrows.map((v, i) => {
-                  const used = i < state.turnThrows.length - state.pending.length;
-                  const active = state.phase === 'AWAIT_MOVE' && i === state.turnThrows.length - state.pending.length;
+                  const usage = usedThrows(state.turnThrows, state.pending);
+                  const used = usage[i];
+                  // The active number is the first one still waiting (numbers can be used in any order).
+                  const active = state.phase === 'AWAIT_MOVE' && !used && usage.indexOf(false) === i;
                   const power = throwKind(v) === 'power';
                   const base = `seq${power ? ' power' : ''}`;
                   return (
@@ -569,7 +627,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   };
 
   return (
-    <main className={`game-screen${leaving ? ' is-leaving' : ''}`}>
+    <main className={`game-screen${leaving ? ' is-leaving' : ''}${mode === 'online' ? ' has-chat' : ''}`}>
       <div className="stage" ref={stageRef}>
       <section ref={boardRef} className="board-wrap" aria-label="Board" style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
           <Board
@@ -579,7 +637,6 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             displayIndex={displayIndex}
             legal={isMyTurn && !busy && !holding ? legal : {}}
             selectedCoinId={choiceCoinId}
-            wear={wear}
             onCoinClick={
               canPick
                 ? (id) => {
@@ -642,15 +699,15 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             const thrower = state.config.seats[throwView.seat];
             const side = displaySideOf(thrower.side, turns);
             return (
-              <div key={throwView.id} className={`throw-pop pos-${side}${throwView.kind === 'power' ? ' power' : ''}`} aria-hidden="true">
+              <div key={`pop-${throwView.id}`} className={`throw-pop pos-${side}${throwView.kind === 'power' ? ' power' : ''}`} aria-hidden="true">
                 {throwView.value}
               </div>
             );
           })()}
           {throwView && layout && (
             <ThrowField
-              key={throwView.id}
-              seeds={restingSeeds}
+              key={`field-${throwView.id}`}
+              seeds={launchSeeds}
               value={throwView.value}
               kind={throwView.kind}
               viewBox={stageViewBox}
@@ -660,7 +717,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
       {/* Three-dot menu: log, developer tools, invite link, home and new game */}
       {/* Home, always at the top left (also on phones) */}
-      <button type="button" className="icon-round game-home" aria-label="Home" title="Home" onClick={onHome}>
+      <button type="button" className="icon-round game-home" aria-label="Home" title="Home" onClick={goHome}>
         <span className="icon-svg"><HomeIcon /></span>
       </button>
 
@@ -690,12 +747,13 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             ))}
           </ol>
           <div className="button-row">
-            <button type="button" onClick={onHome}>Home</button>
+            <button type="button" onClick={goHome}>Home</button>
             {mode === 'local' && (
               <button
                 type="button"
                 onClick={() => {
-                  if (window.confirm('Start a new game? The current game will be deleted.')) onNewGame();
+                  setMenuOpen(false);
+                  setAskConfirm('new');
                 }}
               >
                 New game
@@ -716,35 +774,59 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         />
       )}
 
+      {celebrations.map((c) => (
+        <CentreCelebration
+          key={c.key}
+          seat={c.seat}
+          name={seats.find((s) => s.seat === c.seat)?.name ?? 'Player'}
+          color={SEAT_COLORS[c.seat]}
+          onDone={() => setCelebrations((list) => list.filter((x) => x.key !== c.key))}
+        />
+      ))}
+
       <LiveFeed log={state.log} seats={state.config.seats} />
 
       {mode === 'online' && <OnlineChat transport={transport} />}
 
+      {askConfirm === 'home' && (
+        <ConfirmDialog
+          title="Leave this game?"
+          message={mode === 'local' ? 'Your current game progress will be lost.' : 'You will leave this game.'}
+          confirmLabel="Go to home"
+          danger={mode === 'local'}
+          onConfirm={confirmHome}
+          onCancel={() => setAskConfirm(null)}
+        />
+      )}
+      {askConfirm === 'new' && (
+        <ConfirmDialog
+          title="Start a new game?"
+          message="The current game will be deleted."
+          confirmLabel="New game"
+          danger
+          onConfirm={() => {
+            setAskConfirm(null);
+            onNewGame();
+          }}
+          onCancel={() => setAskConfirm(null)}
+        />
+      )}
+
       {gameOver && (
-        <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="over-title">
-          <div className="overlay-card">
-            <h2 id="over-title">{winner ? `${winner.name} wins!` : 'Game over'}</h2>
-            <p>Turns played: {state.turnNumber}</p>
-            <table>
-              <thead>
-                <tr><th>Player</th><th>Kills</th><th>Centre</th></tr>
-              </thead>
-              <tbody>
-                {state.config.seats.map((s) => (
-                  <tr key={s.seat}>
-                    <td>{s.name}</td>
-                    <td>{state.captures[s.seat]}</td>
-                    <td>{countsFor(state.coins, s.seat).finished}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="button-row">
-              <button type="button" onClick={onNewGame}>New game</button>
-              <button type="button" onClick={onHome}>Home</button>
-            </div>
-          </div>
-        </div>
+        <GameOverScreen
+          placings={(state.placings ?? []).map((seat) => {
+            const cfg = state.config.seats.find((x) => x.seat === seat);
+            return {
+              seat,
+              name: cfg?.name ?? `Seat ${seat + 1}`,
+              color: SEAT_COLORS[seat],
+              centre: countsFor(state.coins, seat).finished,
+              kills: state.captures[seat] ?? 0,
+            };
+          })}
+          onNewGame={onNewGame}
+          onHome={onHome}
+        />
       )}
       {/* Keep the last log line available for screen readers without a visible notice. */}
       <span className="sr-only" aria-live="polite">{lastLog?.text ?? ''}</span>

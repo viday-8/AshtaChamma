@@ -2,7 +2,7 @@ import { isSafeCell } from './boardConfig';
 import { canEnterWith, entryCountFor } from './entryEngine';
 import { coinsOfSeat, coinsOnBoardAt, routeOfSeat } from './boardState';
 import { CENTRE_ID } from './boardConfig';
-import { BEFORE_CENTRE_INDEX, FINISHED_INDEX, LAST_TRACK_INDEX, ROAMING_LAST_INDEX } from './pathConfig';
+import { BEFORE_CENTRE_INDEX, FINISHED_INDEX, LAST_TRACK_INDEX, PIVOT_ENTRY_INDEX, ROAMING_LAST_INDEX } from './pathConfig';
 import type { ClientAction, Coin, GameState, Move } from './types';
 
 /** How many home coins an entry throw would draw (0 when it is not an entry throw). */
@@ -18,9 +18,38 @@ export function canEnterPivot(state: GameState, seat: number): boolean {
   return state.captures[seat] > 0;
 }
 
+/** A player may bring this many coins into the pivot before the others have each made a kill. */
+export const PIVOT_FREE_ENTRIES = 3;
+
+/**
+ * How many coins this seat has brought into the pivot so far. Older saved games have no count, so
+ * their count starts from the coins that are already in the pivot or at the centre (a lower bound).
+ */
+export function pivotEntriesOf(state: GameState, seat: number): number {
+  const saved = state.pivotEntries?.[seat];
+  if (saved !== undefined) return saved;
+  return state.coins.filter(
+    (c) => c.seat === seat && (c.state === 'FINISHED' || (c.state === 'ON_BOARD' && c.pathIndex >= PIVOT_ENTRY_INDEX)),
+  ).length;
+}
+
+/** The pivot entry count of every seat, in seat order. */
+export function pivotEntryCounts(state: GameState): number[] {
+  return state.config.seats.map((s) => pivotEntriesOf(state, s.seat));
+}
+
+/**
+ * True when this seat may not bring another coin into the pivot yet: it has used its free entries,
+ * and another player has still not made a kill. Once every other player has a kill, the limit lifts.
+ */
+export function pivotEntryBlocked(state: GameState, seat: number): boolean {
+  if (pivotEntriesOf(state, seat) < PIVOT_FREE_ENTRIES) return false;
+  return state.config.seats.some((s) => s.seat !== seat && state.captures[s.seat] === 0);
+}
+
 /** The furthest track index a coin of this seat may reach. */
 export function maxIndexFor(state: GameState, seat: number): number {
-  return canEnterPivot(state, seat) ? LAST_TRACK_INDEX : ROAMING_LAST_INDEX;
+  return canEnterPivot(state, seat) && !pivotEntryBlocked(state, seat) ? LAST_TRACK_INDEX : ROAMING_LAST_INDEX;
 }
 
 /** Values that, with only one coin left at home, bring that coin out and move it to an X. */
@@ -130,6 +159,8 @@ export function computeMove(state: GameState, coin: Coin, value: number): Move |
   const to = coin.pathIndex + value;
   // Without a capture, a coin cannot go past the roaming area into the pivot.
   if (!canEnterPivot(state, coin.seat) && to > ROAMING_LAST_INDEX) return null;
+  // Pivot limit: a coin entering the pivot is refused once this seat has used its free entries.
+  if (to > ROAMING_LAST_INDEX && coin.pathIndex <= ROAMING_LAST_INDEX && pivotEntryBlocked(state, coin.seat)) return null;
   // Every box counts as one step. The centre is two boxes past C3 (C3, D3, D4), so it is reached
   // only by exactly the right count. A coin never stops on D3, and a throw past the centre is not allowed.
   if (to > FINISHED_INDEX) return null;

@@ -1,8 +1,10 @@
 import { DEFAULT_ENTRY_POLICY, DEFAULT_EXTRA_TURN_POLICY } from '../game/entryEngine';
 import { applyAction, createGame } from '../game/gameEngine';
 import { buildSeats, type SetupRequest } from '../game/playerConfig';
+import { buildTeamSeats } from '../game/teamSeats';
+import type { TeamLayout } from '../game/teamLayout';
 import type { ClientAction, GameConfig, GameState } from '../game/types';
-import type { CreateRoomResponse, ServerMessage, ClientMessage } from './protocol';
+import type { CreateRoomResponse, ServerMessage, ClientMessage, LobbyView, OnlineSetup } from './protocol';
 import type { ChatEvent } from './chat';
 
 export interface RoomInfo {
@@ -15,6 +17,8 @@ export interface RoomUpdate {
   state: GameState;
   claimedSeats: number[];
   waitingFor: number[];
+  /** Team Up rooms: the lobby with its team layout. Absent for other rooms. */
+  lobby?: LobbyView;
 }
 
 /**
@@ -23,7 +27,11 @@ export interface RoomUpdate {
  */
 export interface GameTransport {
   /** Online: creates the room and joins it as the first player, under `name`. */
-  createRoom(setup: SetupRequest, name?: string): Promise<RoomInfo>;
+  createRoom(setup: SetupRequest | OnlineSetup, name?: string): Promise<RoomInfo>;
+  /** Online, Team Up lobby: moves a player to another team slot (the host can move anyone). */
+  moveLobbyPlayer?(player: number, toSlot: number): void;
+  /** Online, Team Up lobby: the host starts the game once everyone has joined. */
+  startLobbyGame?(): void;
   /** Online: joins a room. A new player gives `name`; a returning player uses the stored seat token. */
   joinRoom(roomId: string, token?: string | null, name?: string): Promise<RoomInfo>;
   leaveRoom(): Promise<void>;
@@ -83,6 +91,21 @@ export class LocalGameTransport implements GameTransport {
       allowTestThrows: this.allowTestThrows,
       passDevice: false, // the turn switches instantly; no pass dialog
       teamMode: setup.teamMode,
+    };
+    this.state = createGame(config);
+    this.emit();
+    return { roomId: 'local', seat: null, token: null };
+  }
+
+  /** Team Up on one device: each team is a seat, and the device passes from team to team. */
+  async createTeamGame(layout: TeamLayout, testMode?: boolean): Promise<RoomInfo> {
+    const config: GameConfig = {
+      seats: buildTeamSeats(layout),
+      entryPolicy: DEFAULT_ENTRY_POLICY,
+      extraTurnPolicy: DEFAULT_EXTRA_TURN_POLICY,
+      allowTestThrows: testMode ?? this.allowTestThrows,
+      passDevice: true,
+      teamMode: true,
     };
     this.state = createGame(config);
     this.emit();
@@ -200,7 +223,7 @@ export class WebSocketTransport implements GameTransport {
     private readonly wsBase: string,
   ) {}
 
-  async createRoom(setup: SetupRequest, name?: string): Promise<RoomInfo> {
+  async createRoom(setup: SetupRequest | OnlineSetup, name?: string): Promise<RoomInfo> {
     let res: Response;
     try {
       res = await fetch(`${this.apiBase}/api/rooms`, {
@@ -278,6 +301,7 @@ export class WebSocketTransport implements GameTransport {
           state: message.state,
           claimedSeats: message.claimedSeats,
           waitingFor: message.waitingFor,
+          lobby: message.lobby,
         };
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);
@@ -332,6 +356,24 @@ export class WebSocketTransport implements GameTransport {
   subscribeToErrors(callback: Listener<string>): () => void {
     this.errorListeners.add(callback);
     return () => this.errorListeners.delete(callback);
+  }
+
+  startLobbyGame(): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      emitTo(this.errorListeners, 'Not connected to the room. Reconnecting…');
+      return;
+    }
+    const message: ClientMessage = { type: 'start' };
+    this.socket.send(JSON.stringify(message));
+  }
+
+  moveLobbyPlayer(player: number, toSlot: number): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      emitTo(this.errorListeners, 'Not connected to the room. Reconnecting…');
+      return;
+    }
+    const message: ClientMessage = { type: 'move', player, toSlot };
+    this.socket.send(JSON.stringify(message));
   }
 
   sendChat(text: string): void {
