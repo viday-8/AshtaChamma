@@ -7,6 +7,7 @@ import type { TeamLayout } from './game/teamLayout';
 import { BoardPreviewScreen, HistoryScreen, HomeScreen, RulesScreen, SettingsScreen } from './ui/screens/InfoScreens';
 import { HowToPlayGuide } from './ui/screens/HowToPlayGuide';
 import { TeamUpChoice } from './ui/screens/TeamUpChoice';
+import { AboutScreen } from './ui/screens/AboutScreen';
 import { LocalGameTransport, recallRoomToken, WebSocketTransport, type GameTransport } from './net/transport';
 import { usePresenceCounts } from './net/presence';
 import { clearGame, loadGame, loadSettings, rememberNames, saveSettings, type Settings } from './persist/store';
@@ -36,6 +37,7 @@ type Screen =
   | { name: 'preview' }
   | { name: 'history' }
   | { name: 'rules' }
+  | { name: 'about' }
   | { name: 'guide' }
   | { name: 'settings' }
   | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; inviteLink: string | null; presencePlayers?: number };
@@ -190,13 +192,13 @@ export default function App() {
     />
   );
   // Screens without their own bar get one: Home on the left, the menu (with developer tools) on the right.
-  const hasOwnBar = screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup' || screen.name === 'teamchoice';
+  const hasOwnBar = screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup' || screen.name === 'teamchoice' || screen.name === 'about';
   // The lobby has its own "Leave room" button, so it does not need the top bar.
   const page = renderPage();
   return (
     <>
       {page}
-      {!hasOwnBar && <ScreenBar onHome={home} dev={devItems} />}
+      {!hasOwnBar && <ScreenBar onHome={home} />}
     </>
   );
 
@@ -214,9 +216,9 @@ export default function App() {
           onHistory={() => navigate({ name: 'history' })}
           onRules={() => navigate({ name: 'rules' })}
           onGuide={() => navigate({ name: 'guide' })}
+          onAbout={() => navigate({ name: 'about' })}
           onSettings={() => navigate({ name: 'settings' })}
           liveTotal={live ? live.total : null}
-          devItems={devItems}
         />
       );
     case 'setup':
@@ -227,17 +229,21 @@ export default function App() {
             defaultTestMode={settings.defaultTestMode}
             onStart={startLocal}
             onBack={home}
-            liveCount={live ? live.local : null}
           />
         </>
       );
     case 'teamup':
       return (
         <>
-          <main className="screen">
-            {error && <p role="alert" className="error-text">{error}</p>}
-            <h1>Team Up on one device</h1>
-            <LocalTeamSetup onStart={startLocalTeam} busy={busy} liveCount={live ? live.teamLocal : null} />
+          <main className="online">
+            <section className="online-card online-card-wide" aria-labelledby="team-local-title">
+              <button type="button" className="online-back" onClick={() => navigate({ name: 'teamchoice' })} aria-label="Back">
+                ‹ Back
+              </button>
+              <h1 id="team-local-title">Team Up on one device</h1>
+              {error && <p role="alert" className="online-error">{error}</p>}
+              <LocalTeamSetup onStart={startLocalTeam} busy={busy} />
+            </section>
           </main>
         </>
       );
@@ -247,7 +253,6 @@ export default function App() {
           onBack={home}
           onPassAndPlay={() => navigate({ name: 'teamup' })}
           onOnline={() => navigate({ name: 'teamonline' })}
-          live={live ? live.teamLocal + live.teamOnline : null}
         />
       );
     case 'online':
@@ -255,7 +260,6 @@ export default function App() {
         <OnlineEntry
           initialCode={roomFromUrl()}
           mode="standard"
-          liveCount={live ? live.online : null}
           onCreate={createOnline}
           onJoin={joinOnline}
           onBack={home}
@@ -268,7 +272,6 @@ export default function App() {
         <OnlineEntry
           initialCode={roomFromUrl()}
           mode="team"
-          liveCount={live ? live.teamOnline : null}
           onCreate={createOnline}
           onJoin={joinOnline}
           onBack={() => navigate({ name: 'teamchoice' })}
@@ -295,6 +298,8 @@ export default function App() {
       return <HistoryScreen onBack={home} />;
     case 'rules':
       return <RulesScreen onBack={home} />;
+    case 'about':
+      return <AboutScreen onHome={home} />;
     case 'guide':
       return (
         <HowToPlayGuide
@@ -304,7 +309,7 @@ export default function App() {
         />
       );
     case 'settings':
-      return <SettingsScreen onBack={home} />;
+      return <SettingsScreen onBack={home} devItems={devItems} />;
     case 'game':
       return (
         <GameScreen
@@ -315,7 +320,6 @@ export default function App() {
           inviteLink={screen.inviteLink}
           onHome={home}
           onNewGame={newGame}
-          devItems={devItems}
           leaving={gameLeaving}
           apiBase={API_BASE}
           presencePlayers={screen.presencePlayers}

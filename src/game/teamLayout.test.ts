@@ -1,12 +1,18 @@
 import { autoSplit, movePlayer, teamLayoutProblems, teamSetupProblems, teamsInUse } from './teamLayout';
 
 describe('Team Up setup limits', () => {
-  it('2 to 8 players, teams of 1 to 4', () => {
-    expect(teamSetupProblems(2, 1)).toEqual([]);
+  it('3 to 8 players, teams of 1 to 4', () => {
+    expect(teamSetupProblems(3, 1)).toEqual([]);
     expect(teamSetupProblems(8, 2)).toEqual([]);
     expect(teamSetupProblems(9, 4)).not.toEqual([]);
-    expect(teamSetupProblems(1, 1)).not.toEqual([]);
+    expect(teamSetupProblems(2, 1)).not.toEqual([]); // a 2-player game is 1:1, not a team game
     expect(teamSetupProblems(4, 5)).not.toEqual([]);
+  });
+
+  it('there are 2 to 4 teams: a team size that leaves one team is refused', () => {
+    expect(teamSetupProblems(3, 2)).toEqual([]); // teams of 2 and 1: two teams
+    expect(teamSetupProblems(3, 3)).not.toEqual([]); // all in one team
+    expect(teamSetupProblems(5, 4)).toEqual([]); // a team of 4 and a team of 1: two teams
   });
 
   it('the players must fit in four teams', () => {

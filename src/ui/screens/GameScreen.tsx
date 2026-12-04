@@ -10,7 +10,6 @@ import { chooseBotAction, chooseBotThrow } from '../../game/botEngine';
 import { actionForMove } from '../../game/movementEngine';
 import { FINISHED_INDEX, LAST_TRACK_INDEX } from '../../game/pathConfig';
 import { throwKind, rollSeeds } from '../../game/seedEngine';
-import { usedThrows } from '../../game/turnSequence';
 import { ThrowField } from '../ThrowField';
 import { OnlineChat } from '../OnlineChat';
 import { KillFx, killWord } from '../KillFx';
@@ -18,9 +17,12 @@ import { HomeIcon } from '../ScreenBar';
 import { VIEW } from '../boardGeometry';
 import { buildSeedLayout, launchFromHome, type SeedLayout } from '../throwLayout';
 import { CentreCelebration } from '../CentreCelebration';
-import { usePresenceBeat } from '../../net/presence';
-import { ConfirmDialog } from '../ConfirmDialog';
+import { usedThrows } from '../../game/turnSequence';
 import { GameOverScreen } from '../GameOverScreen';
+import { usePresenceBeat } from '../../net/presence';
+import { AttackFx, ReactionBadges, ReactionTray } from '../Reactions';
+import { REACTION_SHOW_MS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../../game/reactions';
+import { ConfirmDialog } from '../ConfirmDialog';
 import { appendHistory, clearGame, saveGame, type Settings } from '../../persist/store';
 import { SEAT_COLORS } from '../../game/playerConfig';
 import type { Coin, GameState, LogEntry, Move } from '../../game/types';
@@ -110,7 +112,27 @@ function viewTurnsOf(state: GameState, mode: 'local' | 'online', mySeat: number 
   return normaliseTurns(HOME_SIDE_TURNS.bottom - HOME_SIDE_TURNS[side]);
 }
 
+/**
+ * Phones and tablets tall enough: the four player boxes sit in the four corners, above and below the board
+ * (see the corner layout in index.css). Very short screens keep the names beside the board.
+ */
+const CORNER_QUERY = '(max-width: 899px) and (min-height: 740px)';
+function useCornerLayout(): boolean {
+  const supported = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+  const [match, setMatch] = useState(() => (supported ? window.matchMedia(CORNER_QUERY).matches : false));
+  useEffect(() => {
+    if (!supported) return;
+    const mq = window.matchMedia(CORNER_QUERY);
+    const on = () => setMatch(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [supported]);
+  return match;
+}
+
 export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame, leaving = false, devItems, apiBase, presencePlayers }: GameScreenProps) {
+  const cornerLayout = useCornerLayout();
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -323,8 +345,14 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     const k = s / VIEW;
     let cx: number;
     let cy: number;
-    if (side === 'top') { cx = ox + 0.576 * s - 85; cy = oy / 2; }
-    else if (side === 'bottom') { cx = ox + 0.576 * s - 85; cy = oy + s + oy / 2; }
+    if (cornerLayout) {
+      // Corner layout: the seeds rest in the gap between the board and the player boxes, in the middle.
+      cx = ox + s / 2;
+      cy = side === 'top' || side === 'right' ? oy - 16 : oy + s + 16;
+    }
+    else if (side === 'top') { cx = ox + 0.576 * s - 85; cy = oy / 2; }
+    // Bottom: below and left of the bottom home, clear of the Throw button and the bottom card.
+    else if (side === 'bottom') { cx = ox + 0.12 * s; cy = oy + 1.04 * s; }
     else if (side === 'right') { cx = ox + s + ox / 2; cy = oy + 0.5 * s - 60; }
     else { cx = ox / 2; cy = oy + 0.5 * s - 60; }
     const spots: [number, number][] = [[-39, -12], [-13, -12], [13, -12], [39, -12], [-26, 14], [0, 14], [26, 14]];
@@ -332,7 +360,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       const [dx, dy] = spots[i % spots.length];
       return { ...seed, trayX: (cx + dx - ox) / k, trayY: (cy + dy - oy) / k };
     });
-  }, [throwView, layout?.ox, layout?.oy, layout?.s, state?.config.seats, state?.currentSeat, mode, mySeat]);
+  }, [throwView, layout?.ox, layout?.oy, layout?.s, state?.config.seats, state?.currentSeat, mode, mySeat, cornerLayout]);
 
   /**
    * Turn handover: when the turn passes to a human, they can throw only after a short pause, so
@@ -462,6 +490,46 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     setCentreQueue([]);
   }, [anim, centreQueue]);
 
+  // Reactions: emoji and numbers stay on a name for a few seconds; attacks fly to a name, then burst.
+  const [badges, setBadges] = useState<ReactionEvent[]>([]);
+  const [flights, setFlights] = useState<{ id: number; from: number; to: number; kind: AttackKind }[]>([]);
+  /** An attack waiting for its target: the seat that sends it and what it is. Esc cancels. */
+  const [armed, setArmed] = useState<{ from: number; kind: AttackKind } | null>(null);
+  useEffect(() => {
+    if (!transport.subscribeToReactions) return;
+    return transport.subscribeToReactions((event) => {
+      const r = event.reaction;
+      if (r.kind === 'attack') {
+        setFlights((list) => [...list, { id: event.id, from: event.seat, to: r.target, kind: r.attack }]);
+        return;
+      }
+      setBadges((list) => [...list, event]);
+      setTimeout(() => setBadges((list) => list.filter((b) => b.id !== event.id)), REACTION_SHOW_MS);
+    });
+  }, [transport]);
+  useEffect(() => {
+    if (!armed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setArmed(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [armed]);
+
+  const sendReaction = (reaction: Reaction, fromSeat?: number) => transport.sendReaction?.(reaction, fromSeat);
+  const sendAttack = (target: number) => {
+    if (!armed || target === armed.from) return;
+    sendReaction({ kind: 'attack', attack: armed.kind, target }, armed.from);
+    setArmed(null);
+  };
+  /** The centre of a player's card on screen, for an attack's flight. */
+  const cardCentre = (seat: number) => {
+    const el = document.querySelector<HTMLElement>(`[data-seat-card="${seat}"]`);
+    if (!el) return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  };
+
   const seats: BoardSeat[] = useMemo(
     () => (state ? state.config.seats.map((s) => ({ seat: s.seat, name: s.name, side: s.side })) : []),
     [state],
@@ -531,6 +599,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   const waiting = update?.waitingFor ?? [];
   const gameOver = state.phase === 'GAME_OVER';
+  // The Throw button sits centred under the board, for the player whose turn it is (and only then).
+  const showThrowDock = !gameOver && state.phase === 'AWAIT_THROW' && canAct && (mode === 'local' ? current.kind === 'human' : mySeat === state.currentSeat);
   const lastLog: LogEntry | undefined = state.log[state.log.length - 1];
 
   /** One player's information, beside their home. Throw, draw and move cues appear here only. */
@@ -553,7 +623,10 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     const c = countsFor(state.coins, cfg.seat);
     const isCurrent = cfg.seat === state.currentSeat && !gameOver;
     const mine = mode === 'online' ? cfg.seat === mySeat : cfg.kind === 'human';
-    const showThrow = isCurrent && mine && state.phase === 'AWAIT_THROW' && canAct;
+    // A player's reactions button shows on their own card (online), or on every card (one device).
+    // The React button is on your own name, whatever the turn. Online: only your own card. On one device: every human's name (bots have none).
+    const reactionsHere = mode === 'online' ? cfg.seat === mySeat : cfg.kind === 'human';
+    const isAttackTarget = !!armed && armed.from !== cfg.seat;
     const showSequence = isCurrent && state.turnThrows.length > 0;
     const tag = isCurrent && mine && state.phase === 'AWAIT_THROW' && state.rolling && state.turnThrows.length > 0
       ? (state.killThrow ? 'Kill throw' : 'Bonus throw')
@@ -567,18 +640,14 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       <Fragment key={cfg.seat}>
         {/* The player's card: Throw on top, then the initial badge and name (name on the right), then the counts */}
         <section
-          className={`seat-info pos-${side}${isCurrent ? ' current' : ''}`}
+          className={`seat-info pos-${side}${isCurrent ? ' current' : ''}${isAttackTarget ? ' is-target' : ''}`}
           data-seat-card={cfg.seat}
+          onClick={isAttackTarget ? () => sendAttack(cfg.seat) : undefined}
           style={{ '--seat': color } as React.CSSProperties}
           aria-label={`${cfg.name}, ${cfg.kind === 'bot' ? 'bot' : 'player'}`}
           aria-current={isCurrent ? 'true' : undefined}
         >
-          {showThrow && (
-            <button type="button" className="throw-button" onClick={throwNow}>
-              <span key={state.version} className="throw-timer" aria-hidden="true" />
-              Throw
-            </button>
-          )}
+          <ReactionBadges items={badges.filter((b) => b.seat === cfg.seat).slice(-3)} />
           <div className="seat-namerow">
             <header className="home-card-head">
               <span className="home-name">
@@ -588,9 +657,24 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
               </span>
             </header>
           </div>
+          {cfg.members && cfg.members.length > 0 && (
+            <ul className="team-roster" aria-label={`${cfg.name} members`}>
+              {cfg.members.map((m, i) => (
+                <li key={i}>{m}</li>
+              ))}
+            </ul>
+          )}
           <p className="home-stats">
-            Home {c.home} · Track {c.board} · Centre {c.finished} · Kills {state.captures[cfg.seat]}
+            <span>Home {c.home} · Track {c.board}</span>
+            <span>Centre {c.finished} · Kills {state.captures[cfg.seat]}</span>
           </p>
+          {reactionsHere && (
+            <ReactionTray
+              armed={armed?.from === cfg.seat ? armed.kind : null}
+              onSend={(r) => sendReaction(r, cfg.seat)}
+              onArm={(kind) => setArmed({ from: cfg.seat, kind })}
+            />
+          )}
         </section>
 
         {/* The throw numbers, beside the home semicircle; the bonus or kill tag sits under them */}
@@ -695,6 +779,31 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           })()}
       </section>
           {state.config.seats.map((seatCfg) => renderCard(seatCfg))}
+          {showThrowDock && (
+            <div className="throw-dock">
+              <button type="button" className="throw-button" onClick={throwNow}>
+                <span key={state.version} className="throw-timer" aria-hidden="true" />
+                Throw
+              </button>
+            </div>
+          )}
+          {flights.map((f) => (
+            <AttackFx
+              key={f.id}
+              kind={f.kind}
+              from={cardCentre(f.from)}
+              to={cardCentre(f.to)}
+              onDone={() => {
+                // The attack bursts on the name and is gone: nothing stays behind.
+                setFlights((list) => list.filter((x) => x.id !== f.id));
+              }}
+            />
+          ))}
+          {armed && (
+            <div className="armed-hint" role="status">
+              Tap a player's name to send the {attackIcon(armed.kind)} (Esc cancels)
+            </div>
+          )}
           {throwView && throwView.seat !== null && (() => {
             const thrower = state.config.seats[throwView.seat];
             const side = displaySideOf(thrower.side, turns);

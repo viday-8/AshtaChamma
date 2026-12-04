@@ -25,7 +25,7 @@ export function teamSeating(layout: TeamLayout): TeamSeating {
 }
 
 /** Seats for a Team Up game: one human seat per team in use. At least two teams are needed. */
-export function buildTeamSeats(layout: TeamLayout, botLevel: BotLevel = 'mixed'): SeatConfig[] {
+export function buildTeamSeats(layout: TeamLayout, botLevel: BotLevel = 'mixed', nameOf: (player: number) => string = (p) => `Player ${p + 1}`): SeatConfig[] {
   const { slotOfSeat } = teamSeating(layout);
   if (slotOfSeat.length < 2) throw new Error('A Team Up game needs at least two teams with players.');
   const sides = SEAT_SIDES[slotOfSeat.length as 2 | 3 | 4];
@@ -36,6 +36,7 @@ export function buildTeamSeats(layout: TeamLayout, botLevel: BotLevel = 'mixed')
     botLevel,
     side: sides[seat],
     teamId: `T${slot + 1}`,
+    members: layout.slots[slot].map(nameOf),
   }));
 }
 
@@ -65,6 +66,7 @@ export function buildLobbySeats(
       botLevel,
       side: sides[seat],
       teamId: teamMode ? `T${slot + 1}` : null,
+      ...(teamMode ? { members: members.map(namesOf) } : {}),
     };
   });
 }

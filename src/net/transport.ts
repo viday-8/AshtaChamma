@@ -6,6 +6,7 @@ import type { TeamLayout } from '../game/teamLayout';
 import type { ClientAction, GameConfig, GameState } from '../game/types';
 import type { CreateRoomResponse, ServerMessage, ClientMessage, LobbyView, OnlineSetup } from './protocol';
 import type { ChatEvent } from './chat';
+import type { Reaction, ReactionEvent } from '../game/reactions';
 
 export interface RoomInfo {
   roomId: string;
@@ -44,6 +45,10 @@ export interface GameTransport {
   sendChat?(text: string): void;
   /** Online only: receives chat messages from the room. Returns an unsubscribe function. */
   subscribeToChat?(callback: (event: ChatEvent) => void): () => void;
+  /** Sends a reaction. `fromSeat` is the seat it is sent for (a pass-and-play device can send for any seat). */
+  sendReaction?(reaction: Reaction, fromSeat?: number): void;
+  /** Receives reactions from every player, including your own. Returns an unsubscribe function. */
+  subscribeToReactions?(callback: (event: ReactionEvent) => void): () => void;
 }
 
 type Listener<T> = (value: T) => void;
@@ -77,6 +82,22 @@ export class LocalGameTransport implements GameTransport {
   private updateListeners = new Set<Listener<RoomUpdate>>();
   private errorListeners = new Set<Listener<string>>();
   private readonly allowTestThrows: boolean;
+  private reactionListeners = new Set<Listener<ReactionEvent>>();
+  private reactionId = 0;
+
+  /** Pass and play: a reaction is shown at once, for the seat it is sent for (the device's current player by default). */
+  sendReaction(reaction: Reaction, fromSeat?: number): void {
+    if (!this.state) return;
+    const seat = fromSeat ?? this.state.currentSeat;
+    this.reactionId += 1;
+    const name = this.state.config.seats[seat]?.name ?? `Player ${seat + 1}`;
+    emitTo(this.reactionListeners, { id: this.reactionId, seat, name, reaction });
+  }
+
+  subscribeToReactions(callback: Listener<ReactionEvent>): () => void {
+    this.reactionListeners.add(callback);
+    return () => this.reactionListeners.delete(callback);
+  }
 
   constructor(options: { state?: GameState | null; allowTestThrows?: boolean } = {}) {
     this.state = options.state ?? null;
@@ -217,6 +238,7 @@ export class WebSocketTransport implements GameTransport {
   private updateListeners = new Set<Listener<RoomUpdate>>();
   private errorListeners = new Set<Listener<string>>();
   private chatListeners = new Set<Listener<ChatEvent>>();
+  private reactionListeners = new Set<Listener<ReactionEvent>>();
 
   constructor(
     private readonly apiBase: string,
@@ -307,6 +329,8 @@ export class WebSocketTransport implements GameTransport {
         emitTo(this.updateListeners, update);
       } else if (message.type === 'chat') {
         emitTo(this.chatListeners, { seat: message.seat, name: message.name, text: message.text });
+      } else if (message.type === 'reaction') {
+        emitTo(this.reactionListeners, { id: message.id, seat: message.seat, name: message.name, reaction: message.reaction });
       } else if (message.type === 'error') {
         if (!welcomed) {
           // The join was refused (full room, name taken, unknown room): stop, and report it.
@@ -383,6 +407,20 @@ export class WebSocketTransport implements GameTransport {
     }
     const message: ClientMessage = { type: 'chat', text };
     this.socket.send(JSON.stringify(message));
+  }
+
+  sendReaction(reaction: Reaction): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      emitTo(this.errorListeners, 'Not connected to the game. Reconnecting…');
+      return;
+    }
+    const message: ClientMessage = { type: 'react', reaction };
+    this.socket.send(JSON.stringify(message));
+  }
+
+  subscribeToReactions(callback: Listener<ReactionEvent>): () => void {
+    this.reactionListeners.add(callback);
+    return () => this.reactionListeners.delete(callback);
   }
 
   subscribeToChat(callback: Listener<ChatEvent>): () => void {

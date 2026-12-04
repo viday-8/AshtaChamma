@@ -1,4 +1,5 @@
 import type { ClientAction, GameState } from '../game/types';
+import type { Reaction } from '../game/reactions';
 
 /**
  * Messages between the browser and the room server (PRD 11.2 and 11.4).
@@ -11,7 +12,9 @@ export type ClientMessage =
   /** Team Up lobby: move a player to another team slot. The host can move anyone; others move only themselves. */
   | { type: 'move'; player: number; toSlot: number }
   /** Team Up lobby: the host starts the game once everyone has joined. */
-  | { type: 'start' };
+  | { type: 'start' }
+  /** A reaction to the whole table (see reactions.ts). The server checks it and the sender's seat. */
+  | { type: 'react'; reaction: Reaction };
 
 /** What the player sets up before creating a room. */
 export type OnlineSetup =
@@ -46,7 +49,8 @@ export type ServerMessage =
   | { type: 'welcome'; roomId: string; seat: number; token: string }
   | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView }
   | { type: 'error'; message: string }
-  | { type: 'chat'; seat: number; name: string; text: string };
+  | { type: 'chat'; seat: number; name: string; text: string }
+  | { type: 'reaction'; id: number; seat: number; name: string; reaction: Reaction };
 
 export type CreateRoomRequest = OnlineSetup;
 

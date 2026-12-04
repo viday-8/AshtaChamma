@@ -1,4 +1,3 @@
-import { LiveCount, peopleNow } from '../LiveCount';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Board, type BoardSeat } from '../Board';
 import { SEAT_COLORS, SEAT_SIDES, validateSetup, type SeatCount, type SetupRequest } from '../../game/playerConfig';
@@ -14,8 +13,6 @@ function prefersReduced(): boolean {
 }
 
 export interface SetupScreenProps {
-  /** People playing pass and play right now. Null when the server cannot be reached. */
-  liveCount?: number | null;
   defaultTestMode: boolean;
   onStart: (request: SetupRequest, testMode: boolean) => void;
   onBack: () => void;
@@ -36,7 +33,6 @@ export function SetupScreen({
   onBack,
   mode = 'standard',
   submitLabel = 'Start game',
-  liveCount = null,
 }: SetupScreenProps) {
   const [totalSeats, setTotalSeats] = useState<SeatCount>(2);
   const [humanCount, setHumanCount] = useState(1);
@@ -122,7 +118,6 @@ export function SetupScreen({
 
   return (
     <main className="setup-page">
-      <LiveCount count={liveCount} text={peopleNow('playing pass and play')} />
       <header className={`setup-head${exiting ? ' is-exiting' : ''}`}>
         <button type="button" className="setup-back" onClick={onBack} aria-label="Back to home">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>

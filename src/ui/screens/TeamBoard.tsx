@@ -1,11 +1,12 @@
 import { useMemo, useState, type DragEvent } from 'react';
-import { autoSplit, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE, MIN_TEAM_SIZE, movePlayer, teamLayoutProblems, teamSetupProblems, type TeamLayout } from '../../game/teamLayout';
+import { autoSplit, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE, MIN_TEAM_PLAYERS, MIN_TEAM_SIZE, movePlayer, teamLayoutProblems, teamSetupProblems, type TeamLayout } from '../../game/teamLayout';
 import type { OnlineSetup } from '../../net/protocol';
-import { LiveCount, peopleNow } from '../LiveCount';
 
 export interface TeamChip {
   player: number;
   label: string;
+  /** A seat nobody has taken yet: drawn as an empty coin. */
+  open?: boolean;
   /** Short text on the coin (a number or an initial). */
   short?: string;
 }
@@ -68,7 +69,7 @@ export function TeamBoard({ layout, chips, canMove, onMove }: TeamBoardProps) {
                   <button
                     type="button"
                     draggable={canMove(p)}
-                    className={`coin-token${picked === p ? ' is-picked' : ''}`}
+                    className={`coin-token${picked === p ? ' is-picked' : ''}${chipOf(p)?.open ? ' is-open' : ''}`}
                     title={labelOf(p)}
                     aria-label={`${labelOf(p)}, team ${slot + 1}`}
                     aria-pressed={picked === p}
@@ -140,14 +141,14 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
             Standard
             <small>2 to 4 players, each alone</small>
           </button>
-          <button type="button" role="radio" aria-checked={mode === 'team'} className={`setup-mode${mode === 'team' ? ' is-on' : ''}`} onClick={() => setMode('team')}>
+          <button type="button" role="radio" aria-checked={mode === 'team'} className={`setup-mode${mode === 'team' ? ' is-on' : ''}`} onClick={() => { setMode('team'); setPlayers((p) => Math.max(p, MIN_TEAM_PLAYERS)); }}>
             Team Up
-            <small>2 to 8 players, in teams</small>
+            <small>3 to 8 players, 2 to 4 teams</small>
           </button>
         </div>
       )}
 
-      <Stepper label="Players" value={players} min={2} max={mode === 'team' ? MAX_TEAM_PLAYERS : 4} onChange={setPlayers} />
+      <Stepper label="Players" value={players} min={mode === 'team' ? MIN_TEAM_PLAYERS : 2} max={mode === 'team' ? MAX_TEAM_PLAYERS : 4} onChange={setPlayers} />
       <div className={`expand${mode === 'team' ? ' is-open' : ''}`} {...(mode === 'team' ? {} : { inert: '' })}>
         <div className="expand-inner">
           <Stepper label="Per team" value={teamSize} min={MIN_TEAM_SIZE} max={MAX_TEAM_SIZE} onChange={setTeamSize} />
@@ -171,7 +172,7 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
 
 /* ───────── Team Up on one device: set up the teams, then pass the device ───────── */
 
-export function LocalTeamSetup({ onStart, busy, liveCount = null }: { onStart: (layout: TeamLayout) => void; busy: boolean; liveCount?: number | null }) {
+export function LocalTeamSetup({ onStart, busy }: { onStart: (layout: TeamLayout) => void; busy: boolean }) {
   const [players, setPlayers] = useState(4);
   const [teamSize, setTeamSize] = useState(2);
   const [manual, setManual] = useState<TeamLayout | null>(null);
@@ -184,8 +185,7 @@ export function LocalTeamSetup({ onStart, busy, liveCount = null }: { onStart: (
 
   return (
     <div className="room-setup">
-      <LiveCount count={liveCount} text={peopleNow('playing Team Up on one device')} />
-      <Stepper label="Players" value={players} min={2} max={MAX_TEAM_PLAYERS} onChange={(v) => { setPlayers(v); setManual(null); }} />
+      <Stepper label="Players" value={players} min={MIN_TEAM_PLAYERS} max={MAX_TEAM_PLAYERS} onChange={(v) => { setPlayers(v); setManual(null); }} />
       <Stepper label="Per team" value={teamSize} min={MIN_TEAM_SIZE} max={MAX_TEAM_SIZE} onChange={(v) => { setTeamSize(v); setManual(null); }} />
       <TeamBoard layout={shown} chips={chips} canMove={() => true} onMove={(player, toSlot) => { const next = movePlayer(shown, player, toSlot); if (next) setManual(next); }} />
       <p className="setup-note">Each team plays as one side: it shares its seven coins and takes one turn at a time. The device passes from team to team.</p>

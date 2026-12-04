@@ -49,8 +49,8 @@ describe('Screens from home to a game', () => {
         <App />
       </ErrorBoundary>,
     );
-    // Developer tools now live inside the right-hand menu.
-    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    // Developer tools live in Settings.
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Test the error screen' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong');
   });

@@ -28,6 +28,8 @@ export interface SeatConfig {
   botLevel: BotLevel;
   side: HomeSide;
   teamId: string | null;
+  /** Team Up: the names of the players in this team, shown stacked on the team's card. */
+  members?: string[];
 }
 
 export interface SetupRequest {

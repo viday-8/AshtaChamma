@@ -79,6 +79,7 @@ export function HomeScreen(props: {
   onHistory: () => void;
   onRules: () => void;
   onGuide: () => void;
+  onAbout: () => void;
   onSettings: () => void;
   /** Developer tools, shown inside the menu (development builds only). */
   devItems?: React.ReactNode;
@@ -119,7 +120,12 @@ export function HomeScreen(props: {
         <button type="button" className="icon-round" aria-label="Rules" title="Rules" onClick={props.onRules}>
           <span className="icon-glyph icon-glyph-word">Rules</span>
         </button>
-        <div className="home-menu-wrap">
+        {/* Desktop and tablet: the rest of the buttons sit in the bar, as normal buttons */}
+        <button type="button" className="text-btn desktop-only" onClick={props.onGuide}>How to play</button>
+        <button type="button" className="text-btn desktop-only" onClick={props.onPreview}>Board and routes</button>
+        <button type="button" className="text-btn desktop-only" onClick={props.onAbout}>About</button>
+        {/* Phones: the rest goes in the menu */}
+        <div className="home-menu-wrap mobile-only">
           <button
             type="button"
             className="icon-round"
@@ -133,9 +139,7 @@ export function HomeScreen(props: {
           {menuOpen && (
             <nav id="home-menu" className="home-menu" aria-label="More">
               <button type="button" onClick={go(props.onPreview)}>Board and routes</button>
-              <button type="button" onClick={go(props.onGuide)}>How to play</button>
-              <button type="button" onClick={go(props.onRules)}>Rules</button>
-              {props.devItems}
+              <button type="button" onClick={go(props.onAbout)}>About</button>
             </nav>
           )}
         </div>
@@ -326,7 +330,7 @@ export function RulesScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
-export function SettingsScreen({ onBack }: { onBack: () => void }) {
+export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devItems?: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings());
   const update = (patch: Partial<Settings>) => {
     const next = { ...settings, ...patch };
@@ -344,6 +348,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
         <input type="checkbox" checked={settings.defaultTestMode} onChange={(e) => update({ defaultTestMode: e.target.checked })} />{' '}
         Test mode on by default
       </label>
+      {devItems}
       <div className="button-row">
         <button type="button" onClick={onBack}>Back</button>
       </div>

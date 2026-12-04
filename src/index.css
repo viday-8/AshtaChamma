@@ -4053,10 +4053,10 @@ body {
 @media (max-width: 899px) {
   .seat-seq.pos-top,
   .seat-seq.pos-bottom {
-    left: calc(50% + var(--s) * 0.066 + 12px);
-    transform: translate(0, -50%);
-    justify-items: start;
-    text-align: left;
+    left: calc(50% - var(--s) * 0.066 - 12px);
+    transform: translate(-100%, -50%);
+    justify-items: end;
+    text-align: right;
   }
 }
 
@@ -5943,4 +5943,1291 @@ body {
   .lobby-box {
     animation: none;
   }
+}
+
+
+/* Coins are always round; an open seat is an empty, dashed coin (TeamBoard.tsx) */
+.coin-token {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  max-width: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  aspect-ratio: 1 / 1;
+  margin: 0;
+  display: grid;
+  place-items: center;
+}
+
+.coin-token.is-open {
+  background: rgba(255, 255, 255, 0.06);
+  border: 2px dashed rgba(255, 255, 255, 0.4);
+  box-shadow: none;
+  color: var(--muted);
+}
+
+/* ───────── Reactions, attacks and the throw button (Reactions.tsx, GameScreen) ───────── */
+.throw-dock {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 30;
+  display: grid;
+  justify-items: center;
+}
+
+.throw-dock .throw-button {
+  justify-self: center;
+  min-width: 168px;
+  min-height: 52px;
+  padding: 0.7rem 2.4rem;
+  border-radius: 999px;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.armed-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 31;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(20, 16, 12, 0.85);
+  border: 1px solid rgba(242, 193, 78, 0.6);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.reaction-tray {
+  position: relative;
+  display: inline-block;
+}
+
+.reaction-toggle {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.reaction-panel {
+  position: absolute;
+  z-index: 40;
+  top: 36px;
+  left: 0;
+  width: min(280px, 80vw);
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  border-radius: 16px;
+  background: rgba(20, 16, 12, 0.96);
+  border: 1px solid var(--glass-line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+.reaction-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.reaction-emoji {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  font-size: 1.3rem;
+  border-radius: 12px;
+}
+
+.reaction-emoji:hover {
+  transform: scale(1.15);
+}
+
+.reaction-label {
+  width: 100%;
+  font-size: 0.72rem;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.reaction-num {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  border-radius: 999px;
+}
+
+.reaction-attack {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.8rem;
+  border-radius: 999px;
+}
+
+.reaction-attack.is-armed {
+  border-color: #f2c14e;
+  box-shadow: 0 0 0 2px rgba(242, 193, 78, 0.4);
+}
+
+.reaction-hint {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.reaction-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 0;
+}
+
+.rx-emoji {
+  font-size: 1.5rem;
+  line-height: 1;
+  display: inline-block;
+  animation: rx-pop 5s ease-out both;
+}
+
+.rx-need {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(242, 193, 78, 0.2);
+  border: 1px solid rgba(242, 193, 78, 0.7);
+  font-weight: 800;
+  font-size: 0.8rem;
+  color: #f6d27a;
+  animation: rx-pop 5s ease-out both;
+}
+
+@keyframes rx-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.5);
+  }
+  8% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.2);
+  }
+  14% {
+    transform: none;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.seat-info.is-target {
+  cursor: crosshair;
+  outline: 2px dashed rgba(242, 193, 78, 0.8);
+  outline-offset: 3px;
+}
+
+/* An attack: flies from a name to another name, then bursts (AttackFx) */
+.attack-fx {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 70;
+  pointer-events: none;
+}
+
+.attack-icon {
+  position: absolute;
+  left: -20px;
+  top: -20px;
+  font-size: 2rem;
+  line-height: 1;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.6));
+}
+
+.attack-burst {
+  position: absolute;
+  left: -48px;
+  top: -48px;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  opacity: 0;
+  animation: attack-burst 900ms ease-out both;
+}
+
+.attack-bomb .attack-burst {
+  background: radial-gradient(circle, #fff3b0 0%, #ff8a3d 35%, rgba(190, 40, 20, 0) 70%);
+}
+
+.attack-gift .attack-burst {
+  background: radial-gradient(circle, #ffffff 0%, #f2c14e 30%, rgba(242, 193, 78, 0) 70%);
+}
+
+.attack-snowball .attack-burst {
+  background: radial-gradient(circle, #ffffff 0%, #b8e3ff 35%, rgba(184, 227, 255, 0) 70%);
+}
+
+@keyframes attack-burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-emoji,
+  .rx-need,
+  .attack-burst {
+    animation-duration: 1ms;
+  }
+}
+
+/* ───────── Home top bar: buttons on desktop and tablet, a menu on phones ───────── */
+.desktop-only {
+  display: inline-flex;
+}
+
+.mobile-only {
+  display: none;
+}
+
+.home-topbar .text-btn {
+  min-height: 40px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(20, 16, 12, 0.55);
+  border: 1px solid var(--glass-line);
+  color: var(--text);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.home-topbar .home-dev {
+  align-items: center;
+}
+
+@media (max-width: 719px) {
+  .desktop-only {
+    display: none !important;
+  }
+
+  .mobile-only {
+    display: block;
+  }
+}
+
+
+/* ───────── About: credits rolling over the blurred board (AboutScreen.tsx) ───────── */
+.about-stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #0d0a07;
+  z-index: 40;
+}
+
+.about-backdrop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  filter: blur(6px) brightness(0.5);
+  pointer-events: none;
+}
+
+.about-grid {
+  width: min(100vmin, 760px);
+  height: auto;
+  fill: none;
+  stroke: #f7f3ea;
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0.9;
+}
+
+.about-window {
+  position: relative;
+  width: min(560px, 92vw);
+  height: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 86%, transparent 100%);
+}
+
+/* The credits start on screen at once, and roll up until "Thanks for playing" rests in the middle. */
+.about-credits {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: grid;
+  gap: 0.9rem;
+  text-align: center;
+  padding: 0 0.5rem 2rem;
+  color: #f4ecd8;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+  transform: translateY(62vh);
+  animation: about-roll 34s linear forwards;
+}
+
+
+.about-kicker {
+  margin: 0;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  color: #f6d27a;
+}
+
+.about-title {
+  margin: 0;
+  font-size: clamp(2rem, 8vw, 3rem);
+  line-height: 1.1;
+}
+
+.about-title .telugu {
+  display: block;
+  font-size: 0.5em;
+  margin-top: 0.3rem;
+  color: #f6d27a;
+}
+
+.about-line,
+.about-text {
+  margin: 0;
+  line-height: 1.6;
+  font-size: 1.02rem;
+}
+
+.about-heading {
+  margin: 1.4rem 0 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #f6d27a;
+  font-weight: 700;
+}
+
+.about-name {
+  margin: 0.4rem 0 0;
+  font-size: clamp(1.4rem, 5vw, 1.9rem);
+  font-weight: 800;
+}
+
+.about-thanks {
+  margin: 2.4rem 0 0;
+  font-size: 1.2rem;
+}
+
+.about-end {
+  margin: 0;
+  color: #f6d27a;
+  letter-spacing: 0.1em;
+}
+
+.about-platform {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.about-home {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 56px 0 calc(18px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, #0d0a07 55%, rgba(13, 10, 7, 0));
+  display: grid;
+  place-items: center;
+  z-index: 2;
+}
+
+@keyframes about-roll {
+  from {
+    transform: translateY(62vh);
+  }
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .about-window {
+    overflow-y: auto;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .about-credits {
+    animation: none;
+    position: relative;
+    top: auto;
+    transform: none;
+    padding-top: 2rem;
+  }
+}
+
+/* The live count sits in the setup header, beside the title (SetupScreen.tsx) */
+.setup-head .setup-title {
+  white-space: nowrap;
+}
+
+.setup-head .live-count {
+  margin: 0 0 0 auto;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.7rem;
+  line-height: 1.2;
+  max-width: 50%;
+  flex-shrink: 0;
+}
+
+/* ───────── Layout fixes for the throw button, cards and reactions panels (every screen size) ───────── */
+/* The Throw button is centred at the bottom. The bottom player's card sits right-aligned just above it, so they never share space. */
+.game-screen .seat-info.pos-bottom {
+  top: auto;
+  left: auto;
+  right: 12px;
+  bottom: calc(14px + 52px + 12px + env(safe-area-inset-bottom, 0px));
+}
+
+/* A reactions panel opens towards the middle of the screen, so it stays on screen. */
+.game-screen .seat-info.pos-bottom .reaction-panel {
+  top: auto;
+  bottom: 36px;
+  left: auto;
+  right: 0;
+}
+
+.game-screen .seat-info.pos-top .reaction-panel {
+  top: 36px;
+  bottom: auto;
+}
+
+.game-screen .seat-info.pos-right .reaction-panel {
+  left: auto;
+  right: 0;
+}
+
+.game-screen .seat-info.pos-left .reaction-panel {
+  left: 0;
+  right: auto;
+}
+
+/* Reactions on a name sit centred, just above or below that name's card row */
+.seat-info .reaction-badges {
+  justify-self: stretch;
+  justify-content: center;
+  width: 100%;
+  min-height: 26px;
+  align-items: center;
+  text-align: center;
+}
+
+
+/* ───────── Reactions button, turn spotlight, card placement and touch sizes ───────── */
+/* The reactions button: a small gold pill with a face and a word */
+.reaction-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 30px;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: linear-gradient(180deg, rgba(242, 193, 78, 0.28), rgba(242, 193, 78, 0.1));
+  border: 1px solid rgba(242, 193, 78, 0.7);
+  color: #f6d27a;
+  box-shadow: 0 0 12px rgba(242, 193, 78, 0.18);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.reaction-toggle:hover {
+  background: linear-gradient(180deg, rgba(242, 193, 78, 0.4), rgba(242, 193, 78, 0.18));
+}
+
+.reaction-toggle:focus-visible {
+  outline: 2px solid #f6d27a;
+  outline-offset: 2px;
+}
+
+.reaction-toggle[aria-expanded='true'] {
+  background: rgba(242, 193, 78, 0.45);
+  color: #2a1d08;
+}
+
+/* The turn spotlight: a faded golden glow behind the name of the player whose turn it is */
+.seat-info.current::before {
+  content: '';
+  position: absolute;
+  inset: -16px -26px;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, rgba(242, 193, 78, 0.24), rgba(242, 193, 78, 0));
+  z-index: -1;
+  pointer-events: none;
+  animation: turn-glow 2.6s ease-in-out infinite;
+}
+
+@keyframes turn-glow {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* The bottom player's card sits beside its home, at the home's height, clear of the Throw button */
+.game-screen .seat-info.pos-bottom {
+  left: calc(50% + var(--s) * 0.09);
+  right: auto;
+  bottom: auto;
+  top: calc(var(--bt) + var(--s) * 0.94 - 26px);
+}
+
+/* Finger and mouse: big enough to tap on a phone, easy to hit with a mouse */
+@media (pointer: coarse) {
+  .reaction-toggle {
+    min-height: 40px;
+    padding: 0 0.9rem;
+    font-size: 0.9rem;
+  }
+
+  .reaction-emoji {
+    width: 44px;
+    height: 44px;
+  }
+
+  .reaction-num {
+    min-width: 40px;
+    height: 40px;
+    font-size: 0.9rem;
+  }
+
+  .reaction-attack {
+    min-height: 40px;
+    padding: 0.4rem 0.8rem;
+  }
+
+  .throw-dock .throw-button {
+    min-height: 56px;
+    min-width: 180px;
+  }
+}
+
+@media (pointer: fine) {
+  .reaction-emoji:hover,
+  .reaction-num:hover,
+  .reaction-attack:hover {
+    transform: translateY(-1px);
+  }
+}
+
+
+/* Very narrow phones: the bottom card is kept inside the screen, right-aligned */
+@media (max-width: 400px) {
+  .game-screen .seat-info.pos-bottom {
+    left: auto;
+    right: 10px;
+  }
+}
+
+
+/* ───────── Game name cards: no box, the React button and reactions float above the name ───────── */
+/* No dark box behind a name during play: the card is just the name and its information */
+.game-screen .seat-info {
+  background: none;
+  border: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* The React button: one small gold pill, on top of the name (for the player whose turn it is) */
+.game-screen .seat-info .reaction-tray {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 4px);
+  display: block;
+  width: auto;
+}
+
+.game-screen .seat-info.pos-top .reaction-tray {
+  bottom: auto;
+  top: calc(100% + 4px);
+}
+
+.game-screen .seat-info .reaction-toggle {
+  min-height: 28px;
+  padding: 0 0.7rem;
+}
+
+/* Reactions float above the name. They never push the card or the other names. */
+.game-screen .seat-info .reaction-badges {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 40px);
+  width: max-content;
+  min-height: 0;
+  justify-self: auto;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  pointer-events: none;
+}
+
+.game-screen .seat-info.pos-top .reaction-badges {
+  bottom: auto;
+  top: calc(100% + 40px);
+}
+
+/* The reactions panel opens in the middle of the screen, above the Throw button, so it is always on screen */
+.game-screen .reaction-panel {
+  position: fixed;
+  top: auto;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: min(300px, 92vw);
+  z-index: 60;
+}
+
+/* Tablets and phones: the bottom card keeps to the right edge, so nothing runs off screen */
+@media (max-width: 899px) {
+  .game-screen .seat-info.pos-bottom {
+    left: auto;
+    right: 12px;
+  }
+}
+
+/* The names sit on the right of their cards, so the React button and reactions line up with them */
+.game-screen .seat-info .reaction-tray,
+.game-screen .seat-info .reaction-badges {
+  left: auto;
+  right: 0;
+}
+
+.game-screen .seat-info.pos-left .reaction-tray,
+.game-screen .seat-info.pos-left .reaction-badges {
+  left: 0;
+  right: auto;
+}
+
+/* The React button is a text pill: no fixed round size */
+.reaction-toggle {
+  width: auto;
+  height: auto;
+  border-radius: 999px;
+}
+
+/* ───────── Name cards on every screen: the React button beside the name, reactions just below it ───────── */
+/* The React button sits beside the name, on the same line, so it never covers the board */
+.game-screen .seat-info .reaction-tray {
+  position: static;
+  display: inline-block;
+  margin-left: 0.45rem;
+  vertical-align: middle;
+}
+
+.game-screen .seat-info .reaction-toggle {
+  min-height: 26px;
+  padding: 0 0.6rem;
+  font-size: 0.75rem;
+}
+
+/* Reactions show just below the name, and never push the name or the stats */
+.game-screen .seat-info .reaction-badges,
+.game-screen .seat-info.pos-top .reaction-badges,
+.game-screen .seat-info.pos-left .reaction-badges {
+  position: absolute;
+  top: calc(100% + 4px);
+  bottom: auto;
+  left: auto;
+  right: 0;
+  width: max-content;
+  min-height: 0;
+}
+
+/* The stats line (Home, Track, Centre, Kills) is shown on every screen size */
+.game-screen .seat-info .home-stats {
+  display: grid !important;
+}
+
+/* Short screens: the Throw button is slightly smaller and sits lower, so reactions below the bottom name keep clear */
+@media (max-height: 640px) {
+  .throw-dock {
+    bottom: 8px;
+  }
+
+  .throw-dock .throw-button {
+    min-height: 46px;
+    padding: 0.5rem 2rem;
+  }
+}
+
+/* Narrow phones: reactions are a little smaller and sit close under the name, so they keep clear of the Throw button */
+@media (max-width: 400px) {
+  .game-screen .seat-info .reaction-badges {
+    top: calc(100% + 1px);
+  }
+
+  .game-screen .seat-info .rx-need {
+    font-size: 0.7rem;
+    padding: 0.05rem 0.45rem;
+  }
+
+  .game-screen .seat-info .rx-emoji {
+    font-size: 1.2rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .throw-dock .throw-button {
+    min-width: 160px;
+  }
+}
+
+
+/* ───────── Game name cards, redesigned: close to the board, tidy, one look on every screen ───────── */
+.reaction-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: rgba(8, 6, 4, 0.35);
+}
+
+/* The reactions panel lives on the page (not inside a name card), centred above the Throw button */
+.reaction-panel {
+  position: fixed;
+  top: auto;
+  left: 50%;
+  right: auto;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+/* Cards: a neat right-aligned column, name first, then React, then the two stat lines */
+.game-screen .seat-info {
+  display: grid;
+  gap: 5px;
+  justify-items: end;
+  text-align: right;
+  padding: 0;
+  width: max-content;
+}
+
+.game-screen .seat-info .seat-namerow,
+.game-screen .seat-info .home-card-head {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.game-screen .seat-info .home-stats {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.game-screen .seat-info .home-stats span {
+  white-space: nowrap;
+}
+
+/* The top name sits just above the board; the bottom name just below it. Both beside their home. */
+.game-screen .seat-info.pos-top {
+  top: auto;
+  bottom: calc(100% - var(--bt) - var(--s) * 0.115);
+}
+
+.game-screen .seat-info.pos-bottom {
+  bottom: auto;
+  top: calc(var(--bt) + var(--s) * 0.885);
+}
+
+/* Beside the home, as close to the board as possible, and never past the screen edge */
+.game-screen .seat-info.pos-top,
+.game-screen .seat-info.pos-bottom {
+  left: min(calc(50% + var(--s) * 0.09), calc(100% - 136px));
+  right: auto;
+}
+
+
+/* ───────── Page-style screens (Rules, History, Settings, How to play, Board): clear of the top buttons, centred, scrollable ───────── */
+main.screen {
+  margin: 72px auto 16px;
+  width: min(640px, calc(100% - 24px));
+  max-height: calc(var(--app-h) - 88px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+main.screen.guide {
+  padding-top: 1.2rem;
+}
+
+main.screen .preview-board {
+  width: min(100%, 420px);
+  margin: 0.5rem auto;
+}
+
+/* How to play: round step dots, and the Back / Next buttons stay in view at the bottom of the card */
+.guide-progress button {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+}
+
+main.screen.guide .guide-nav {
+  position: sticky;
+  bottom: -2px;
+  margin-top: 0.6rem;
+  padding: 0.6rem 0 0.2rem;
+  background: linear-gradient(to top, rgba(18, 14, 10, 0.98) 65%, rgba(18, 14, 10, 0));
+  z-index: 2;
+}
+
+/* ───────── Phones and tablets, 3 or 4 players: the side names sit above and below the board's left edge ───────── */
+@media (max-width: 899px) {
+  .game-screen .seat-info.pos-left {
+    left: 8px;
+    right: auto;
+    top: auto;
+    bottom: calc(100% - var(--bt) - var(--s) * 0.115);
+    justify-items: start;
+    text-align: left;
+  }
+
+  .game-screen .seat-info.pos-right {
+    left: 8px;
+    right: auto;
+    bottom: auto;
+    top: calc(var(--bt) + var(--s) * 0.885);
+    justify-items: start;
+    text-align: left;
+  }
+
+  .game-screen .seat-info.pos-left .seat-namerow,
+  .game-screen .seat-info.pos-left .home-card-head,
+  .game-screen .seat-info.pos-right .seat-namerow,
+  .game-screen .seat-info.pos-right .home-card-head {
+    justify-content: flex-start;
+  }
+
+  /* The live updates become one line, the latest, between the Home and menu buttons */
+  .game-screen .live-feed {
+    top: 18px;
+    bottom: auto;
+    left: 68px;
+    right: 68px;
+    width: auto;
+    height: 34px;
+    -webkit-mask-image: none;
+    mask-image: none;
+    justify-content: center;
+  }
+
+  .game-screen .live-feed-list {
+    text-align: center;
+  }
+
+  .game-screen .live-feed-list li:not(:last-child) {
+    display: none;
+  }
+
+  .game-screen .live-feed-list li {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.78rem;
+  }
+}
+
+/* Very narrow phones: the React button drops under the name, so the cards stay narrow and beside the board */
+@media (max-width: 360px) {
+  .game-screen .seat-info {
+    max-width: 128px;
+  }
+
+  .game-screen .seat-info .home-card-head {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 4px;
+  }
+
+  .game-screen .seat-info .reaction-tray {
+    margin-left: 0;
+  }
+
+  .game-screen .seat-info.pos-left .home-card-head,
+  .game-screen .seat-info.pos-right .home-card-head {
+    justify-content: flex-start;
+  }
+}
+
+/* ───────── The React button sits under the stats; wide screens use the free space at the right ───────── */
+.game-screen .seat-info .reaction-tray {
+  margin: 3px 0 0;
+}
+
+@media (min-width: 900px) {
+  /* The top name is level with the top of the top semicircle, the bottom name level with the bottom of the bottom one,
+     both in the free column at the right of the board. */
+  .game-screen .seat-info.pos-top,
+  .game-screen .seat-info.pos-bottom {
+    left: calc(50% + var(--s) * 0.5 + 16px);
+    right: auto;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .game-screen .seat-info.pos-top {
+    top: calc(var(--bt) + var(--s) * 0.008);
+    bottom: auto;
+  }
+
+  .game-screen .seat-info.pos-bottom {
+    top: auto;
+    bottom: calc(100% - var(--bt) - var(--s) * 0.992);
+  }
+
+  .game-screen .seat-info.pos-top .seat-namerow,
+  .game-screen .seat-info.pos-top .home-card-head,
+  .game-screen .seat-info.pos-bottom .seat-namerow,
+  .game-screen .seat-info.pos-bottom .home-card-head {
+    justify-content: flex-start;
+  }
+}
+
+/* Narrower desktop windows: the live feed gives way to the centred Throw button */
+@media (min-width: 900px) {
+  .game-screen .live-feed {
+    width: min(360px, calc(50vw - 130px));
+  }
+}
+
+/* Short screens: a more compact name card, so the React button keeps clear of the Throw button */
+@media (max-height: 640px) {
+  .game-screen .seat-info {
+    gap: 3px;
+  }
+
+  .game-screen .seat-info .home-stats {
+    font-size: 0.64rem;
+    line-height: 1.2;
+  }
+
+  .game-screen .seat-info .reaction-toggle {
+    min-height: 22px;
+    padding: 0 0.5rem;
+    font-size: 0.68rem;
+  }
+
+  .game-screen .seat-info .reaction-tray {
+    margin-top: 1px;
+  }
+}
+
+/* Tiny phones (about 320 x 568): the Throw button sits at the left, so reactions under the bottom name have room */
+@media (max-width: 360px) and (max-height: 600px) {
+  .throw-dock {
+    left: 12px;
+    transform: none;
+    justify-items: start;
+  }
+}
+
+
+/* ───────── Tall phones: the four player boxes sit in the four corners, above and below the board ───────── */
+/* A team's members are listed stacked under the team name (wide screens and the corner layout) */
+.team-roster {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  gap: 1px;
+  font-size: 0.78rem;
+  line-height: 1.3;
+}
+
+@media (min-width: 900px) {
+  .game-screen .team-roster {
+    display: grid;
+  }
+}
+
+@media (max-width: 899px) and (min-height: 740px) {
+  .game-screen {
+    --card-gap: 30px;
+  }
+
+  .game-screen .team-roster {
+    display: grid;
+  }
+
+  /* Clockwise round the corners: bottom player bottom-right, left player bottom-left, top player top-left, right player top-right */
+  .game-screen .seat-info.pos-bottom,
+  .game-screen .seat-info.pos-left {
+    top: calc(var(--bt) + var(--s) + var(--card-gap));
+    bottom: auto;
+    max-width: 47vw;
+  }
+
+  .game-screen .seat-info.pos-top,
+  .game-screen .seat-info.pos-right {
+    top: auto;
+    bottom: calc(100% - var(--bt) + var(--card-gap));
+    max-width: 47vw;
+  }
+
+  .game-screen .seat-info.pos-bottom,
+  .game-screen .seat-info.pos-right {
+    left: auto;
+    right: 8px;
+    justify-items: end;
+    text-align: right;
+  }
+
+  .game-screen .seat-info.pos-left,
+  .game-screen .seat-info.pos-top {
+    left: 8px;
+    right: auto;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .game-screen .seat-info.pos-bottom .seat-namerow,
+  .game-screen .seat-info.pos-bottom .home-card-head,
+  .game-screen .seat-info.pos-right .seat-namerow,
+  .game-screen .seat-info.pos-right .home-card-head {
+    justify-content: flex-end;
+  }
+
+  .game-screen .seat-info.pos-left .seat-namerow,
+  .game-screen .seat-info.pos-left .home-card-head,
+  .game-screen .seat-info.pos-top .seat-namerow,
+  .game-screen .seat-info.pos-top .home-card-head {
+    justify-content: flex-start;
+  }
+
+  /* Reactions show in the gap between the board and the box */
+  .game-screen .seat-info.pos-bottom .reaction-badges,
+  .game-screen .seat-info.pos-left .reaction-badges {
+    top: auto;
+    bottom: calc(100% + 3px);
+  }
+
+  .game-screen .seat-info.pos-top .reaction-badges,
+  .game-screen .seat-info.pos-right .reaction-badges {
+    top: calc(100% + 3px);
+    bottom: auto;
+  }
+
+  .game-screen .seat-info.pos-bottom .reaction-badges,
+  .game-screen .seat-info.pos-right .reaction-badges {
+    left: auto;
+    right: 0;
+  }
+
+  .game-screen .seat-info.pos-left .reaction-badges,
+  .game-screen .seat-info.pos-top .reaction-badges {
+    left: 0;
+    right: auto;
+  }
+}
+
+/* Corner layout: the members row is compact, and the gap and Throw button a little tighter on shorter tall phones */
+@media (max-width: 899px) and (min-height: 740px) {
+  .game-screen {
+    --card-gap: 26px;
+  }
+
+  .game-screen .team-roster {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    font-size: 0.74rem;
+  }
+
+  .game-screen .seat-info.pos-bottom .team-roster,
+  .game-screen .seat-info.pos-right .team-roster {
+    justify-content: flex-end;
+  }
+
+  .game-screen .seat-info.pos-left .team-roster,
+  .game-screen .seat-info.pos-top .team-roster {
+    justify-content: flex-start;
+  }
+
+  .throw-dock {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .throw-dock .throw-button {
+    min-height: 52px;
+  }
+}
+
+
+/* ───────── The same four-corner arrangement on every screen size ───────── */
+/* Phones and tablets: the board leaves room above and below for the four player boxes */
+@media (max-width: 899px) and (min-height: 740px) {
+  .game-screen .stage {
+    --top: 196px;
+    --bottom: 206px;
+    --s: min(100vw - 12px, var(--app-h) - 196px - 206px - 8px);
+  }
+}
+
+/* Desktop: the four corners are the free columns beside the board. Top boxes line up with the top edge of the
+   board, bottom boxes with its bottom edge. Left boxes keep their text left, right boxes keep their text right. */
+@media (min-width: 900px) {
+  .game-screen .seat-info.pos-top,
+  .game-screen .seat-info.pos-left {
+    left: auto;
+    right: calc(50% + var(--s) / 2 + 20px);
+    justify-items: start;
+    text-align: left;
+  }
+
+  .game-screen .seat-info.pos-right,
+  .game-screen .seat-info.pos-bottom {
+    left: calc(50% + var(--s) / 2 + 20px);
+    right: auto;
+    justify-items: end;
+    text-align: right;
+  }
+
+  .game-screen .seat-info.pos-top,
+  .game-screen .seat-info.pos-right {
+    top: calc(var(--bt) + var(--s) * 0.008);
+    bottom: auto;
+  }
+
+  .game-screen .seat-info.pos-left,
+  .game-screen .seat-info.pos-bottom {
+    top: auto;
+    bottom: calc(100% - var(--bt) - var(--s) * 0.992);
+  }
+
+  .game-screen .seat-info.pos-top .seat-namerow,
+  .game-screen .seat-info.pos-top .home-card-head,
+  .game-screen .seat-info.pos-left .seat-namerow,
+  .game-screen .seat-info.pos-left .home-card-head {
+    justify-content: flex-start;
+  }
+
+  .game-screen .seat-info.pos-right .seat-namerow,
+  .game-screen .seat-info.pos-right .home-card-head,
+  .game-screen .seat-info.pos-bottom .seat-namerow,
+  .game-screen .seat-info.pos-bottom .home-card-head {
+    justify-content: flex-end;
+  }
+
+  .game-screen .seat-info.pos-top .team-roster,
+  .game-screen .seat-info.pos-left .team-roster {
+    justify-items: start;
+  }
+
+  .game-screen .seat-info.pos-right .team-roster,
+  .game-screen .seat-info.pos-bottom .team-roster {
+    justify-items: end;
+  }
+
+  /* Reactions show just outside the box, away from the board's corner */
+  .game-screen .seat-info.pos-top .reaction-badges,
+  .game-screen .seat-info.pos-right .reaction-badges {
+    top: calc(100% + 4px);
+    bottom: auto;
+  }
+
+  .game-screen .seat-info.pos-left .reaction-badges,
+  .game-screen .seat-info.pos-bottom .reaction-badges {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
+
+  .game-screen .seat-info.pos-top .reaction-badges,
+  .game-screen .seat-info.pos-left .reaction-badges {
+    left: 0;
+    right: auto;
+  }
+
+  .game-screen .seat-info.pos-right .reaction-badges,
+  .game-screen .seat-info.pos-bottom .reaction-badges {
+    left: auto;
+    right: 0;
+  }
+}
+
+/* The live update is one line, the latest, between the Home and menu buttons, on every screen size */
+.game-screen .live-feed {
+  top: 18px;
+  bottom: auto;
+  left: 68px;
+  right: 68px;
+  width: auto;
+  height: 34px;
+  -webkit-mask-image: none;
+  mask-image: none;
+  justify-content: center;
+}
+
+.game-screen .live-feed-list {
+  text-align: center;
+}
+
+.game-screen .live-feed-list li:not(:last-child) {
+  display: none;
+}
+
+.game-screen .live-feed-list li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.82rem;
 }

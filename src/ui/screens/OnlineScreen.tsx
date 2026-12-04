@@ -4,7 +4,6 @@ import type { GameTransport, RoomUpdate } from '../../net/transport';
 import type { OnlineSetup } from '../../net/protocol';
 import { RoomSetup, TeamBoard } from './TeamBoard';
 import { LobbyBoard } from './LobbyBoard';
-import { LiveCount, peopleNow } from '../LiveCount';
 import { usePresenceBeat } from '../../net/presence';
 
 /* ───────── Entry: create a room, or join one with its code ───────── */
@@ -18,8 +17,6 @@ export interface OnlineEntryProps {
   error: string | null;
   /** 'standard' for Play online; 'team' for Team Up online (creates a team room). */
   mode: 'standard' | 'team';
-  /** Players online right now in this mode. Null when unavailable. */
-  liveCount?: number | null;
   onCreate: (setup: OnlineSetup, name: string) => void;
   onJoin: (code: string, name: string) => void;
   onBack: () => void;
@@ -27,7 +24,7 @@ export interface OnlineEntryProps {
 
 const CODE_LENGTH = 6;
 
-export function OnlineEntry({ initialCode, busy, error, mode, liveCount = null, onCreate, onJoin, onBack }: OnlineEntryProps) {
+export function OnlineEntry({ initialCode, busy, error, mode, onCreate, onJoin, onBack }: OnlineEntryProps) {
   const [step, setStep] = useState<EntryStep>(initialCode ? 'join' : 'choose');
   const [code, setCode] = useState((initialCode ?? '').toUpperCase());
   const [name, setName] = useState('');
@@ -52,10 +49,6 @@ export function OnlineEntry({ initialCode, busy, error, mode, liveCount = null, 
         {step === 'choose' && (
           <>
             <h1 id="online-title">{mode === 'team' ? 'Team Up online' : 'Play online'}</h1>
-            <LiveCount
-              count={liveCount}
-              text={mode === 'team' ? peopleNow('playing Team Up online') : (n) => `${n} ${n === 1 ? 'player' : 'players'} online, individually, now`}
-            />
             <p className="online-lede">
               {mode === 'team'
                 ? 'Create a team room and share it. Players join from their own devices, in teams.'
@@ -127,7 +120,7 @@ export function OnlineEntry({ initialCode, busy, error, mode, liveCount = null, 
           >
             <h1 id="online-title">{step === 'create' ? 'Your name' : `Join ${cleanCode}`}</h1>
             <p className="online-lede">
-              {step === 'create' ? 'This is how the other player will see you.' : 'Choose the name you want to play with.'}
+              {step === 'create' ? 'This is how the other players will see you.' : 'Choose the name you want to play with.'}
             </p>
             <input
               className="online-name-input"
@@ -243,8 +236,9 @@ export function OnlineLobby({ transport, roomId, seat, link, onReady, onLeave, a
           layout={{ teamSize: lobby.teamSize, slots: lobby.slots }}
           chips={lobby.players.map((p) => ({
             player: p.index,
-            label: p.joined ? (p.name ?? `Player ${p.index + 1}`) : 'Open',
-            short: p.joined ? (p.name ?? '?').trim().charAt(0).toUpperCase() || '?' : '·',
+            label: p.joined ? (p.name ?? `Player ${p.index + 1}`) : 'Open seat',
+            short: p.joined ? (p.name ?? '?').trim().charAt(0).toUpperCase() || '?' : '',
+            open: !p.joined,
           }))}
           canMove={(player) => player === seat && !lobby.started}
           onMove={(player, toSlot) => transport.moveLobbyPlayer?.(player, toSlot)}
@@ -262,9 +256,12 @@ export function OnlineLobby({ transport, roomId, seat, link, onReady, onLeave, a
       )}
 
       {isHost ? (
-        <button type="button" className="online-primary lobby-start" disabled={!canStart} onClick={() => transport.startLobbyGame?.()}>
-          {canStart ? `Start game with ${joinedPlayers.length} ${joinedPlayers.length === 1 ? 'player' : 'players'}` : 'Start game (need 2 players)'}
-        </button>
+        <>
+          <button type="button" className="online-primary lobby-start" disabled={!canStart} onClick={() => transport.startLobbyGame?.()}>
+            {canStart ? `Start game with ${joinedPlayers.length} ${joinedPlayers.length === 1 ? 'player' : 'players'}` : 'Start game'}
+          </button>
+          {!canStart && <p className="lobby-lede">{lobby.teamMode ? 'Needs players in 2 teams.' : 'Needs 2 players.'}</p>}
+        </>
       ) : (
         <p className="lobby-lede">Waiting for the host to start the game.</p>
       )}

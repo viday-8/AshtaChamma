@@ -5,7 +5,10 @@
  * pending, so this file only describes who is in which team.
  */
 
+/** Team Up: at least 3 players, and at least 2 teams (each team has 1 to 4 players). */
+export const MIN_TEAM_PLAYERS = 3;
 export const MAX_TEAM_PLAYERS = 8;
+export const MIN_TEAMS = 2;
 export const TEAM_SLOTS = 4;
 export const MIN_TEAM_SIZE = 1;
 export const MAX_TEAM_SIZE = 4;
@@ -20,14 +23,20 @@ export interface TeamLayout {
 /** Why a total and team size cannot be set up, or an empty list when they can. */
 export function teamSetupProblems(total: number, teamSize: number): string[] {
   const problems: string[] = [];
-  if (!Number.isInteger(total) || total < 2 || total > MAX_TEAM_PLAYERS) {
-    problems.push(`Team Up needs 2 to ${MAX_TEAM_PLAYERS} players.`);
+  if (!Number.isInteger(total) || total < MIN_TEAM_PLAYERS || total > MAX_TEAM_PLAYERS) {
+    problems.push(`Team Up needs ${MIN_TEAM_PLAYERS} to ${MAX_TEAM_PLAYERS} players.`);
   }
   if (!Number.isInteger(teamSize) || teamSize < MIN_TEAM_SIZE || teamSize > MAX_TEAM_SIZE) {
     problems.push(`Players per team must be ${MIN_TEAM_SIZE} to ${MAX_TEAM_SIZE}.`);
   }
   if (problems.length === 0 && total > teamSize * TEAM_SLOTS) {
     problems.push(`${total} players do not fit in ${TEAM_SLOTS} teams of ${teamSize}. Pick a bigger team size.`);
+  }
+  if (problems.length === 0) {
+    const teams = Math.ceil(total / teamSize);
+    if (teams < MIN_TEAMS) {
+      problems.push(`Team Up needs at least ${MIN_TEAMS} teams. Pick a smaller team size.`);
+    }
   }
   return problems;
 }

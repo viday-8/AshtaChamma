@@ -1,42 +1,27 @@
-import { Icon } from './InfoScreens';
-import { LiveCount, peopleNow } from '../LiveCount';
-
 /**
  * Team Up, first choice: play the teams on one device (pass and play), or create a Team Up room
- * that the players join from their own devices.
+ * that the players join from their own devices. Same card style as Play online.
  */
-export function TeamUpChoice({
-  live,
-  onBack,
-  onPassAndPlay,
-  onOnline,
-}: {
-  /** Team Up players right now (pass and play plus online). Null when unavailable. */
-  live: number | null;
-  onBack: () => void;
-  onPassAndPlay: () => void;
-  onOnline: () => void;
-}) {
+export function TeamUpChoice({ onBack, onPassAndPlay, onOnline }: { onBack: () => void; onPassAndPlay: () => void; onOnline: () => void }) {
   return (
-    <main className="screen">
-      <button type="button" className="online-back" onClick={onBack} aria-label="Back">
-        ‹ Back
-      </button>
-      <h1>Team Up</h1>
-      <p className="muted">Players share a team. Choose how the teams play.</p>
-      <LiveCount count={live} text={peopleNow('playing Team Up')} />
-      <div className="home-choices team-choices">
-        <button type="button" className="choice" onClick={onPassAndPlay}>
-          <span className="choice-icon">{Icon.team}</span>
-          <span className="choice-label">Pass and play</span>
-          <span className="choice-note">One device, teams take turns</span>
+    <main className="online">
+      <section className="online-card" aria-labelledby="team-title">
+        <button type="button" className="online-back" onClick={onBack} aria-label="Back">
+          ‹ Back
         </button>
-        <button type="button" className="choice" onClick={onOnline}>
-          <span className="choice-icon">{Icon.online}</span>
-          <span className="choice-label">Play online</span>
-          <span className="choice-note">Create a team room</span>
-        </button>
-      </div>
+        <h1 id="team-title">Team Up</h1>
+        <p className="online-lede">Players share a team. Choose how the teams play.</p>
+        <div className="online-choices">
+          <button type="button" className="online-choice" onClick={onPassAndPlay}>
+            <span className="online-choice-title">Pass and play</span>
+            <span className="online-choice-sub">One device, the teams take turns</span>
+          </button>
+          <button type="button" className="online-choice" onClick={onOnline}>
+            <span className="online-choice-title">Play online</span>
+            <span className="online-choice-sub">Create a team room and share it</span>
+          </button>
+        </div>
+      </section>
     </main>
   );
 }

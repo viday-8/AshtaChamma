@@ -1,5 +1,6 @@
 import { RoomCore, type RoomCreateRequest, type RoomData } from './roomCore';
 import type { ClientMessage, ServerMessage } from '../../src/net/protocol';
+import { isReaction } from '../../src/game/reactions';
 import { cleanChatText } from '../../src/net/chat';
 
 /** Rooms with no activity for this long are deleted (PRD 11.5). */
@@ -9,6 +10,8 @@ const BOT_DELAY_MS = 0;
 const STORAGE_KEY = 'room';
 /** Minimum time between chat messages from one player (ms). */
 const CHAT_MIN_GAP_MS = 400;
+/** Minimum time between reactions from one player (ms). Stops spamming. */
+const REACT_MIN_GAP_MS = 700;
 
 interface Env {
   GAME_ROOM: DurableObjectNamespace;
@@ -24,6 +27,9 @@ export class GameRoom {
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   /** When each connection last sent a chat message (for the short gap). */
   private chatAt = new WeakMap<WebSocket, number>();
+  /** When each connection last sent a reaction (for the short gap). */
+  private reactAt = new WeakMap<WebSocket, number>();
+  private reactionId = 0;
 
   constructor(
     private readonly ctx: DurableObjectState,
@@ -117,6 +123,28 @@ export class GameRoom {
       this.send(ws, { type: 'welcome', roomId: room.roomId(), seat: joined.seat, token: joined.token });
       this.broadcast();
       this.ensureBotTurn();
+      return;
+    }
+
+    if (message.type === 'react') {
+      const who = room.senderFor(this.sessions.get(ws));
+      if (!who) {
+        this.send(ws, { type: 'error', message: 'Join the room before reacting.' });
+        return;
+      }
+      const seatCount = room.state().config.seats.length;
+      if (!isReaction(message.reaction, seatCount)) return;
+      // An attack must aim at another player, not at yourself.
+      if (message.reaction.kind === 'attack' && message.reaction.target === who.seat) return;
+      const now = Date.now();
+      if (now - (this.reactAt.get(ws) ?? 0) < REACT_MIN_GAP_MS) return;
+      this.reactAt.set(ws, now);
+      this.reactionId += 1;
+      // Sent to every joined player. Nothing is stored.
+      const event: ServerMessage = { type: 'reaction', id: this.reactionId, seat: who.seat, name: who.name, reaction: message.reaction };
+      for (const [socket, token] of this.sessions) {
+        if (token !== undefined) this.send(socket, event);
+      }
       return;
     }
 

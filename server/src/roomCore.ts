@@ -83,8 +83,11 @@ export class RoomCore {
     const lobby = request.lobby!;
     const teamMode = lobby.teamMode;
     const size = teamMode ? lobby.teamSize : 1;
-    const problems = teamSetupProblems(lobby.players, size);
-    if (!teamMode && (lobby.players < 2 || lobby.players > 4)) problems.push('A standard room has 2 to 4 players.');
+    const problems = teamMode
+      ? teamSetupProblems(lobby.players, size)
+      : lobby.players < 2 || lobby.players > 4
+        ? ['A standard room has 2 to 4 players.']
+        : [];
     if (problems.length) throw new Error(problems.join(' '));
     const layout = autoSplit(lobby.players, size);
     // The engine needs some game to hold; a Team Up room never plays it (see actionFor).
