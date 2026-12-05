@@ -7263,6 +7263,77 @@ main.screen.guide .guide-nav {
   inset: 2px -6px 2px auto;
 }
 
+/* Keep mobile play controls within thumb reach and leave a clear inset around the board. */
+@media (max-width: 899px) {
+  .game-screen .stage {
+    width: calc(100vw - 16px);
+    margin-inline: auto;
+  }
+
+  .game-screen .stage,
+  .game-screen .stage .board-wrap {
+    --s: min(100vw - 28px, var(--app-h) - var(--top) - var(--bottom) - 8px);
+  }
+
+  .home-throw,
+  .home-throw.pos-top,
+  .home-throw.pos-bottom,
+  .home-throw.pos-left,
+  .home-throw.pos-right {
+    position: fixed;
+    left: auto;
+    right: max(14px, env(safe-area-inset-right, 0px));
+    top: auto;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    margin: 0;
+    transform: none;
+    min-width: 142px;
+    min-height: 52px;
+    z-index: 30;
+  }
+}
+
+.game-fullscreen {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  right: 68px;
+  z-index: 30;
+}
+
+.game-fullscreen svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.game-screen:fullscreen {
+  --app-h: 100dvh;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  background: var(--app-bg) center / cover fixed;
+}
+
+@media (max-width: 899px) {
+  .game-home {
+    top: max(12px, env(safe-area-inset-top, 0px));
+    left: max(12px, env(safe-area-inset-left, 0px));
+  }
+
+  .menu-wrap {
+    top: max(12px, env(safe-area-inset-top, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+  }
+
+  .game-fullscreen {
+    right: calc(max(12px, env(safe-area-inset-right, 0px)) + 52px);
+  }
+}
+
 @keyframes turn-shine {
   from {
     background-position: 0 0%;

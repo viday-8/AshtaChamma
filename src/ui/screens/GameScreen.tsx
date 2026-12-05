@@ -149,12 +149,28 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const screenRef = useRef<HTMLElement>(null);
   const [soundOn, setSoundOn] = useState(() => loadSettings().sound !== false);
   /** A question waiting for the player's answer in the game's own dialog (see ConfirmDialog). */
   const [askConfirm, setAskConfirm] = useState<'home' | 'new' | null>(null);
   useEffect(() => {
     if (leaving) setMenuOpen(false);
   }, [leaving]);
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === screenRef.current);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else if (screenRef.current?.requestFullscreen) await screenRef.current.requestFullscreen();
+      else setError(t('Fullscreen is not available in this browser.'));
+    } catch {
+      setError(t('Fullscreen is not available in this browser.'));
+    }
+  };
   const [anim, setAnim] = useState<Anim | null>(null);
   /** The kill in progress, if any (see KillEvent). */
   const [kill, setKill] = useState<KillEvent | null>(null);
@@ -817,7 +833,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   };
 
   return (
-    <main className={`game-screen${leaving ? ' is-leaving' : ''}${mode === 'online' ? ' has-chat' : ''}`}>
+    <main ref={screenRef} className={`game-screen${leaving ? ' is-leaving' : ''}${mode === 'online' ? ' has-chat' : ''}`}>
       <div className="stage" ref={stageRef}>
       <section ref={boardRef} className="board-wrap" aria-label={t('Board')} style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
           <Board
@@ -932,6 +948,21 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       {/* Home, always at the top left (also on phones) */}
       <button type="button" className="icon-round game-home" aria-label={t('Home')} title={t('Home')} onClick={goHome}>
         <span className="icon-svg"><HomeIcon /></span>
+      </button>
+
+      <button
+        type="button"
+        className="icon-round game-fullscreen"
+        aria-label={t(isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen')}
+        title={t(isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen')}
+        aria-pressed={isFullscreen}
+        onClick={() => void toggleFullscreen()}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          {isFullscreen
+            ? <path d="M8 3v5H3M16 3v5h5M8 21v-5H3m13 5v-5h5" />
+            : <path d="M3 8V3h5m8 0h5v5M3 16v5h5m13-5v5h-5" />}
+        </svg>
       </button>
 
       <div className={`menu-wrap${menuOpen ? ' open' : ''}`}>
