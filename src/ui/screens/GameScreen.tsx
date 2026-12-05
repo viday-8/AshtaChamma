@@ -707,6 +707,14 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           </div>
         )}
 
+        {/* The Throw button, beside this player's home semicircle, only on their turn to throw */}
+        {showThrowDock && isCurrent && (
+          <button type="button" className={`throw-button home-throw pos-${side}`} onClick={throwNow}>
+            <span key={state.version} className="throw-timer" aria-hidden="true" />
+            Throw
+          </button>
+        )}
+
         {/* Gold star on the home semicircle: this player has a kill pass (a capture), so the pivot is open */}
         {hasKillPass && (
           <span className={`kill-dot pos-${side}`} title="Kill pass" aria-label={`${cfg.name} has the kill pass`} />
@@ -784,14 +792,6 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           })()}
       </section>
           {state.config.seats.map((seatCfg) => renderCard(seatCfg))}
-          {showThrowDock && (
-            <div className="throw-dock">
-              <button type="button" className="throw-button" onClick={throwNow}>
-                <span key={state.version} className="throw-timer" aria-hidden="true" />
-                Throw
-              </button>
-            </div>
-          )}
           {flights.map((f) => (
             <AttackFx
               key={f.id}
