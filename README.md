@@ -25,8 +25,10 @@ npm run dev          # in a second terminal
 Open the game, choose **Online play**, create a room, then open the invite link in another browser
 window or device. Bots are run by the server. The game starts once every human seat has joined.
 
-To deploy, you need a Cloudflare account. Then run `npx wrangler deploy --config server/wrangler.toml`
-and set `VITE_API_URL` to the deployed Worker URL before `npm run build`. Deployment has not been done yet.
+To deploy the game and API together, build the frontend and run `npx wrangler deploy` from the
+repository root. The root `wrangler.toml` serves `dist/` and routes `/api/*` to the Worker, so the
+live count works on the same origin without setting `VITE_API_URL`. Use `server/wrangler.toml` only
+for local API development (`npm run api:dev`).
 
 ## Project layout
 
