@@ -150,6 +150,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showFullscreenTip, setShowFullscreenTip] = useState(false);
+  const fullscreenTipShownRef = useRef(false);
   const screenRef = useRef<HTMLElement>(null);
   const [soundOn, setSoundOn] = useState(() => loadSettings().sound !== false);
   /** A question waiting for the player's answer in the game's own dialog (see ConfirmDialog). */
@@ -163,6 +165,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, []);
   const toggleFullscreen = async () => {
+    setShowFullscreenTip(false);
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else if (screenRef.current?.requestFullscreen) await screenRef.current.requestFullscreen();
@@ -207,6 +210,23 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   // A throw is "new" only when its id changes, not when an unrelated update repeats it.
   const holding = !!liveThrow && !!liveThrow.faces && liveThrowId !== settledThrowId;
   const state: GameState | null = holding && shownState ? shownState : liveState;
+
+  useEffect(() => {
+    if (
+      !liveState ||
+      liveState.phase === 'GAME_OVER' ||
+      fullscreenTipShownRef.current ||
+      typeof screenRef.current?.requestFullscreen !== 'function'
+    ) return;
+    fullscreenTipShownRef.current = true;
+    setShowFullscreenTip(true);
+  }, [liveState]);
+
+  useEffect(() => {
+    if (!showFullscreenTip) return;
+    const timer = window.setTimeout(() => setShowFullscreenTip(false), 8000);
+    return () => window.clearTimeout(timer);
+  }, [showFullscreenTip]);
 
   // Show the new state once the seeds have settled.
   useEffect(() => {
@@ -964,6 +984,13 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             : <path d="M3 8V3h5m8 0h5v5M3 16v5h5m13-5v5h-5" />}
         </svg>
       </button>
+
+      {showFullscreenTip && !isFullscreen && (
+        <div className="fullscreen-tip" role="status" aria-live="polite">
+          <span>{t('For a better experience, go fullscreen.')}</span>
+          <button type="button" aria-label={t('Dismiss')} onClick={() => setShowFullscreenTip(false)}>×</button>
+        </div>
+      )}
 
       <div className={`menu-wrap${menuOpen ? ' open' : ''}`}>
         <button

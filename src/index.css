@@ -7263,36 +7263,6 @@ main.screen.guide .guide-nav {
   inset: 2px -6px 2px auto;
 }
 
-/* Keep mobile play controls within thumb reach and leave a clear inset around the board. */
-@media (max-width: 899px) {
-  .game-screen .stage {
-    width: calc(100vw - 16px);
-    margin-inline: auto;
-  }
-
-  .game-screen .stage,
-  .game-screen .stage .board-wrap {
-    --s: min(100vw - 28px, var(--app-h) - var(--top) - var(--bottom) - 8px);
-  }
-
-  .home-throw,
-  .home-throw.pos-top,
-  .home-throw.pos-bottom,
-  .home-throw.pos-left,
-  .home-throw.pos-right {
-    position: fixed;
-    left: auto;
-    right: max(14px, env(safe-area-inset-right, 0px));
-    top: auto;
-    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-    margin: 0;
-    transform: none;
-    min-width: 142px;
-    min-height: 52px;
-    z-index: 30;
-  }
-}
-
 .game-fullscreen {
   position: fixed;
   top: max(12px, env(safe-area-inset-top, 0px));
@@ -7308,6 +7278,49 @@ main.screen.guide .guide-nav {
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.fullscreen-tip {
+  position: fixed;
+  top: 66px;
+  right: 14px;
+  z-index: 29;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 28px));
+  padding: 0.55rem 0.65rem 0.55rem 0.8rem;
+  border: 1px solid rgba(233, 185, 73, 0.65);
+  border-radius: 12px;
+  background: rgba(20, 16, 12, 0.94);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42);
+  font-size: 0.84rem;
+  line-height: 1.35;
+  pointer-events: auto;
+  animation: fullscreen-tip-in 180ms ease-out both;
+}
+
+.fullscreen-tip > button {
+  flex: none;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 1.2rem;
+}
+
+@keyframes fullscreen-tip-in {
+  from { opacity: 0; translate: 0 -4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fullscreen-tip { animation: none; }
 }
 
 .game-screen:fullscreen {
@@ -8077,4 +8090,43 @@ html[data-theme] .throw-button {
   z-index: 3;
   padding: 0.6rem 0 calc(0.4rem + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(180deg, rgba(10, 8, 6, 0), rgba(10, 8, 6, 0.92) 40%);
+}
+
+/* Final mobile Throw control override: compact, centered, and clear of browser safe areas. */
+@media (max-width: 899px) {
+  .game-screen .stage {
+    width: calc(100vw - 16px);
+    margin-inline: auto;
+    --s: min(100vw - 28px, var(--app-h) - var(--top) - var(--bottom) - 8px);
+  }
+
+  .game-screen .stage .board-wrap {
+    --s: min(100vw - 28px, var(--app-h) - var(--top) - var(--bottom) - 8px);
+  }
+
+  .home-throw,
+  .home-throw.pos-top,
+  .home-throw.pos-bottom,
+  .home-throw.pos-left,
+  .home-throw.pos-right {
+    position: fixed;
+    top: auto;
+    right: auto;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    margin: 0;
+    padding: 0.45rem 1rem;
+    width: 128px;
+    min-width: 128px;
+    max-width: 128px;
+    height: 48px;
+    min-height: 48px;
+    max-height: 48px;
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    transform: translateX(-50%);
+    z-index: 30;
+    font-size: 1rem;
+  }
 }
