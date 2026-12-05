@@ -12,6 +12,7 @@ import type {
   GameAction,
   GameConfig,
   GameState,
+  GameStats,
   LogEntry,
   Move,
   ThrowResult,
@@ -50,6 +51,7 @@ export function createGame(config: GameConfig): GameState {
     killThrow: false,
     captures: config.seats.map(() => 0),
     pivotEntries: config.seats.map(() => 0),
+    stats: emptyStats(config.seats.length),
     finishedAt: null,
     winner: null,
     placings: [],
@@ -70,6 +72,17 @@ function seatOf(state: GameState, seat: number): SeatConfig {
   const found = state.config.seats[seat];
   if (!found) throw new Error(`No seat ${seat}.`);
   return found;
+}
+
+function emptyStats(seats: number): GameStats {
+  const zeros = () => Array.from({ length: seats }, () => 0);
+  return { throws: zeros(), powers: zeros(), lost: zeros() };
+}
+
+/** Adds one to a seat's total in the stats. Older saves without stats start from zero. */
+function bump(state: GameState, field: keyof GameStats, seat: number): GameState {
+  const stats = state.stats ?? emptyStats(state.config.seats.length);
+  return { ...state, stats: { ...stats, [field]: stats[field].map((n, i) => (i === seat ? n + 1 : n)) } };
 }
 
 function addLog(state: GameState, text: string, seat: number | null): GameState {
@@ -175,6 +188,8 @@ function resolveThrow(
     killThrow: false,
     turnThrows: [...state.turnThrows, thrown.value],
   };
+  next = bump(next, 'throws', action.seat);
+  if (throwKind(thrown.value) === 'power') next = bump(next, 'powers', action.seat);
   next = addLog(next, `${seat.name} threw ${thrown.value} (${throwKind(thrown.value) ?? 'unknown'}).`, seat.seat);
 
   if (grantsExtraTurn(thrown.value, state.config.extraTurnPolicy)) {
@@ -322,6 +337,7 @@ function performTrackMove(state: GameState, move: Move): GameState {
 
   if (captured) {
     const victim = seatOf(next, captured.seat);
+    next = bump(next, 'lost', captured.seat);
     next = addLog(
       next,
       `${mover.name} killed ${victim.name}'s coin ${coinNo(captured)}. It goes home.`,
@@ -355,6 +371,7 @@ function performDraw(state: GameState, plan: Move): GameState {
   next = addLog(next, `${mover.name} drew ${draws.length} coin(s) to the home place.`, mover.seat);
   if (captured) {
     const victim = seatOf(next, captured.seat);
+    next = bump(next, 'lost', captured.seat);
     next = addLog(next, `${mover.name} killed ${victim.name}'s coin ${coinNo(captured)}.`, mover.seat);
   }
   return next;

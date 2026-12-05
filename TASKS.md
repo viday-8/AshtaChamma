@@ -281,3 +281,89 @@ independent.
 
 - Confirmed Team Up rules (gate G5), more bot levels, game history, optional
   profiles, leaderboards or spectator features.
+
+---
+
+## Phase 3A: Fun features (first batch, implemented; awaiting manual test)
+
+#### [~] 3A.1 Sound and vibration
+- Synthesised sounds (no files): seeds, power throw, coin steps, kill, centre, your turn, no move, win,
+  reactions and attacks. Switch in Settings (Game sounds, Vibration) and in the game menu (Sound).
+- **Manual test:** play a pass-and-play game with sound on: every event above makes a sound. Turn Sound off in
+  the menu: silence. On a phone with Vibration on, a kill and a power throw buzz.
+
+#### [~] 3A.2 Rematch and game-over awards
+- Pass and play: **Rematch** starts a fresh game with the same players and rules. Awards (top killer, luckiest
+  thrower, unluckiest) and total throws show on the game-over card. Online rematch is not built yet.
+- **Manual test:** finish a game (Settings → test mode helps). The card shows awards and Rematch; Rematch opens
+  a new board with the same names.
+
+#### [~] 3A.3 Live-feed commentary
+- The live feed words kills, centre arrivals, power throws and cancelled numbers playfully. The Log in the menu
+  stays plain.
+- **Manual test:** kill a coin and bring one to the centre; the feed shows the playful lines, the menu Log the
+  plain ones.
+
+#### [~] 3A.4 Quick phrases and more attacks
+- Eight one-tap phrases and three new attacks (banana peel, pie, confetti), online and pass and play.
+- **Manual test:** open React: tap a phrase (a small bubble shows on your name); send each new attack at
+  another player: it flies, bursts and leaves nothing behind.
+
+#### [~] 3A.5 Online rematch
+- After an online game, **Rematch** is a vote: it starts a fresh game with the same players once everyone still in
+  the room has voted. A player who leaves does not block it.
+- **Manual test:** play an online room to the end in two browser tabs. Press Rematch in one tab: the button shows
+  waiting 1/2. Press it in the other: both tabs get a fresh board with the same names.
+
+#### [~] 3A.6 Share the result
+- **Share** on the game-over card makes a picture of the places and awards and opens the phone's share sheet, or
+  saves a PNG on a computer.
+- **Manual test:** press Share on the game-over card: a picture is shared or downloaded, with the winner, places,
+  awards and totals.
+
+#### [~] 3A.7 Replay
+- **Watch the replay** on the game-over card steps through every move of the game, with play, pause, a slider and
+  1x, 2x, 4x speed.
+- **Manual test:** finish a game, open the replay: coins move step by step with a caption; the slider jumps to any
+  point; Esc or the cross closes it.
+
+## Phase 3B: Play aids (implemented; awaiting manual test)
+
+#### [~] 3B.1 Move timer
+- Settings → Move timer (Off, 20, 30 or 45 seconds). A thin bar under the current player's card runs down; at
+  zero the best move is played for them. The 15-second throw timer is unchanged.
+- **Manual test:** set 20 seconds, throw, then wait without moving: the bar empties and a move is played.
+
+#### [~] 3B.2 Hint button
+- When there is a choice of move, a **Hint** button appears beside the player's home. It pulses the suggested
+  coin and says what to try. Switch it off in Settings.
+- **Manual test:** reach a turn with two or more moves: press Hint; a coin pulses and a line appears. Turn Hint
+  off in Settings: no button.
+
+#### [~] 3B.3 Colour-blind colours and larger text
+- Settings → Colour-blind friendly colours (a safe set of four seat colours; coins keep their different shapes)
+  and Larger text (the game screen grows a little less, to keep every box clear).
+- **Manual test:** turn both on: every screen is readable, nothing overlaps, and the four players' colours look
+  clearly different.
+
+## Phase 3C: Themes and practice (implemented; awaiting manual test)
+
+#### [~] 3C.1 Themes
+- Settings → Theme: Chalkboard (original), Wooden board, Festival, Night. They change the background, chalk and
+  gold colours only; no layout moves.
+- **Manual test:** pick each theme, open the home screen and a game: text is readable, nothing overlaps, the
+  choice is kept after a refresh.
+
+#### [~] 3C.2 Practice lessons
+- How to play → "practice on the real board": six hands-on lessons (throw, bring a coin out, move, safe boxes,
+  kill, the exact count to the centre) on the real board with the real rules. Next unlocks once the lesson is done.
+- **Manual test:** do all six lessons: each glowing coin can be tapped, Try again resets, the last lesson offers
+  Start playing.
+
+#### [~] 3C.3 Telugu and Hindi (first pass)
+- Settings → Language: English, తెలుగు, हिन्दी. Translated so far: Home, Settings, the game screen (buttons, name
+  boxes, menu, reactions, quick phrases, attacks), the game-over card and awards, the replay and practice buttons.
+  Not translated yet: Rules and How to play text, the setup and online screens, the live-feed commentary, and
+  screen-reader labels. Untranslated text shows in English.
+- **Manual test:** switch to each language: Home, Settings and a game show the new language, nothing overlaps,
+  the choice is kept after a refresh. Ask a native speaker to check the wording.

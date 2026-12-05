@@ -188,7 +188,7 @@ const STEPS: Step[] = [
   },
 ];
 
-export function HowToPlayGuide({ onBack, onRules, onStart }: { onBack: () => void; onRules: () => void; onStart: () => void }) {
+export function HowToPlayGuide({ onBack, onRules, onStart, onPractice }: { onBack: () => void; onRules: () => void; onStart: () => void; onPractice?: () => void }) {
   const [index, setIndex] = useState(0);
   const step = STEPS[index];
   const last = STEPS.length - 1;
@@ -230,6 +230,11 @@ export function HowToPlayGuide({ onBack, onRules, onStart }: { onBack: () => voi
       </div>
       <p className="muted small">
         Want the full list of rules? <button type="button" className="linkish" onClick={onRules}>Open the Rules</button>
+        {onPractice && (
+          <>
+            {' '}Or <button type="button" className="linkish" onClick={onPractice}>practice on the real board</button>.
+          </>
+        )}
       </p>
     </main>
   );

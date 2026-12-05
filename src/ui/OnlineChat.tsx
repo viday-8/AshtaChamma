@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cleanChatText, CHAT_MAX_LENGTH, CHAT_SHOW_MS } from '../net/chat';
 import type { GameTransport } from '../net/transport';
 
+import { t } from '../i18n';
 interface Bubble {
   key: number;
   name: string;
@@ -107,8 +108,8 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
         >
           <input
             className="chat-input"
-            aria-label="Message"
-            placeholder="Message"
+            aria-label={t('Message')}
+            placeholder={t('Message')}
             value={draft}
             maxLength={CHAT_MAX_LENGTH}
             autoFocus
@@ -116,14 +117,14 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
             onChange={(e) => setDraft(e.target.value)}
           />
           <button type="submit" className="chat-send" disabled={!cleanChatText(draft)}>
-            Send
+            {t('Send')}
           </button>
-          <button type="button" className="chat-close" aria-label="Close chat" onClick={() => setOpen(false)}>
+          <button type="button" className="chat-close" aria-label={t('Close chat')} onClick={() => setOpen(false)}>
             ×
           </button>
         </form>
       ) : (
-        <button type="button" className="chat-toggle" aria-label="Open chat" title="Chat" onClick={() => setOpen(true)}>
+        <button type="button" className="chat-toggle" aria-label={t('Open chat')} title={t('Chat')} onClick={() => setOpen(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 5.5h16v10H9.5L5 19v-3.5H4z" />
           </svg>

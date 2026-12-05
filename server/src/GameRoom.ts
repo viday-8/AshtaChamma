@@ -84,12 +84,12 @@ export class GameRoom {
       server.addEventListener('message', (event) => {
         void this.onMessage(server, String(event.data));
       });
-      server.addEventListener('close', () => {
+      const left = () => {
         this.sessions.delete(server);
-      });
-      server.addEventListener('error', () => {
-        this.sessions.delete(server);
-      });
+        void this.afterLeave();
+      };
+      server.addEventListener('close', left);
+      server.addEventListener('error', left);
 
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -145,6 +145,18 @@ export class GameRoom {
       for (const [socket, token] of this.sessions) {
         if (token !== undefined) this.send(socket, event);
       }
+      return;
+    }
+
+    if (message.type === 'rematch') {
+      const voted = room.voteRematch(this.sessions.get(ws), this.connectedTokens());
+      if (!voted.ok) {
+        this.send(ws, { type: 'error', message: voted.error });
+        return;
+      }
+      await this.save();
+      this.broadcast();
+      if (voted.restarted) this.ensureBotTurn();
       return;
     }
 
@@ -206,6 +218,21 @@ export class GameRoom {
     }
   }
 
+  private connectedTokens(): string[] {
+    return [...this.sessions.values()].filter((t): t is string => t !== undefined);
+  }
+
+  /** Someone left: if the players who stayed have all voted for a rematch, it starts now. */
+  private async afterLeave(): Promise<void> {
+    const room = await this.load();
+    if (!room) return;
+    if (room.rematchAfterLeave(this.connectedTokens())) {
+      await this.save();
+      this.ensureBotTurn();
+    }
+    this.broadcast();
+  }
+
   private ensureBotTurn(): void {
     if (this.botTimer || !this.room?.needsBotStep()) return;
     this.botTimer = setTimeout(() => {
@@ -231,6 +258,7 @@ export class GameRoom {
       claimedSeats: room.claimedSeats(),
       waitingFor: room.waitingFor(),
       lobby: room.lobbyView() ?? undefined,
+      rematch: room.rematchView(this.connectedTokens()) ?? undefined,
     };
     for (const ws of this.sessions.keys()) this.send(ws, message);
   }

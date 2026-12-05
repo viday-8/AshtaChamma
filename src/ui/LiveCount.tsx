@@ -3,7 +3,7 @@ export function LiveCount({ count, text }: { count: number | null | undefined; t
   return (
     <p className="live-count" role="status" aria-live="polite">
       <span className="live-dot" aria-hidden="true" />
-      {count === null || count === undefined ? 'Live count unavailable' : text(count)}
+      {count === null || count === undefined ? t('Live count unavailable') : text(count)}
     </p>
   );
 }

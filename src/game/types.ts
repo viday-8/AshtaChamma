@@ -34,6 +34,15 @@ export interface ThrowResult {
   id?: number;
 }
 
+/** Per-seat totals, in seat order. */
+export interface GameStats {
+  throws: number[];
+  /** Power throws (a number that gives another throw). */
+  powers: number[];
+  /** Coins this seat lost to a kill. */
+  lost: number[];
+}
+
 export interface LogEntry {
   text: string;
   seat: number | null;
@@ -83,6 +92,8 @@ export interface GameState {
    * centre. When one seat is left, it is added last. Missing in older saves: treat as [].
    */
   placings?: number[];
+  /** Running totals for the game-over awards. Missing in older saves: treat as all zero. */
+  stats?: GameStats;
   passTo: number | null;
   lastHumanSeat: number | null;
   turnNumber: number;

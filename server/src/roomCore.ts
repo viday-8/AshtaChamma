@@ -7,7 +7,7 @@ import { rollSeeds } from '../../src/game/seedEngine';
 import { autoSplit, movePlayer, teamSetupProblems, type TeamLayout } from '../../src/game/teamLayout';
 import { buildLobbySeats } from '../../src/game/teamSeats';
 import type { ClientAction, GameConfig, GameState } from '../../src/game/types';
-import type { LobbyView } from '../../src/net/protocol';
+import type { LobbyView, RematchView } from '../../src/net/protocol';
 
 /**
  * The authoritative room logic (PRD 11.4). Pure TypeScript with no Cloudflare
@@ -24,6 +24,8 @@ export interface RoomData {
   lastActiveAt: number;
   /** Team Up lobby. Present only for a Team Up room, which waits in the lobby (rules pending). */
   lobby?: LobbyData;
+  /** After the game is over: the seats that voted to play again. */
+  rematch?: number[];
 }
 
 export interface LobbyData extends TeamLayout {
@@ -289,6 +291,50 @@ export class RoomCore {
     this.data.game = createGame(config);
     this.data.lastActiveAt = now;
     return { ok: true };
+  }
+
+  /** Seats of the players whose connections are open (`connected` holds their tokens). */
+  private seatsOnline(connected: readonly string[]): number[] {
+    const seats = connected.flatMap((t) => {
+      const player = this.data.tokens[t];
+      const seat = player === undefined ? undefined : this.seatOfPlayer(player);
+      return seat === undefined ? [] : [seat];
+    });
+    return [...new Set(seats)].sort((a, b) => a - b);
+  }
+
+  /** Rematch votes so far, and how many seats must agree (everyone still in the room). Null before the game is over. */
+  rematchView(connected: readonly string[]): RematchView | null {
+    if (this.data.game.phase !== 'GAME_OVER') return null;
+    const online = this.seatsOnline(connected);
+    const seats = (this.data.rematch ?? []).filter((s) => online.includes(s));
+    return { seats, needed: Math.max(online.length, 1) };
+  }
+
+  /** Starts a fresh game, with the same players and rules, once every player still in the room has voted. */
+  private settleRematch(connected: readonly string[]): boolean {
+    const view = this.rematchView(connected);
+    if (!view || view.seats.length < view.needed || view.needed < 2) return false;
+    // The version keeps counting up, so no player's screen mistakes the new game for an old one.
+    this.data.game = { ...createGame(this.data.config), version: this.data.game.version + 1 };
+    this.data.rematch = [];
+    return true;
+  }
+
+  /** A player votes to play again. The game restarts when everyone in the room has voted. */
+  voteRematch(token: string | undefined, connected: readonly string[], now: number = Date.now()): Result<{ restarted: boolean }> {
+    const player = token === undefined ? undefined : this.data.tokens[token];
+    const seat = player === undefined ? undefined : this.seatOfPlayer(player);
+    if (seat === undefined) return { ok: false, error: 'Join the room before asking for a rematch.' };
+    if (this.data.game.phase !== 'GAME_OVER') return { ok: false, error: 'The game is not over yet.' };
+    this.data.lastActiveAt = now;
+    this.data.rematch = [...new Set([...(this.data.rematch ?? []), seat])];
+    return { ok: true, restarted: this.settleRematch(connected) };
+  }
+
+  /** A player left the room: if everyone who stayed has already voted, the rematch starts. */
+  rematchAfterLeave(connected: readonly string[]): boolean {
+    return this.settleRematch(connected);
   }
 
   actionFor(token: string | undefined, expectedVersion: number, action: ClientAction, now: number = Date.now()): Result {

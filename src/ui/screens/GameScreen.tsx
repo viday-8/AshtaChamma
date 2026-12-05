@@ -5,6 +5,9 @@ import { normaliseTurns } from '../../game/coords';
 import { Board, coinPoint, type BoardSeat } from '../Board';
 import { rotatePoint } from '../boardGeometry';
 import type { GameTransport, RoomUpdate } from '../../net/transport';
+import { applyFeedbackSettings, play as playSound } from '../sound';
+import { t } from '../../i18n';
+import { useGameSounds } from '../useGameSounds';
 import { legalOptions } from '../../game/movementEngine';
 import { chooseBotAction, chooseBotThrow } from '../../game/botEngine';
 import { actionForMove } from '../../game/movementEngine';
@@ -18,14 +21,17 @@ import { VIEW } from '../boardGeometry';
 import { buildSeedLayout, launchFromHome, type SeedLayout } from '../throwLayout';
 import { CentreCelebration } from '../CentreCelebration';
 import { usedThrows } from '../../game/turnSequence';
+import { commentate } from '../../game/commentary';
+import { Replay, recordFrame, type ReplayFrame } from '../Replay';
+import { gameAwards } from '../../game/awards';
 import { GameOverScreen } from '../GameOverScreen';
 import { usePresenceBeat } from '../../net/presence';
 import { AttackFx, ReactionBadges, ReactionTray } from '../Reactions';
 import { REACTION_SHOW_MS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../../game/reactions';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { appendHistory, clearGame, saveGame, type Settings } from '../../persist/store';
+import { appendHistory, clearGame, loadSettings, saveGame, saveSettings, type Settings } from '../../persist/store';
 import { SEAT_COLORS } from '../../game/playerConfig';
-import type { Coin, GameState, LogEntry, Move } from '../../game/types';
+import type { Coin, GameConfig, GameState, LogEntry, Move } from '../../game/types';
 
 export interface GameScreenProps {
   transport: GameTransport;
@@ -36,6 +42,8 @@ export interface GameScreenProps {
   inviteLink?: string | null;
   onHome: () => void;
   onNewGame: () => void;
+  /** Pass and play: play again with the same players and rules. */
+  onRematch?: (config: GameConfig) => void;
   /** Developer tools, shown inside the menu (development builds only). */
   devItems?: React.ReactNode;
   /** True while the game animates away for a new game. */
@@ -136,11 +144,12 @@ function useCornerLayout(): boolean {
   return match;
 }
 
-export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame, leaving = false, devItems, apiBase, presencePlayers }: GameScreenProps) {
+export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHome, onNewGame, onRematch, leaving = false, devItems, apiBase, presencePlayers }: GameScreenProps) {
   const cornerLayout = useCornerLayout();
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(() => loadSettings().sound !== false);
   /** A question waiting for the player's answer in the game's own dialog (see ConfirmDialog). */
   const [askConfirm, setAskConfirm] = useState<'home' | 'new' | null>(null);
   useEffect(() => {
@@ -382,6 +391,29 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const throwRef = useRef<() => void>(() => {});
   const humanToThrow = !!state && (mode === 'local' ? state.config.seats[state.currentSeat]?.kind === 'human' : mySeat === state.currentSeat);
   const canThrowNow = humanToThrow && !!state && state.phase === 'AWAIT_THROW' && anim === null && kill === null && !holding && handoverReady && askConfirm === null;
+  // Optional move timer (Settings): when the player has not moved in time, the best move is played for them.
+  const moveRef = useRef<() => void>(() => {});
+  const moveSeconds = settings.moveTimer ?? 0;
+  const canMoveNow = moveSeconds > 0 && humanToThrow && !!state && state.phase === 'AWAIT_MOVE' && anim === null && kill === null && !holding && handoverReady && askConfirm === null;
+  useEffect(() => {
+    if (!canMoveNow) return;
+    const t = setTimeout(() => moveRef.current(), moveSeconds * 1000);
+    return () => clearTimeout(t);
+    // Restarts for each new decision (each new state version), not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canMoveNow, state?.version, moveSeconds]);
+
+  // The Hint button's suggestion: a coin to pulse and a line of text. It goes away on the next change in the game.
+  const [hint, setHint] = useState<{ coinId: string | null; text: string } | null>(null);
+  useEffect(() => {
+    setHint(null);
+  }, [liveState?.version]);
+  useEffect(() => {
+    if (!hint) return;
+    const t = setTimeout(() => setHint(null), 6000);
+    return () => clearTimeout(t);
+  }, [hint]);
+
   useEffect(() => {
     if (!canThrowNow) return;
     const t = setTimeout(() => throwRef.current(), THROW_TIMEOUT_MS);
@@ -512,6 +544,28 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       setTimeout(() => setBadges((list) => list.filter((b) => b.id !== event.id)), REACTION_SHOW_MS);
     });
   }, [transport]);
+  // Every step of the game is kept so the game-over card can offer a replay.
+  const [frames, setFrames] = useState<ReplayFrame[]>([]);
+  const [replaying, setReplaying] = useState(false);
+  useEffect(() => {
+    if (!liveState) return;
+    const caption = liveState.log[liveState.log.length - 1];
+    setFrames((list) => {
+      // A fresh game (rematch) starts a fresh recording.
+      const fresh = liveState.turnNumber === 1 && liveState.log.length <= 1;
+      return recordFrame(fresh ? [] : list, liveState.coins, caption?.text ?? '', caption?.seat ?? null);
+    });
+  }, [liveState?.version]);
+
+  useGameSounds({
+    state,
+    mode,
+    mySeat,
+    animIndex: anim ? anim.index : null,
+    killId: kill ? kill.id : null,
+    badgeId: badges.length ? badges[badges.length - 1].id : null,
+    flightId: flights.length ? flights[flights.length - 1].id : null,
+  });
   useEffect(() => {
     if (!armed) return;
     const onKey = (e: KeyboardEvent) => {
@@ -543,9 +597,9 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   if (!state) {
     return (
       <main className="screen">
-        <p role="status">Connecting to the game…</p>
+        <p role="status">{t('Connecting to the game…')}</p>
         {error && <p role="alert" className="error-text">{error}</p>}
-        <button type="button" onClick={onHome}>Back to home</button>
+        <button type="button" onClick={onHome}>{t('Back to home')}</button>
       </main>
     );
   }
@@ -601,6 +655,27 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   // Every legal move is one click: a draw, or a coin that can move.
   const playMove = (move: Move) => send(actionForMove(move));
+  moveRef.current = () => {
+    const best = chooseBotAction(state, state.currentSeat);
+    setChoiceCoinId(null);
+    if (best) playMove(best);
+  };
+  const showHint = () => {
+    const best = chooseBotAction(state, state.currentSeat);
+    if (!best) return;
+    const coinNo = Number(best.coinId.split('-c')[1] ?? 0) + 1;
+    const v = best.value ?? 0;
+    const text = best.draws
+      ? best.draws.length === 1
+        ? t('Try drawing a coin with the {v}.', { v })
+        : t('Try drawing {n} coins with the {v}.', { n: best.draws.length, v })
+      : best.finishes
+        ? t('Try bringing coin {n} to the centre with the {v}.', { n: coinNo, v })
+        : best.capturedCoinId
+          ? t('Try killing with coin {n}, using the {v}.', { n: coinNo, v })
+          : t('Try moving coin {n} with the {v}.', { n: coinNo, v });
+    setHint({ coinId: best.draws ? null : best.coinId, text });
+  };
 
   const waiting = update?.waitingFor ?? [];
   const gameOver = state.phase === 'GAME_OVER';
@@ -653,12 +728,21 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           aria-current={isCurrent ? 'true' : undefined}
         >
           <ReactionBadges items={badges.filter((b) => b.seat === cfg.seat).slice(-3)} />
+          {settings.hints !== false && isCurrent && canPick && legalMoves.length > 1 && (
+            <button type="button" className="hint-bulb" onClick={(e) => { e.stopPropagation(); showHint(); }} aria-label={t('Hint')} title={t('Hint')}>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+                <path d="M12 2.5a6.5 6.5 0 0 0-3.7 11.84c.5.36.7.8.7 1.36V17h6v-1.3c0-.56.2-1 .7-1.36A6.5 6.5 0 0 0 12 2.5z" fill="currentColor" />
+                <rect x="9" y="18.2" width="6" height="1.8" rx="0.9" fill="currentColor" />
+                <rect x="10" y="20.6" width="4" height="1.6" rx="0.8" fill="currentColor" />
+              </svg>
+            </button>
+          )}
           <div className="seat-namerow">
             <header className="home-card-head">
               <span className="home-name">
                 <span className="seat-initial" aria-hidden="true">{initial}</span>
                 {cfg.name}
-                <small>{cfg.kind === 'bot' ? ' · bot' : mode === 'online' && cfg.seat === mySeat ? ' · you' : ''}</small>
+                <small>{cfg.kind === 'bot' ? ` · ${t('bot')}` : mode === 'online' && cfg.seat === mySeat ? ` · ${t('you')}` : ''}</small>
               </span>
             </header>
           </div>
@@ -670,14 +754,23 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             </ul>
           )}
           <p className="home-stats">
-            <span>Home {c.home} · Track {c.board}</span>
-            <span>Centre {c.finished} · Kills {state.captures[cfg.seat]}</span>
+            <span>{t('Home')} {c.home} · {t('Track')} {c.board}</span>
+            <span>{t('Centre')} {c.finished} · {t('Kills')} {state.captures[cfg.seat]}</span>
           </p>
+          {isCurrent && canMoveNow && (
+            <span key={state.version} className="move-timer" style={{ animationDuration: `${moveSeconds}s` }} aria-hidden="true" />
+          )}
           {reactionsHere && (
             <ReactionTray
               armed={armed?.from === cfg.seat ? armed.kind : null}
               onSend={(r) => sendReaction(r, cfg.seat)}
-              onArm={(kind) => setArmed({ from: cfg.seat, kind })}
+              direct={state.config.seats.length === 2}
+              onArm={(kind) => {
+                // Two players: the attack goes straight to the opponent. More: pick who to aim at.
+                const others = state.config.seats.filter((s) => s.seat !== cfg.seat);
+                if (others.length === 1) sendReaction({ kind: 'attack', attack: kind, target: others[0].seat }, cfg.seat);
+                else setArmed({ from: cfg.seat, kind });
+              }}
             />
           )}
         </section>
@@ -686,7 +779,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         {(showSequence || tag) && (
           <div className={`seat-seq pos-${side}`} style={{ '--seat': color } as React.CSSProperties}>
             {showSequence && (
-              <div className="sequence" aria-label={`Throws: ${state.turnThrows.join(', ')}`}>
+              <div className="sequence" aria-label={t('Throws: {list}', { list: state.turnThrows.join(', ') })}>
                 {state.turnThrows.map((v, i) => {
                   const usage = usedThrows(state.turnThrows, state.pending);
                   const used = usage[i];
@@ -703,7 +796,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
                 })}
               </div>
             )}
-            {tag && <span className={`bonus-tag${tag === 'Kill throw' ? ' is-kill' : ''}`}>{tag}</span>}
+            {tag && <span className={`bonus-tag${tag === 'Kill throw' ? ' is-kill' : ''}`}>{t(tag)}</span>}
           </div>
         )}
 
@@ -711,13 +804,13 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         {showThrowDock && isCurrent && (
           <button type="button" className={`throw-button home-throw pos-${side}`} onClick={throwNow}>
             <span key={state.version} className="throw-timer" aria-hidden="true" />
-            Throw
+            {t('Throw')}
           </button>
         )}
 
         {/* Gold star on the home semicircle: this player has a kill pass (a capture), so the pivot is open */}
         {hasKillPass && (
-          <span className={`kill-dot pos-${side}`} title="Kill pass" aria-label={`${cfg.name} has the kill pass`} />
+          <span className={`kill-dot pos-${side}`} title={t('Kill pass')} aria-label={t('{name} has the kill pass', { name: cfg.name })} />
         )}
       </Fragment>
     );
@@ -726,7 +819,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   return (
     <main className={`game-screen${leaving ? ' is-leaving' : ''}${mode === 'online' ? ' has-chat' : ''}`}>
       <div className="stage" ref={stageRef}>
-      <section ref={boardRef} className="board-wrap" aria-label="Board" style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
+      <section ref={boardRef} className="board-wrap" aria-label={t('Board')} style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
           <Board
             degrees={boardDeg}
             seats={seats}
@@ -734,6 +827,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             displayIndex={displayIndex}
             legal={isMyTurn && !busy && !holding ? legal : {}}
             selectedCoinId={choiceCoinId}
+            hintCoinId={hint?.coinId ?? null}
             onCoinClick={
               canPick
                 ? (id) => {
@@ -762,15 +856,15 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
               <div
                 className="number-choice"
                 role="group"
-                aria-label="Choose a number to move this coin"
+                aria-label={t('Choose a number to move this coin')}
                 style={{ left: `${(at.x / VIEW) * 100}%`, top: `${(at.y / VIEW) * 100}%` }}
               >
                 {opts.map((m) => {
                   const power = throwKind(m.value ?? 0) === 'power';
                   const coinNum = Number(m.coinId.split('-c')[1] ?? 0) + 1;
                   const label = m.draws
-                    ? `Draw ${m.draws.length} coins`
-                    : m.finishes ? 'Reaches the centre' : `Coin ${coinNum} moves ${m.value} steps`;
+                    ? t('Draw {n} coins', { n: m.draws.length })
+                    : m.finishes ? t('Reaches the centre') : t('Coin {n} moves {v} steps', { n: coinNum, v: m.value ?? 0 });
                   return (
                     <button
                       key={`${m.value}-${m.destinationId}-${m.draws ? 'd' : 'm'}`}
@@ -804,9 +898,14 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
               }}
             />
           ))}
+          {hint && (
+            <div className="hint-toast" role="status">
+              💡 {hint.text}
+            </div>
+          )}
           {armed && (
             <div className="armed-hint" role="status">
-              Tap a player's name to send the {attackIcon(armed.kind)} (Esc cancels)
+              {t("Tap a player's name to send the {icon} (Esc cancels)", { icon: attackIcon(armed.kind) })}
             </div>
           )}
           {throwView && throwView.seat !== null && (() => {
@@ -831,7 +930,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
       {/* Three-dot menu: log, developer tools, invite link, home and new game */}
       {/* Home, always at the top left (also on phones) */}
-      <button type="button" className="icon-round game-home" aria-label="Home" title="Home" onClick={goHome}>
+      <button type="button" className="icon-round game-home" aria-label={t('Home')} title={t('Home')} onClick={goHome}>
         <span className="icon-svg"><HomeIcon /></span>
       </button>
 
@@ -839,14 +938,28 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         <button
           type="button"
           className="menu-button"
-          aria-label="Menu"
+          aria-label={t('Menu')}
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen((o) => !o)}
         >
           <span aria-hidden="true">⋮</span>
         </button>
-        <aside className="drawer" aria-label="Game menu">
-          <h2>Menu</h2>
+        <aside className="drawer" aria-label={t('Game menu')}>
+          <h2>{t('Menu')}</h2>
+          <button
+            type="button"
+            className="drawer-toggle"
+            aria-pressed={soundOn}
+            onClick={() => {
+              const next = { ...loadSettings(), sound: !soundOn };
+              saveSettings(next);
+              applyFeedbackSettings(next);
+              setSoundOn(next.sound);
+              if (next.sound) playSound('tap');
+            }}
+          >
+            {t('Sound')}: {soundOn ? t('On') : t('Off')}
+          </button>
           {devItems}
           {error && <p role="alert" className="error-text">{error}</p>}
           {mode === 'online' && waiting.length > 0 && inviteLink && (
@@ -854,14 +967,14 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
               Invite link: <a href={inviteLink}>{inviteLink}</a>
             </p>
           )}
-          <h2>Log</h2>
+          <h2>{t('Log')}</h2>
           <ol className="log" aria-live="polite">
             {state.log.slice(-40).map((entry, i) => (
               <li key={`${state.log.length}-${i}`}>{entry.text}</li>
             ))}
           </ol>
           <div className="button-row">
-            <button type="button" onClick={goHome}>Home</button>
+            <button type="button" onClick={goHome}>{t('Home')}</button>
             {mode === 'local' && (
               <button
                 type="button"
@@ -870,7 +983,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
                   setAskConfirm('new');
                 }}
               >
-                New game
+                {t('New game')}
               </button>
             )}
           </div>
@@ -904,9 +1017,9 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
       {askConfirm === 'home' && (
         <ConfirmDialog
-          title="Leave this game?"
-          message={mode === 'local' ? 'Your current game progress will be lost.' : 'You will leave this game.'}
-          confirmLabel="Go to home"
+          title={t('Leave this game?')}
+          message={mode === 'local' ? t('Your current game progress will be lost.') : t('You will leave this game.')}
+          confirmLabel={t('Go to home')}
           danger={mode === 'local'}
           onConfirm={confirmHome}
           onCancel={() => setAskConfirm(null)}
@@ -914,9 +1027,9 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       )}
       {askConfirm === 'new' && (
         <ConfirmDialog
-          title="Start a new game?"
-          message="The current game will be deleted."
-          confirmLabel="New game"
+          title={t('Start a new game?')}
+          message={t('The current game will be deleted.')}
+          confirmLabel={t('New game')}
           danger
           onConfirm={() => {
             setAskConfirm(null);
@@ -938,10 +1051,31 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
               kills: state.captures[seat] ?? 0,
             };
           })}
+          awards={gameAwards(state)}
+          onReplay={frames.length > 1 ? () => setReplaying(true) : undefined}
+          onRematch={
+            mode === 'online'
+              ? transport.sendRematch
+                ? () => transport.sendRematch?.()
+                : undefined
+              : onRematch
+                ? () => onRematch(state.config)
+                : undefined
+          }
+          rematch={
+            mode === 'online' && update?.rematch
+              ? {
+                  voted: mySeat !== null && update.rematch.seats.includes(mySeat),
+                  votes: update.rematch.seats.length,
+                  needed: update.rematch.needed,
+                }
+              : undefined
+          }
           onNewGame={onNewGame}
           onHome={onHome}
         />
       )}
+      {replaying && <Replay frames={frames} seats={seats} colors={SEAT_COLORS} onClose={() => setReplaying(false)} />}
       {/* Keep the last log line available for screen readers without a visible notice. */}
       <span className="sr-only" aria-live="polite">{lastLog?.text ?? ''}</span>
     </main>
@@ -956,13 +1090,13 @@ function LiveFeed({ log, seats }: { log: LogEntry[]; seats: SeatConfig[] }) {
   const visible = log.slice(-14);
   const start = log.length - visible.length;
   return (
-    <div className="live-feed" aria-live="polite" aria-label="Live game updates">
+    <div className="live-feed" aria-live="polite" aria-label={t('Live game updates')}>
       <ul key={log.length} className="live-feed-list">
         {visible.map((e, i) => {
           const color = e.seat !== null && seats[e.seat] ? SEAT_COLORS[e.seat] : undefined;
           return (
             <li key={start + i} style={{ color }}>
-              {e.text}
+              {commentate(e.text, start + i)}
             </li>
           );
         })}

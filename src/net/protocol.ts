@@ -14,7 +14,9 @@ export type ClientMessage =
   /** Team Up lobby: the host starts the game once everyone has joined. */
   | { type: 'start' }
   /** A reaction to the whole table (see reactions.ts). The server checks it and the sender's seat. */
-  | { type: 'react'; reaction: Reaction };
+  | { type: 'react'; reaction: Reaction }
+  /** After the game is over: this player votes to play again. Everyone still in the room must agree. */
+  | { type: 'rematch' };
 
 /** What the player sets up before creating a room. */
 export type OnlineSetup =
@@ -45,9 +47,15 @@ export interface LobbyView {
   seatOf: number[];
 }
 
+/** Rematch votes after a game: the seats that said yes, and how many seats must say yes. */
+export interface RematchView {
+  seats: number[];
+  needed: number;
+}
+
 export type ServerMessage =
   | { type: 'welcome'; roomId: string; seat: number; token: string }
-  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView }
+  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView }
   | { type: 'error'; message: string }
   | { type: 'chat'; seat: number; name: string; text: string }
   | { type: 'reaction'; id: number; seat: number; name: string; reaction: Reaction };

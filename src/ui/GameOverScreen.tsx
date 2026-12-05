@@ -1,4 +1,7 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
+import { buildShareLines, shareResult } from './shareCard';
+import { t } from '../i18n';
+import type { GameAwards } from '../game/awards';
 
 export interface PodiumSeat {
   seat: number;
@@ -11,6 +14,13 @@ export interface PodiumSeat {
 interface GameOverScreenProps {
   /** Every seat, in finishing order (1st first). The seat left last is last. */
   placings: PodiumSeat[];
+  awards?: GameAwards;
+  /** Play again with the same players (pass and play only). */
+  onRematch?: () => void;
+  /** Opens the replay of the game (when there is one to watch). */
+  onReplay?: () => void;
+  /** Online: how many have voted to play again. Once you have voted, the button waits for the others. */
+  rematch?: { voted: boolean; votes: number; needed: number };
   onNewGame: () => void;
   onHome: () => void;
 }
@@ -37,8 +47,14 @@ function Crown({ place }: { place: number }) {
  * The end of the game: the places, with a crown and number for each seat, shown one by one like a
  * podium. Pure CSS animation. Reduced motion shows the final places straight away.
  */
-export function GameOverScreen({ placings, onNewGame, onHome }: GameOverScreenProps) {
+export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay, onNewGame, onHome }: GameOverScreenProps) {
   const winner = placings[0];
+  const [shareNote, setShareNote] = useState<string | null>(null);
+  const share = async () => {
+    const result = await shareResult(buildShareLines(placings, awards));
+    setShareNote(result === 'saved' ? t('Picture saved') : result === 'shared' ? t('Shared') : null);
+    if (result !== 'failed') setTimeout(() => setShareNote(null), 2500);
+  };
   const confetti = Array.from({ length: CONFETTI_COUNT }, (_, i) => ({
     left: (i * 37) % 100,
     delay: ((i * 13) % 40) / 10,
@@ -66,9 +82,9 @@ export function GameOverScreen({ placings, onNewGame, onHome }: GameOverScreenPr
       </div>
 
       <div className="overlay-card podium-card">
-        <p className="podium-kicker">Game over</p>
+        <p className="podium-kicker">{t('Game over')}</p>
         <h2 id="over-title" className="podium-title" style={{ color: winner?.color }}>
-          {winner ? `${winner.name} wins!` : 'Game over'}
+          {winner ? t('{name} wins!', { name: winner.name }) : t('Game over')}
         </h2>
 
         <ol className="podium-list">
@@ -90,17 +106,41 @@ export function GameOverScreen({ placings, onNewGame, onHome }: GameOverScreenPr
                 <span className="podium-avatar" aria-hidden="true">{p.name.trim().charAt(0).toUpperCase() || String(p.seat + 1)}</span>
                 <span className="podium-name">
                   {p.name}
-                  {isLast && <small> · last</small>}
+                  {isLast && <small> · {t('last')}</small>}
                 </span>
-                <span className="podium-stats">Centre {p.centre} · Kills {p.kills}</span>
+                <span className="podium-stats">{t('Centre')} {p.centre} · {t('Kills')} {p.kills}</span>
               </li>
             );
           })}
         </ol>
 
+        {awards && awards.awards.length > 0 && (
+          <ul className="award-list" aria-label="Awards">
+            {awards.awards.map((a, i) => (
+              <li key={a.key} className={`award award-${a.key}`} style={{ '--delay': `${0.35 + placings.length * 0.28 + i * 0.18}s` } as CSSProperties}>
+                <span className="award-icon" aria-hidden="true">{a.key === 'killer' ? '⚔' : a.key === 'lucky' ? '★' : '☁'}</span>
+                <span className="award-text">
+                  <strong>{t(a.title)}</strong>
+                  <small>{a.names.join(' & ')} · {a.value} {t(a.unit)}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {awards && <p className="award-total">{t('{throws} throws · {turns} turns', { throws: awards.totalThrows, turns: awards.turns })}</p>}
+        {onReplay && (
+          <button type="button" className="replay-link" onClick={onReplay}>{t('▶ Watch the replay')}</button>
+        )}
+
         <div className="button-row">
-          <button type="button" onClick={onNewGame}>New game</button>
-          <button type="button" onClick={onHome}>Home</button>
+          {onRematch && (
+            <button type="button" className="podium-primary" onClick={onRematch} disabled={rematch?.voted}>
+              {rematch?.voted ? t('Waiting {votes}/{needed}', { votes: rematch.votes, needed: rematch.needed }) : rematch && rematch.votes > 0 ? t('Rematch {votes}/{needed}', { votes: rematch.votes, needed: rematch.needed }) : t('Rematch')}
+            </button>
+          )}
+          <button type="button" onClick={share}>{shareNote ?? t('Share')}</button>
+          <button type="button" onClick={onNewGame}>{t('New game')}</button>
+          <button type="button" onClick={onHome}>{t('Home')}</button>
         </div>
       </div>
     </div>

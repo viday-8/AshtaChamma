@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
+import { t } from '../i18n';
 interface Props {
   children: ReactNode;
 }
@@ -32,21 +33,18 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.error) {
       return (
         <div role="alert" className="error-screen">
-          <h1>Something went wrong</h1>
-          <p>
-            The game hit an unexpected problem. Your saved game (if any) has
-            not been deleted.
-          </p>
+          <h1>{t('Something went wrong')}</h1>
+          <p>{t('The game hit an unexpected problem. Your saved game (if any) has not been deleted.')}</p>
           <details>
-            <summary>Technical details</summary>
+            <summary>{t('Technical details')}</summary>
             <pre>{this.state.error.message}</pre>
           </details>
           <div className="error-actions">
             <button type="button" onClick={this.handleTryAgain}>
-              Try again
+              {t('Try again')}
             </button>
             <button type="button" onClick={() => window.location.reload()}>
-              Reload page
+              {t('Reload page')}
             </button>
           </div>
         </div>

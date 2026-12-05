@@ -4,7 +4,7 @@ import { buildSeats, type SetupRequest } from '../game/playerConfig';
 import { buildTeamSeats } from '../game/teamSeats';
 import type { TeamLayout } from '../game/teamLayout';
 import type { ClientAction, GameConfig, GameState } from '../game/types';
-import type { CreateRoomResponse, ServerMessage, ClientMessage, LobbyView, OnlineSetup } from './protocol';
+import type { CreateRoomResponse, ServerMessage, ClientMessage, LobbyView, OnlineSetup, RematchView } from './protocol';
 import type { ChatEvent } from './chat';
 import type { Reaction, ReactionEvent } from '../game/reactions';
 
@@ -20,6 +20,8 @@ export interface RoomUpdate {
   waitingFor: number[];
   /** Team Up rooms: the lobby with its team layout. Absent for other rooms. */
   lobby?: LobbyView;
+  /** Online, after the game: who has voted to play again. */
+  rematch?: RematchView;
 }
 
 /**
@@ -31,6 +33,8 @@ export interface GameTransport {
   createRoom(setup: SetupRequest | OnlineSetup, name?: string): Promise<RoomInfo>;
   /** Online, Team Up lobby: moves a player to another team slot (the host can move anyone). */
   moveLobbyPlayer?(player: number, toSlot: number): void;
+  /** Online, after the game is over: votes to play again with the same players. */
+  sendRematch?(): void;
   /** Online, Team Up lobby: the host starts the game once everyone has joined. */
   startLobbyGame?(): void;
   /** Online: joins a room. A new player gives `name`; a returning player uses the stored seat token. */
@@ -324,6 +328,7 @@ export class WebSocketTransport implements GameTransport {
           claimedSeats: message.claimedSeats,
           waitingFor: message.waitingFor,
           lobby: message.lobby,
+          rematch: message.rematch,
         };
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);
@@ -397,6 +402,15 @@ export class WebSocketTransport implements GameTransport {
       return;
     }
     const message: ClientMessage = { type: 'move', player, toSlot };
+    this.socket.send(JSON.stringify(message));
+  }
+
+  sendRematch(): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      emitTo(this.errorListeners, 'Not connected to the game. Reconnecting…');
+      return;
+    }
+    const message: ClientMessage = { type: 'rematch' };
     this.socket.send(JSON.stringify(message));
   }
 

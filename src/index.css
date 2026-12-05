@@ -8,6 +8,8 @@
   --muted: #cfc5b3;
   --accent: #e9b949;
   --accent-soft: rgba(233, 185, 73, 0.18);
+  /* The colour of the chalk lines on the board (themes change it). */
+  --chalk: #f7f3ea;
   --danger: #ffb8ac;
   --glass: rgba(20, 16, 12, 0.5);
   --glass-strong: rgba(20, 16, 12, 0.7);
@@ -424,7 +426,7 @@ pre {
 
 /* ───────── Board drawing (chalk) ───────── */
 .chalk {
-  stroke: #f7f3ea;
+  stroke: var(--chalk);
   stroke-width: 2.6;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -432,14 +434,14 @@ pre {
 }
 
 .chalk-underlay {
-  stroke: #f7f3ea;
+  stroke: var(--chalk);
   stroke-width: 6;
   stroke-linecap: round;
   opacity: 0.16;
 }
 
 .chalk-outline {
-  stroke: #f7f3ea;
+  stroke: var(--chalk);
   stroke-width: 3;
   stroke-linejoin: round;
   opacity: 0.94;
@@ -447,13 +449,13 @@ pre {
 
 .cell-label {
   font-size: 10px;
-  fill: #f7f3ea;
+  fill: var(--chalk);
   opacity: 0.55;
   font-family: ui-monospace, monospace;
 }
 
 .safe-mark line {
-  stroke: #f7f3ea;
+  stroke: var(--chalk);
   stroke-width: 4;
   stroke-linecap: round;
   opacity: 0.94;
@@ -461,7 +463,7 @@ pre {
 
 .centre-ring {
   fill: none;
-  stroke: #f7f3ea;
+  stroke: var(--chalk);
   stroke-width: 3;
   stroke-dasharray: 6 4;
 }
@@ -6264,7 +6266,7 @@ body {
   width: min(100vmin, 760px);
   height: auto;
   fill: none;
-  stroke: #f7f3ea;
+  stroke: var(--chalk);
   stroke-width: 3;
   stroke-linecap: round;
   opacity: 0.9;
@@ -7372,4 +7374,636 @@ main.screen.guide .guide-nav {
     transform: none;
     min-height: 40px;
   }
+}
+
+.drawer-toggle {
+  justify-self: start;
+  margin-bottom: 0.6rem;
+}
+
+/* ───────── Game-over awards and rematch ───────── */
+.award-list {
+  list-style: none;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.5rem;
+}
+
+.award {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 12px;
+  text-align: left;
+  background: rgba(20, 16, 12, 0.55);
+  border: 1px solid var(--glass-line);
+  animation: podium-in 520ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--delay, 1s) both;
+}
+
+.award-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(242, 193, 78, 0.18);
+  color: #f2c14e;
+  font-size: 1rem;
+}
+
+.award-text {
+  display: grid;
+  min-width: 0;
+}
+
+.award-text strong {
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+}
+
+.award-text small {
+  color: var(--muted);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+
+.award-total {
+  margin: 0.6rem 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.podium-card .button-row .podium-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1d1812;
+  font-weight: 800;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .award {
+    animation: none;
+  }
+}
+
+/* Awards as tidy one-line rows, so the card stays short */
+.award-list {
+  grid-template-columns: 1fr;
+  gap: 0.35rem;
+}
+
+.award {
+  grid-template-columns: 26px 1fr;
+  padding: 0.3rem 0.55rem;
+}
+
+.award-icon {
+  width: 24px;
+  height: 24px;
+  font-size: 0.85rem;
+}
+
+.award-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.45rem;
+}
+
+/* Short screens: the places and awards get a little tighter so nothing needs scrolling */
+@media (max-height: 700px) {
+  .podium-card {
+    padding: 0.9rem 0.9rem;
+  }
+
+  .podium-title {
+    margin-bottom: 0.5rem;
+    font-size: 1.5rem;
+  }
+
+  .podium-row {
+    padding: 0.3rem 0.55rem;
+    row-gap: 0;
+  }
+
+  .podium-row.is-winner {
+    padding-block: 0.4rem;
+  }
+
+  .award-list {
+    margin-top: 0.5rem;
+  }
+
+  .award-total {
+    margin-top: 0.4rem;
+  }
+}
+
+/* The buttons stay in view at the bottom of the card, in one row, even when the places need scrolling */
+.podium-card .button-row {
+  position: sticky;
+  bottom: -1px;
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  background: linear-gradient(180deg, rgba(16, 12, 9, 0), rgba(16, 12, 9, 0.96) 35%);
+}
+
+.podium-card .button-row button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 0.5rem;
+}
+
+.podium-card .button-row button {
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+
+/* ───────── Quick phrases and the new attacks ───────── */
+.reaction-phrases {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+}
+
+.reaction-phrase {
+  min-height: 34px;
+  padding: 0 0.5rem;
+  border-radius: 10px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--glass-line);
+}
+
+.reaction-phrase:hover,
+.reaction-phrase:focus-visible {
+  background: rgba(242, 193, 78, 0.22);
+  border-color: rgba(242, 193, 78, 0.7);
+}
+
+.rx-phrase {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  font-weight: 800;
+  font-size: 0.76rem;
+  color: #fff;
+  white-space: nowrap;
+  animation: rx-pop 5s ease-out both;
+}
+
+.game-screen .seat-info .rx-phrase {
+  font-size: 0.7rem;
+  padding: 0.05rem 0.5rem;
+}
+
+.attack-banana .attack-burst {
+  background: radial-gradient(circle, #fffbd0 0%, #ffe14d 35%, rgba(255, 225, 77, 0) 70%);
+}
+
+.attack-pie .attack-burst {
+  background: radial-gradient(circle, #ffffff 0%, #fff0c2 30%, rgba(240, 200, 140, 0.55) 55%, rgba(240, 200, 140, 0) 72%);
+}
+
+.attack-confetti .attack-burst {
+  background: conic-gradient(from 0deg, #f2c14e, #d8362a, #3b82c4, #2e9e5b, #e0763a, #f2c14e);
+  -webkit-mask: radial-gradient(circle, transparent 0, transparent 18%, #000 20%, #000 60%, transparent 72%);
+  mask: radial-gradient(circle, transparent 0, transparent 18%, #000 20%, #000 60%, transparent 72%);
+}
+
+.attack-banana .attack-icon,
+.attack-pie .attack-icon,
+.attack-confetti .attack-icon {
+  animation: attack-spin 650ms linear both;
+}
+
+@keyframes attack-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(540deg);
+  }
+}
+
+/* The reactions panel opens in the middle of the screen, with room for every row on any phone */
+.reaction-panel {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  max-height: calc(100dvh - 24px);
+}
+
+.reaction-attacks {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+}
+
+.reaction-attacks .reaction-attack {
+  justify-content: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .podium-card .button-row {
+    gap: 0.3rem;
+  }
+
+  .podium-card .button-row button {
+    font-size: 0.8rem;
+    padding: 0.5rem 0.2rem;
+  }
+}
+
+/* ───────── Replay ───────── */
+.replay-link {
+  margin-top: 0.5rem;
+  background: transparent;
+  border: 1px dashed var(--glass-line);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+}
+
+.replay-overlay {
+  z-index: 90;
+}
+
+.replay-card {
+  width: min(520px, 100%);
+  max-height: calc(100dvh - 24px);
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.8rem;
+  overflow: hidden;
+}
+
+.replay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.replay-close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.replay-board {
+  width: min(100%, calc(100dvh - 230px));
+  margin-inline: auto;
+}
+
+.replay-caption {
+  margin: 0;
+  min-height: 2.6em;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.replay-controls {
+  display: grid;
+  grid-template-columns: 44px 1fr 52px;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.replay-play,
+.replay-speed {
+  min-height: 40px;
+  padding: 0;
+  border-radius: 999px;
+  font-weight: 800;
+}
+
+.replay-play {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1d1812;
+}
+
+.replay-controls input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+/* ───────── Hint, move timer, large text, colour-blind mode ───────── */
+.hint-bulb {
+  position: absolute;
+  top: -5px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  color: #f6d27a;
+  background: rgba(20, 16, 12, 0.85);
+  border: 1px solid rgba(242, 193, 78, 0.8);
+  box-shadow: 0 0 12px rgba(242, 193, 78, 0.45);
+  animation: bulb-glow 1.8s ease-in-out infinite;
+  z-index: 5;
+}
+
+.hint-bulb:hover,
+.hint-bulb:focus-visible {
+  background: rgba(242, 193, 78, 0.3);
+  color: #fff3c4;
+}
+
+/* The bulb sits just outside the name box, on the side away from the screen edge, so no layout moves */
+.game-screen .seat-info.pos-top .hint-bulb,
+.game-screen .seat-info.pos-left .hint-bulb {
+  left: calc(100% + 8px);
+}
+
+.game-screen .seat-info.pos-right .hint-bulb,
+.game-screen .seat-info.pos-bottom .hint-bulb {
+  right: calc(100% + 8px);
+}
+
+@keyframes bulb-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 6px rgba(242, 193, 78, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 16px rgba(242, 193, 78, 0.85);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hint-bulb {
+    animation: none;
+  }
+}
+
+.hint-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 31;
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(20, 16, 12, 0.94);
+  border: 1px solid rgba(242, 193, 78, 0.7);
+  color: #f6d27a;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+  animation: throw-pop 300ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+.board .coin.is-hint {
+  animation: coin-hint 0.9s ease-in-out infinite;
+}
+
+@keyframes coin-hint {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 2px rgba(246, 210, 122, 0.4));
+  }
+  50% {
+    filter: drop-shadow(0 0 9px rgba(255, 236, 160, 1)) drop-shadow(0 0 3px #fff);
+  }
+}
+
+/* The move timer: a thin bar under the current player's card that runs down */
+.game-screen .seat-info .move-timer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #f6d27a, #e9b949);
+  transform-origin: left center;
+  animation-name: move-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  pointer-events: none;
+}
+
+.game-screen .seat-info.pos-right .move-timer,
+.game-screen .seat-info.pos-bottom .move-timer {
+  transform-origin: right center;
+}
+
+@keyframes move-countdown {
+  from {
+    transform: scaleX(1);
+    background: #f6d27a;
+  }
+  75% {
+    background: #f6d27a;
+  }
+  to {
+    transform: scaleX(0);
+    background: #d8362a;
+  }
+}
+
+/* Larger text: bigger type everywhere. The game's name cards grow a little less so they never crowd the board. */
+html.large-text {
+  font-size: 118%;
+}
+
+/* The game screen has a tight layout of name cards and buttons: it grows only a little, so nothing overlaps */
+html.large-text:has(.game-screen) {
+  font-size: 106%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board .coin.is-hint,
+  .hint-toast {
+    animation: none;
+  }
+}
+
+
+/* ───────── Themes (Settings → Theme). The board, background and gold change; layouts never do. ───────── */
+html[data-theme='wood'] {
+  --chalk: #fff1d0;
+  --accent: #f0c566;
+  --accent-soft: rgba(240, 197, 102, 0.2);
+}
+
+html[data-theme='wood'] body {
+  background:
+    linear-gradient(180deg, rgba(20, 8, 0, 0.12), rgba(20, 8, 0, 0.42)),
+    repeating-linear-gradient(92deg, rgba(0, 0, 0, 0.1) 0 2px, rgba(255, 255, 255, 0) 2px 9px),
+    repeating-linear-gradient(88deg, rgba(255, 220, 160, 0.06) 0 3px, rgba(0, 0, 0, 0) 3px 17px),
+    #6b4423;
+}
+
+html[data-theme='festival'] {
+  --chalk: #ffe9a8;
+  --accent: #ffc94d;
+  --accent-soft: rgba(255, 201, 77, 0.2);
+}
+
+html[data-theme='festival'] body {
+  background:
+    radial-gradient(circle at 20% 15%, rgba(255, 201, 77, 0.22), rgba(255, 201, 77, 0) 38%),
+    radial-gradient(circle at 85% 80%, rgba(255, 120, 60, 0.2), rgba(255, 120, 60, 0) 40%),
+    linear-gradient(180deg, #5a0f1c, #2c0710);
+}
+
+html[data-theme='night'] {
+  --chalk: #dbe7ff;
+  --accent: #9cc9ff;
+  --accent-soft: rgba(156, 201, 255, 0.2);
+}
+
+html[data-theme='night'] body {
+  background:
+    radial-gradient(1.5px 1.5px at 12% 18%, #fff, transparent),
+    radial-gradient(1.5px 1.5px at 78% 12%, #fff, transparent),
+    radial-gradient(1px 1px at 40% 62%, #cfe0ff, transparent),
+    radial-gradient(1.5px 1.5px at 90% 70%, #fff, transparent),
+    radial-gradient(1px 1px at 22% 85%, #cfe0ff, transparent),
+    linear-gradient(180deg, #0c1530, #050816);
+}
+
+/* Buttons keep dark text on the gold, in every theme */
+html[data-theme] .podium-primary,
+html[data-theme] .throw-button {
+  color: #1d1812;
+}
+
+.theme-picker {
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.9rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.theme-picker legend {
+  padding: 0;
+  margin-bottom: 0.4rem;
+  font-weight: 650;
+}
+
+.theme-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 48px;
+  padding: 0.4rem 0.7rem;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.theme-chip.is-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 14px var(--accent-soft);
+}
+
+.theme-swatch {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.6);
+}
+
+.theme-chalkboard .theme-swatch {
+  background: radial-gradient(circle at 35% 30%, #4a4a4a, #151515);
+}
+
+.theme-wood .theme-swatch {
+  background: repeating-linear-gradient(90deg, #7a4d28 0 4px, #5e3a1c 4px 8px);
+}
+
+.theme-festival .theme-swatch {
+  background: radial-gradient(circle at 30% 30%, #ffc94d, #5a0f1c 70%);
+}
+
+.theme-night .theme-swatch {
+  background: radial-gradient(circle at 70% 25%, #ffffff 0 2px, transparent 3px), linear-gradient(180deg, #0c1530, #050816);
+}
+
+/* ───────── Practice lessons ───────── */
+.practice-card {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.9rem;
+  border-radius: 16px;
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+}
+
+.practice-card h2 {
+  margin: 0;
+}
+
+.practice-board {
+  width: min(100%, 440px, 46dvh);
+  margin-inline: auto;
+}
+
+.practice-throw,
+.practice-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.practice-numbers .seq {
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 193, 78, 0.7);
+  color: #f6d27a;
+  font-weight: 800;
+}
+
+.practice-result {
+  margin: 0;
+}
+
+.practice-praise {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border-radius: 12px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.practice-praise.is-done {
+  background: rgba(46, 158, 91, 0.2);
+  border: 1px solid rgba(46, 158, 91, 0.6);
+}
+
+/* The lesson buttons stay at the bottom of the screen while the lesson scrolls */
+.practice .guide-nav {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  padding: 0.6rem 0 calc(0.4rem + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, rgba(10, 8, 6, 0), rgba(10, 8, 6, 0.92) 40%);
 }

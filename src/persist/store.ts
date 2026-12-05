@@ -87,11 +87,35 @@ export function clearHistory(): void {
   remove(HISTORY_KEY);
 }
 
+export type ThemeName = 'chalkboard' | 'wood' | 'festival' | 'night';
+export const THEMES: { name: ThemeName; label: string }[] = [
+  { name: 'chalkboard', label: 'Chalkboard' },
+  { name: 'wood', label: 'Wooden board' },
+  { name: 'festival', label: 'Festival' },
+  { name: 'night', label: 'Night' },
+];
+
 export interface Settings {
   botDelayMs: number;
   defaultTestMode: boolean;
   defaultBotLevel: BotLevel;
   animate: boolean;
+  /** Game sounds (see ui/sound.ts). */
+  sound: boolean;
+  /** A short phone buzz on throws, kills and your turn. */
+  vibration: boolean;
+  /** Colour-blind-safe seat colours. */
+  colorBlind: boolean;
+  /** Bigger text. */
+  largeText: boolean;
+  /** The language of the game's text. */
+  language: 'en' | 'te' | 'hi';
+  /** The look of the board and background. */
+  theme: ThemeName;
+  /** Show the Hint button when there is a choice of move. */
+  hints: boolean;
+  /** Seconds a player has to move before a move is played for them; 0 = no limit. */
+  moveTimer: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -99,6 +123,14 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultTestMode: true,
   defaultBotLevel: 'mixed',
   animate: true,
+  sound: true,
+  vibration: true,
+  colorBlind: false,
+  largeText: false,
+  hints: true,
+  moveTimer: 0,
+  theme: 'chalkboard',
+  language: 'en',
 };
 
 export function loadSettings(): Settings {

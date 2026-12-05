@@ -28,6 +28,8 @@ export interface BoardProps {
   /** Show the numbered route of one seat. */
   routeSeat?: number | null;
   selectedCoinId?: string | null;
+  /** The coin the Hint button suggests moving: it pulses. */
+  hintCoinId?: string | null;
   /** Coins the current player may move (click to move). Values are the badge text. */
   legal?: Record<string, string>;
   onCoinClick?: (coinId: string) => void;
@@ -183,6 +185,7 @@ export function Board({
   displayIndex,
   routeSeat = null,
   selectedCoinId = null,
+  hintCoinId = null,
   legal = {},
   onCoinClick,
   showSafeMarks = true,
@@ -367,7 +370,7 @@ export function Board({
         return (
           <g
             key={coin.id}
-            className={`coin${isSelected ? ' is-selected' : ''}${isLegal ? ' is-legal' : ''}`}
+            className={`coin${isSelected ? ' is-selected' : ''}${isLegal ? ' is-legal' : ''}${hintCoinId === coin.id ? ' is-hint' : ''}`}
             style={{ transform: `translate(${at.x}px, ${at.y}px)` }}
             role={clickable ? 'button' : 'img'}
             tabIndex={clickable ? 0 : -1}

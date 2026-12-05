@@ -6,7 +6,10 @@ import { Board, type BoardSeat } from '../Board';
 import { SAFE_CELLS_VERIFIED } from '../../game/boardConfig';
 import { PLAYER_1_PATH, ROUTE_LENGTH, routeForSide, validateRoute } from '../../game/pathConfig';
 import { SEAT_SIDES } from '../../game/playerConfig';
-import { clearHistory, loadHistory, loadSettings, saveSettings, type Settings } from '../../persist/store';
+import { applyFeedbackSettings, play } from '../sound';
+import { applyAccessibility } from '../accessibility';
+import { LANGUAGES, setLanguage, t } from '../../i18n';
+import { clearHistory, loadHistory, loadSettings, saveSettings, THEMES, type Settings } from '../../persist/store';
 import { HOME_SIDES } from '../../game/boardConfig';
 
 /* ── Home-screen icons (inline, no dependency) ── */
@@ -151,15 +154,15 @@ export function HomeScreen(props: {
           Chintapikkala Aata
           <span className="telugu" lang="te">చింతపిక్కల ఆట</span>
         </h1>
-        <p className="hero-lead">Seven seeds, a chalk board and a throw that decides everything.</p>
-        <LiveCount count={props.liveTotal} text={(n) => `${n} ${n === 1 ? 'player' : 'players'} in play now`} />
+        <p className="hero-lead">{t('Seven seeds, a chalk board and a throw that decides everything.')}</p>
+        <LiveCount count={props.liveTotal} text={(n) => t(n === 1 ? '{n} player in play now' : '{n} players in play now', { n })} />
         <div className="banner-start">
           <button type="button" className="btn-primary start-big" onClick={props.onStart}>
-            <span className="btn-icon">{Icon.play}</span> Pass and play
+            <span className="btn-icon">{Icon.play}</span> {t('Pass and play')}
           </button>
           {props.canContinue && (
             <button type="button" className="btn-glass" onClick={props.onContinue}>
-              <span className="btn-icon">{Icon.resume}</span> Continue game
+              <span className="btn-icon">{Icon.resume}</span> {t('Continue game')}
             </button>
           )}
         </div>
@@ -168,19 +171,19 @@ export function HomeScreen(props: {
       <nav className="home-choices" aria-label="More choices">
         <button type="button" className="choice" onClick={props.onOnline}>
           <span className="choice-icon">{Icon.online}</span>
-          <span className="choice-label">Play online</span>
+          <span className="choice-label">{t('Play online')}</span>
         </button>
         <button type="button" className="choice" onClick={props.onGuide}>
           <span className="choice-icon"><span className="icon-glyph">?</span></span>
-          <span className="choice-label">How to play</span>
+          <span className="choice-label">{t('How to play')}</span>
         </button>
         <button type="button" className="choice" onClick={props.onTeamUp}>
           <span className="choice-icon">{Icon.team}</span>
-          <span className="choice-label">Team Up</span>
+          <span className="choice-label">{t('Team Up')}</span>
         </button>
         <button type="button" className="choice" onClick={props.onSettings}>
           <span className="choice-icon">{Icon.settings}</span>
-          <span className="choice-label">Settings</span>
+          <span className="choice-label">{t('Settings')}</span>
         </button>
       </nav>
     </main>
@@ -336,21 +339,84 @@ export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devIt
     const next = { ...settings, ...patch };
     setSettings(next);
     saveSettings(next);
+    applyFeedbackSettings(next);
+    applyAccessibility(next);
+    setLanguage(next.language);
+    if (patch.sound) play('tap');
   };
   return (
     <main className="screen">
-      <h1>Settings</h1>
+      <h1>{t('Settings')}</h1>
+      <fieldset className="theme-picker language-picker">
+        <legend>{t('Language')}</legend>
+        {LANGUAGES.map((l) => (
+          <button
+            key={l.code}
+            type="button"
+            lang={l.code}
+            className={`theme-chip${settings.language === l.code ? ' is-on' : ''}`}
+            aria-pressed={settings.language === l.code}
+            onClick={() => update({ language: l.code })}
+          >
+            {l.label}
+          </button>
+        ))}
+      </fieldset>
+      <fieldset className="theme-picker">
+        <legend>{t('Theme')}</legend>
+        {THEMES.map((th) => (
+          <button
+            key={th.name}
+            type="button"
+            className={`theme-chip theme-${th.name}${settings.theme === th.name ? ' is-on' : ''}`}
+            aria-pressed={settings.theme === th.name}
+            onClick={() => update({ theme: th.name })}
+          >
+            <span className="theme-swatch" aria-hidden="true" />
+            {t(th.label)}
+          </button>
+        ))}
+      </fieldset>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.sound} onChange={(e) => update({ sound: e.target.checked })} />{' '}
+        {t('Game sounds')}
+      </label>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.vibration} onChange={(e) => update({ vibration: e.target.checked })} />{' '}
+        {t('Vibration on phones')}
+      </label>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.hints} onChange={(e) => update({ hints: e.target.checked })} />{' '}
+        {t('Hint button')}
+      </label>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.colorBlind} onChange={(e) => update({ colorBlind: e.target.checked })} />{' '}
+        {t('Colour-blind friendly colours')}
+      </label>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.largeText} onChange={(e) => update({ largeText: e.target.checked })} />{' '}
+        {t('Larger text')}
+      </label>
+      <label className="checkbox">
+        {t('Move timer')}{' '}
+        <select value={settings.moveTimer} onChange={(e) => update({ moveTimer: Number(e.target.value) })} aria-label="Move timer">
+          <option value={0}>{t('Off')}</option>
+          <option value={20}>{t('20 seconds')}</option>
+          <option value={30}>{t('30 seconds')}</option>
+          <option value={45}>{t('45 seconds')}</option>
+        </select>
+      </label>
       <label className="checkbox">
         <input type="checkbox" checked={settings.animate} onChange={(e) => update({ animate: e.target.checked })} />{' '}
-        Animate coin moves
+        {t('Animate coin moves')}
       </label>
       <label className="checkbox">
         <input type="checkbox" checked={settings.defaultTestMode} onChange={(e) => update({ defaultTestMode: e.target.checked })} />{' '}
-        Test mode on by default
+        {t('Test mode on by default')}
       </label>
       {devItems}
       <div className="button-row">
-        <button type="button" onClick={onBack}>Back</button>
+        <button type="button" onClick={onBack}>{t('Back')}</button>
       </div>
     </main>
   );

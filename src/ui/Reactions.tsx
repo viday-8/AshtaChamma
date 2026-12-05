@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { ATTACKS, EMOJI_REACTIONS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
+import { ATTACKS, EMOJI_REACTIONS, PHRASES, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
 import { THROW_VALUES } from '../game/seedEngine';
+import { t } from '../i18n';
 
 /** The reactions button on a name card, and the panel it opens: emoji, a number needed, and attacks. */
 export function ReactionTray({
   armed,
   onSend,
   onArm,
+  direct = false,
 }: {
   /** The attack waiting for a target, if any (it is highlighted). */
   armed: AttackKind | null;
   onSend: (reaction: Reaction) => void;
   onArm: (kind: AttackKind) => void;
+  /** Two players: an attack goes straight to the opponent, so there is nothing to pick. */
+  direct?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -27,7 +31,7 @@ export function ReactionTray({
   return (
     <div className="reaction-tray" onClick={stop}>
       <button type="button" className="reaction-toggle" aria-label="Reactions" aria-expanded={open} title="Send a reaction" onClick={() => setOpen((o) => !o)}>
-        React
+        {t('React')}
       </button>
       {open &&
         createPortal(
@@ -42,14 +46,21 @@ export function ReactionTray({
             ))}
           </div>
           <div className="reaction-row reaction-need">
-            <span className="reaction-label">I need</span>
+            <span className="reaction-label">{t('I need')}</span>
             {THROW_VALUES.map((n) => (
               <button key={n} type="button" className="reaction-num" aria-label={`I need ${n}`} onClick={() => { onSend({ kind: 'need', value: n }); setOpen(false); }}>
                 {n}
               </button>
             ))}
           </div>
-          <div className="reaction-row">
+          <div className="reaction-row reaction-phrases">
+            {PHRASES.map((text, index) => (
+              <button key={text} type="button" className="reaction-phrase" onClick={() => { onSend({ kind: 'phrase', index }); setOpen(false); }}>
+                {t(text)}
+              </button>
+            ))}
+          </div>
+          <div className="reaction-row reaction-attacks">
             {ATTACKS.map((a) => (
               <button
                 key={a.kind}
@@ -58,11 +69,11 @@ export function ReactionTray({
                 aria-pressed={armed === a.kind}
                 onClick={() => { onArm(a.kind); setOpen(false); }}
               >
-                {a.icon} {a.label}
+                {a.icon} {t(a.label)}
               </button>
             ))}
           </div>
-          <p className="reaction-hint">Attacks fly at another player's name: pick one, then tap the player.</p>
+          <p className="reaction-hint">{direct ? t('Attacks fly straight at your opponent.') : t("Attacks fly at another player's name: pick one, then tap the player.")}</p>
         </div>
                 </>,
           document.body,
@@ -78,7 +89,8 @@ export function ReactionBadges({ items }: { items: ReactionEvent[] }) {
     <div className="reaction-badges" aria-live="polite">
       {items.map((item) => {
         const r = item.reaction;
-        if (r.kind === 'need') return <span key={item.id} className="rx-need">I need {r.value}</span>;
+        if (r.kind === 'need') return <span key={item.id} className="rx-need">{t('I need {n}', { n: r.value })}</span>;
+        if (r.kind === 'phrase') return <span key={item.id} className="rx-phrase">{t(PHRASES[r.index] ?? '')}</span>;
         if (r.kind === 'emoji') return <span key={item.id} className="rx-emoji">{r.emoji}</span>;
         return <span key={item.id} className="rx-emoji">{attackIcon(r.attack)}</span>;
       })}

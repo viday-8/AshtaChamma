@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 
+import { t } from '../i18n';
 /** The home icon (a small house). */
 export function HomeIcon() {
   return (
@@ -19,22 +20,22 @@ export function ScreenBar({ onHome, dev }: { onHome: () => void; dev?: ReactNode
   const [open, setOpen] = useState(false);
   return (
     <div className="screen-bar">
-      <button type="button" className="icon-round home-btn" aria-label="Home" title="Home" onClick={onHome}>
+      <button type="button" className="icon-round home-btn" aria-label={t('Home')} title={t('Home')} onClick={onHome}>
         <span className="icon-svg"><HomeIcon /></span>
       </button>
       <div className="home-menu-wrap">
         <button
           type="button"
           className="icon-round"
-          aria-label="Menu"
+          aria-label={t('Menu')}
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
         >
           <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>
         </button>
         {open && (
-          <nav className="home-menu" aria-label="More">
-            <button type="button" onClick={() => { setOpen(false); onHome(); }}>Home</button>
+          <nav className="home-menu" aria-label={t('More')}>
+            <button type="button" onClick={() => { setOpen(false); onHome(); }}>{t('Home')}</button>
             {dev}
           </nav>
         )}

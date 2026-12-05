@@ -9,7 +9,13 @@ export const ATTACKS = [
   { kind: 'bomb', icon: '💣', label: 'Bomb' },
   { kind: 'gift', icon: '🎁', label: 'Gift' },
   { kind: 'snowball', icon: '❄️', label: 'Snowball' },
+  { kind: 'banana', icon: '🍌', label: 'Banana peel' },
+  { kind: 'pie', icon: '🥧', label: 'Pie' },
+  { kind: 'confetti', icon: '🎊', label: 'Confetti' },
 ] as const;
+
+/** Quick phrases: one tap says it. Short, friendly and the same for everyone (no typing, nothing to moderate). */
+export const PHRASES = ['Nice one!', 'Oh no!', 'Hurry up!', 'Well played!', 'So close!', 'Lucky!', 'Ouch!', 'My turn!'] as const;
 
 export type AttackKind = (typeof ATTACKS)[number]['kind'];
 
@@ -23,6 +29,8 @@ export const REACTION_SHOW_MS = 5000;
 export type Reaction =
   | { kind: 'emoji'; emoji: string }
   | { kind: 'need'; value: number }
+  /** A quick phrase, by its place in PHRASES. */
+  | { kind: 'phrase'; index: number }
   | { kind: 'attack'; attack: AttackKind; target: number };
 
 /** A reaction as every player sees it. `seat` is who sent it. */
@@ -39,6 +47,7 @@ export function isReaction(value: unknown, seatCount: number): value is Reaction
   const r = value as Record<string, unknown>;
   if (r.kind === 'emoji') return typeof r.emoji === 'string' && (EMOJI_REACTIONS as readonly string[]).includes(r.emoji);
   if (r.kind === 'need') return Number.isInteger(r.value) && (r.value as number) >= NEED_MIN && (r.value as number) <= NEED_MAX;
+  if (r.kind === 'phrase') return Number.isInteger(r.index) && (r.index as number) >= 0 && (r.index as number) < PHRASES.length;
   if (r.kind === 'attack') {
     const known = ATTACKS.some((a) => a.kind === r.attack);
     return known && Number.isInteger(r.target) && (r.target as number) >= 0 && (r.target as number) < seatCount;

@@ -21,6 +21,15 @@ export const SEAT_SIDES: Readonly<Record<SeatCount, readonly HomeSide[]>> = {
 
 export const SEAT_COLORS: readonly string[] = ['#b03a2e', '#1f618d', '#1e8449', '#b9770e'];
 
+const STANDARD_COLORS = ['#b03a2e', '#1f618d', '#1e8449', '#b9770e'];
+/** Colours that stay apart for people with red-green or blue-yellow colour blindness (Okabe-Ito). */
+const COLOUR_BLIND_COLORS = ['#d55e00', '#0072b2', '#009e73', '#cc79a7'];
+
+/** Switches the four seat colours to the colour-blind-safe set (or back). Coins also keep a different shape per seat. */
+export function setColourBlindPalette(on: boolean): void {
+  (SEAT_COLORS as string[]).splice(0, 4, ...(on ? COLOUR_BLIND_COLORS : STANDARD_COLORS));
+}
+
 export interface SeatConfig {
   seat: number; // 0-based index into the turn order
   name: string;

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { t } from '../i18n';
 
 export interface ConfirmDialogProps {
   title: string;
@@ -39,14 +40,14 @@ export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = 'Can
         aria-describedby="confirm-message"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 id="confirm-title">{title}</h2>
-        <p id="confirm-message">{message}</p>
+        <h2 id="confirm-title">{t(title)}</h2>
+        <p id="confirm-message">{t(message)}</p>
         <div className="button-row">
           <button type="button" ref={cancelRef} onClick={onCancel}>
-            {cancelLabel}
+            {t(cancelLabel)}
           </button>
           <button type="button" className={danger ? 'confirm-danger' : 'confirm-ok'} onClick={onConfirm}>
-            {confirmLabel}
+            {t(confirmLabel)}
           </button>
         </div>
       </div>

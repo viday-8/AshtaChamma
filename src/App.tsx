@@ -6,14 +6,20 @@ import { LocalTeamSetup } from './ui/screens/TeamBoard';
 import type { TeamLayout } from './game/teamLayout';
 import { BoardPreviewScreen, HistoryScreen, HomeScreen, RulesScreen, SettingsScreen } from './ui/screens/InfoScreens';
 import { HowToPlayGuide } from './ui/screens/HowToPlayGuide';
+import { PracticeScreen } from './ui/screens/PracticeScreen';
 import { TeamUpChoice } from './ui/screens/TeamUpChoice';
 import { AboutScreen } from './ui/screens/AboutScreen';
+import { createGame } from './game/gameEngine';
+import type { GameConfig } from './game/types';
 import { LocalGameTransport, recallRoomToken, WebSocketTransport, type GameTransport } from './net/transport';
 import { usePresenceCounts } from './net/presence';
 import { clearGame, loadGame, loadSettings, rememberNames, saveSettings, type Settings } from './persist/store';
 import type { SetupRequest } from './game/playerConfig';
 import type { OnlineSetup } from './net/protocol';
 import { DevItems } from './ui/DevMenu';
+import { applyFeedbackSettings, bindAudioUnlock } from './ui/sound';
+import { applyAccessibility } from './ui/accessibility';
+import { setLanguage, useLanguage } from './i18n';
 import { ScreenBar } from './ui/ScreenBar';
 import { GAME_EXIT_MS, withViewTransition } from './ui/viewTransition';
 
@@ -39,6 +45,7 @@ type Screen =
   | { name: 'rules' }
   | { name: 'about' }
   | { name: 'guide' }
+  | { name: 'practice' }
   | { name: 'settings' }
   | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; inviteLink: string | null; presencePlayers?: number };
 
@@ -52,8 +59,19 @@ function inviteLink(roomId: string): string {
 }
 
 export default function App() {
+  useLanguage(); // draw everything again when the language changes
   const [screen, setScreen] = useState<Screen>(() => (roomFromUrl() ? { name: 'online' } : { name: 'home' }));
-  const [settings, setSettings] = useState<Settings>(() => loadSettings());
+  const [settings, setSettings] = useState<Settings>(() => {
+    const saved = loadSettings();
+    setLanguage(saved.language ?? 'en'); // the first screen is already in the chosen language
+    return saved;
+  });
+  useEffect(() => {
+    applyFeedbackSettings(settings);
+    applyAccessibility(settings);
+    setLanguage(settings.language ?? 'en');
+    bindAudioUnlock();
+  }, [settings]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** Live player counts from the room server (null when it cannot be reached). */
@@ -97,6 +115,22 @@ export default function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start the game.');
     }
+  };
+
+  /** Rematch on this device: the same players and rules, a fresh board. */
+  const [gameKey, setGameKey] = useState(0);
+  const rematch = (config: GameConfig) => {
+    clearGame();
+    const transport = new LocalGameTransport({ state: createGame(config), allowTestThrows: config.allowTestThrows });
+    setGameKey((k) => k + 1);
+    setScreen((current) => ({
+      name: 'game',
+      transport,
+      mode: 'local',
+      mySeat: null,
+      inviteLink: null,
+      presencePlayers: current.name === 'game' ? current.presencePlayers : undefined,
+    }));
   };
 
   const continueLocal = () => {
@@ -306,13 +340,17 @@ export default function App() {
           onBack={home}
           onRules={() => navigate({ name: 'rules' })}
           onStart={() => navigate({ name: 'setup' })}
+          onPractice={() => navigate({ name: 'practice' })}
         />
       );
+    case 'practice':
+      return <PracticeScreen onBack={home} onGuide={() => navigate({ name: 'guide' })} onStart={() => navigate({ name: 'setup' })} />;
     case 'settings':
       return <SettingsScreen onBack={home} devItems={devItems} />;
     case 'game':
       return (
         <GameScreen
+          key={gameKey}
           transport={screen.transport}
           mode={screen.mode}
           mySeat={screen.mySeat}
@@ -320,6 +358,7 @@ export default function App() {
           inviteLink={screen.inviteLink}
           onHome={home}
           onNewGame={newGame}
+          onRematch={screen.mode === 'local' ? rematch : undefined}
           leaving={gameLeaving}
           apiBase={API_BASE}
           presencePlayers={screen.presencePlayers}
