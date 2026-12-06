@@ -7,6 +7,11 @@ import { rotatePoint } from '../boardGeometry';
 import type { GameTransport, RoomUpdate } from '../../net/transport';
 import { applyFeedbackSettings, play as playSound } from '../sound';
 import { t } from '../../i18n';
+import { openFeedback } from '../FeedbackDialog';
+import { track } from '../../diagnostics/analytics';
+import { recordFinishedGame } from '../../account/account';
+import { anonymiseLine, describeGame, describeOptions, describeSituation, recordStep, setSnapshotProvider } from '../../diagnostics/stepLog';
+import { setReportContext } from '../../diagnostics/report';
 import { useGameSounds } from '../useGameSounds';
 import { legalOptions } from '../../game/movementEngine';
 import { chooseBotAction, chooseBotThrow } from '../../game/botEngine';
@@ -282,15 +287,17 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     if (liveState.phase === 'GAME_OVER') {
       if (!savedOverGameRef.current) {
         savedOverGameRef.current = true;
-        appendHistory({
+        const entry = {
           id: `${Date.now()}`,
           finishedAt: liveState.finishedAt ?? new Date().toISOString(),
           winnerName: liveState.config.seats[liveState.winner ?? 0]?.name ?? 'Unknown',
           seatNames: liveState.config.seats.map((s) => s.name),
           captures: liveState.captures,
           turns: liveState.turnNumber,
-          mode: 'local',
-        });
+          mode: 'local' as const,
+        };
+        appendHistory(entry);
+        recordFinishedGame(entry); // a signed-in player's history follows the account
         clearGame();
       }
     } else {
@@ -593,6 +600,51 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     });
   }, [liveState?.version]);
 
+  // What the game decided, kept as steps for a bug report; and the game itself, for a report sent from here.
+  const lastLoggedLine = useRef<string | null>(null);
+  useEffect(() => {
+    if (!liveState) return;
+    const fresh: string[] = [];
+    for (let i = liveState.log.length - 1; i >= 0 && fresh.length < 8; i--) {
+      const text = liveState.log[i].text;
+      if (text === lastLoggedLine.current) break;
+      fresh.unshift(text);
+    }
+    lastLoggedLine.current = liveState.log[liveState.log.length - 1]?.text ?? null;
+    for (const line of fresh) recordStep('result', anonymiseLine(line, liveState));
+    if (liveState.phase === 'AWAIT_MOVE') {
+      recordStep('decision', `Seat ${liveState.currentSeat + 1} must choose a move`, `${describeSituation(liveState)}. Options: ${describeOptions(legalOptions(liveState, liveState.currentSeat))}`);
+    } else if (liveState.phase === 'AWAIT_THROW') {
+      recordStep('decision', `Seat ${liveState.currentSeat + 1} is to throw`, describeSituation(liveState));
+    }
+  }, [liveState?.version]);
+  useEffect(() => {
+    setReportContext({ mode });
+    setSnapshotProvider(() => (liveState ? describeGame(liveState) : null));
+    return () => setSnapshotProvider(null);
+  }, [liveState, mode]);
+
+  // Anonymous counts for the dashboard: a game started, a game finished.
+  const countedStart = useRef(false);
+  const countedOver = useRef(false);
+  useEffect(() => {
+    if (!liveState) return;
+    const fresh = liveState.turnNumber <= 1 && liveState.log.length <= 1;
+    const info = { mode, players: liveState.config.seats.length, humans: liveState.config.seats.filter((s) => s.kind === 'human').length };
+    if (fresh) {
+      countedOver.current = false;
+      if (!countedStart.current) {
+        countedStart.current = true;
+        track('game_start', info);
+      }
+    }
+    if (liveState.phase === 'GAME_OVER' && !countedOver.current) {
+      countedOver.current = true;
+      countedStart.current = false;
+      track('game_over', { ...info, turns: liveState.turnNumber });
+    }
+  }, [liveState?.version]);
+
   useGameSounds({
     state,
     mode,
@@ -680,6 +732,17 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   const send = (action: Parameters<GameTransport['sendMove']>[0]) => {
     setError(null);
+    recordStep(
+      'action',
+      action.type === 'THROW'
+        ? 'Pressed Throw'
+        : action.type === 'MOVE'
+          ? `Chose to move ${Number(action.coinId.split('-c')[1] ?? 0) + 1 > 0 ? `coin ${Number(action.coinId.split('-c')[1] ?? 0) + 1}` : 'a coin'} with ${action.value ?? '?'}`
+          : action.type === 'ENTER'
+            ? `Chose to draw coins with ${action.value ?? '?'}`
+            : action.type,
+      `${describeSituation(state)}${state.phase === 'AWAIT_MOVE' ? `. Options were: ${describeOptions(legalOptions(state, state.currentSeat))}` : ''}`,
+    );
     transport.sendMove(action, state.version);
   };
 
@@ -1031,6 +1094,10 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
               <li key={`${state.log.length}-${i}`}>{entry.text}</li>
             ))}
           </ol>
+          <div className="button-row">
+            <button type="button" onClick={() => openFeedback('report')}>{t('Report a problem')}</button>
+            <button type="button" onClick={() => openFeedback('suggestion')}>{t('Suggest an idea')}</button>
+          </div>
           <div className="button-row">
             <button type="button" onClick={goHome}>{t('Home')}</button>
             {mode === 'local' && (

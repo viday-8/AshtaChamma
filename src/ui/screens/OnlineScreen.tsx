@@ -17,6 +17,8 @@ export interface OnlineEntryProps {
   error: string | null;
   /** 'standard' for Play online; 'team' for Team Up online (creates a team room). */
   mode: 'standard' | 'team';
+  /** A name to start with (the signed-in player's display name). */
+  defaultName?: string;
   onCreate: (setup: OnlineSetup, name: string) => void;
   onJoin: (code: string, name: string) => void;
   onBack: () => void;
@@ -24,10 +26,10 @@ export interface OnlineEntryProps {
 
 const CODE_LENGTH = 6;
 
-export function OnlineEntry({ initialCode, busy, error, mode, onCreate, onJoin, onBack }: OnlineEntryProps) {
+export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', onCreate, onJoin, onBack }: OnlineEntryProps) {
   const [step, setStep] = useState<EntryStep>(initialCode ? 'join' : 'choose');
   const [code, setCode] = useState((initialCode ?? '').toUpperCase());
-  const [name, setName] = useState('');
+  const [name, setName] = useState(defaultName);
   const cleanName = cleanPlayerName(name);
   const cleanCode = code.replace(/[^A-Z2-9]/g, '');
   const [setup, setSetup] = useState<OnlineSetup | null>(null);

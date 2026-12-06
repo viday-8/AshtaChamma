@@ -108,6 +108,8 @@ export interface Settings {
   colorBlind: boolean;
   /** Bigger text. */
   largeText: boolean;
+  /** Share anonymous usage counts (no names or chat) so the game can be improved. */
+  analytics: boolean;
   /** The language of the game's text. */
   language: 'en' | 'te' | 'hi';
   /** The look of the board and background. */
@@ -131,6 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
   moveTimer: 0,
   theme: 'chalkboard',
   language: 'en',
+  analytics: true,
 };
 
 export function loadSettings(): Settings {

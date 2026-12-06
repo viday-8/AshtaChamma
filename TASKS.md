@@ -367,3 +367,72 @@ independent.
   screen-reader labels. Untranslated text shows in English.
 - **Manual test:** switch to each language: Home, Settings and a game show the new language, nothing overlaps,
   the choice is kept after a refresh. Ask a native speaker to check the wording.
+
+## Phase 4: Admin login, analytics, reports and suggestions (implemented; awaiting manual test)
+
+#### [~] 4.1 Admin account
+- One admin account, set up on your computer with `npm run admin:setup` (asks for a username and password;
+  stores only a salted hash as server secrets, never the password; writes `server/.dev.vars` for local dev and,
+  if you say yes, runs `wrangler secret put` for the live site). The person icon on Home → Log in. The Profile
+  screen shows the account; adding an email and changing the password there comes later.
+- **Manual test:** run `npm run admin:setup`, then `npm run api:dev` and `npm run dev`. Log in with a wrong
+  password (refused), then the right one (Analytics opens). After 5 wrong tries the login locks for 5 minutes.
+
+#### [~] 4.2 Analytics dashboard
+- Admin-only. Overview: people (new and returning), visits, games started and finished, errors, busiest hour,
+  visits/games/errors over time, arrivals by hour, game modes, devices, languages, screens, and who is playing
+  right now. Errors tab groups errors. Range: 24 hours, 7 or 30 days. Refreshes every 30 seconds.
+- Players can switch off "Share anonymous usage" in Settings. No names or chat are ever sent.
+- **Manual test:** play a game, then open Analytics: your visit and game appear. Hover a chart for exact numbers.
+
+#### [~] 4.3 Report a problem
+- Report a problem (person icon, game menu, or the error screen) asks what went wrong and sends it with the last
+  20 steps (screen opened, options offered, move chosen, how the game answered), a snapshot of the game and the
+  device. The player can read what will be sent first. Names are replaced by Seat 1, Seat 2...
+- In Analytics → Reports: step-by-step view, status (New/Seen/Done), and "Copy for fixing" (plain text to paste).
+- **Manual test:** in a game press Throw, open Menu → Report a problem, write a sentence, Send. It appears in
+  Reports with the steps; "Copy for fixing" copies a readable write-up.
+
+#### [~] 4.4 Suggestions
+- Suggest an idea (same menus) with a category. Analytics → Suggestions lists them with filters and status.
+- **Manual test:** send an idea; it shows in Suggestions; mark it Seen then Done.
+
+## Phase 5: Accounts, profile and Google sign-in (implemented; awaiting manual test)
+
+Setup for Google sign-in (one time, done by the owner):
+1. In Google Cloud Console, create an OAuth client of type "Web application". Add the site address as an
+   Authorized redirect URI, with a trailing slash (for example `https://vgame.example.com/` and, for testing,
+   `http://localhost:5173/`). The app asks Google for the `openid email` scope only.
+2. Give the room server the client id (it is public, not a secret): in `server/wrangler.toml` uncomment `[vars]`
+   and set `GOOGLE_CLIENT_ID`, or set it in the Cloudflare dashboard. For local testing put
+   `GOOGLE_CLIENT_ID=...` in `server/.dev.vars`.
+3. Until the client id is set, nothing changes: there is no Google button and no welcome question.
+
+#### [~] 5.1 Guest and welcome
+- First visit (and a shared invite link) asks once: Continue with Google, or Continue as guest. Guests play
+  everything; their history stays on the device. The choice is remembered.
+- **Manual test:** open the site in a private window: the question shows; choose guest; reload: it does not
+  come back. Play a game as a guest.
+
+#### [~] 5.2 Google sign-in (email only)
+- The sign-in checks Google's signed token on the server (signature, app, expiry, one-time nonce) and keeps
+  only the verified email. No name or picture is requested or stored.
+- **Manual test:** Continue with Google, pick an account: you return signed in. Log out and sign in again: the
+  same account (same profile and history).
+
+#### [~] 5.3 Profile
+- Profile: a picture the player chooses (made small in the browser), a display name (other players see it; it
+  is not the login name), an optional contact email, the login name, and Google linking. The display name
+  fills the first name box when starting a game. "Delete my account" removes the account and its history.
+- **Manual test:** add a picture and a display name, Save, refresh: they stay and show on the account button.
+
+#### [~] 5.4 Game history on the account
+- Finished games of a signed-in player are saved to the account; games already on the device are added at
+  sign-in. History shows "Saved to your account".
+- **Manual test:** sign in, finish a game, sign in on another device: the game is in the history there.
+
+#### [~] 5.5 Admin account
+- The admin signs in with the username and password (Sign in → Admin login) and has the same Profile. Linking
+  Google from the admin profile lets the same Google email open the admin account later.
+- `server/.dev.vars` on this computer holds only the salted password hash for local testing. For the live site
+  run `npm run admin:setup` and answer y.

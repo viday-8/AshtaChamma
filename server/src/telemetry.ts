@@ -1,0 +1,430 @@
+import {
+  EVENT_TYPES,
+  SUGGESTION_CATEGORIES,
+  type AppEvent,
+  type BugReport,
+  type EventValue,
+  type ItemStatus,
+  type ReportStep,
+  type StoredEvent,
+  type StoredReport,
+  type StoredSuggestion,
+  type SuggestionInput,
+  type Summary,
+  type SummaryRange,
+} from '../../src/net/telemetryTypes';
+
+/* ───────── Checking what arrives. The server never trusts the app. ───────── */
+
+const ID = /^[A-Za-z0-9-]{8,64}$/;
+/** The only facts an event may carry. Anything else is dropped. */
+const EVENT_KEYS = ['mode', 'players', 'humans', 'lang', 'device', 'theme', 'screen', 'message', 'source', 'turns', 'finished', 'viewport'];
+const REPORT_ENV_KEYS = ['version', 'language', 'theme', 'device', 'viewport', 'userAgent', 'screen', 'mode', 'sound', 'online', 'timeZone', 'sentAt'];
+const STEP_KINDS = ['screen', 'decision', 'action', 'result', 'error', 'setting', 'info'];
+
+function clip(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.slice(0, max) : '';
+}
+
+function cleanData(raw: unknown, allowed: readonly string[], maxText: number): Record<string, EventValue> {
+  const out: Record<string, EventValue> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!allowed.includes(key)) continue;
+    if (typeof value === 'string') out[key] = value.slice(0, maxText);
+    else if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
+    else if (typeof value === 'boolean') out[key] = value;
+  }
+  return out;
+}
+
+export function validateEvent(raw: unknown): AppEvent | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const e = raw as Record<string, unknown>;
+  const type = EVENT_TYPES.find((t) => t === e.type);
+  if (!type || typeof e.visitor !== 'string' || typeof e.session !== 'string') return null;
+  if (!ID.test(e.visitor) || !ID.test(e.session)) return null;
+  return { type, visitor: e.visitor, session: e.session, data: cleanData(e.data, EVENT_KEYS, 160) };
+}
+
+function cleanStep(raw: unknown, index: number): ReportStep | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Record<string, unknown>;
+  const kind = STEP_KINDS.find((k) => k === s.kind);
+  const text = clip(s.text, 400);
+  if (!kind || !text) return null;
+  const detail = clip(s.detail, 1500);
+  return {
+    n: Number.isInteger(s.n) ? (s.n as number) : index + 1,
+    at: Number.isFinite(s.at) ? Math.max(0, Math.round(s.at as number)) : 0,
+    kind: kind as ReportStep['kind'],
+    text,
+    ...(detail ? { detail } : {}),
+  };
+}
+
+export function validateReport(raw: unknown): BugReport | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const issue = clip(r.issue, 2000).trim();
+  if (issue.length < 3) return null;
+  const steps = (Array.isArray(r.steps) ? r.steps : []).slice(-30).flatMap((s, i) => {
+    const step = cleanStep(s, i);
+    return step ? [step] : [];
+  });
+  const snapshot = clip(r.snapshot, 24_000);
+  return { issue, steps, ...(snapshot ? { snapshot } : {}), env: cleanData(r.env, REPORT_ENV_KEYS, 300) };
+}
+
+export function validateSuggestion(raw: unknown): SuggestionInput | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Record<string, unknown>;
+  const text = clip(s.text, 1500).trim();
+  if (text.length < 3) return null;
+  const category = SUGGESTION_CATEGORIES.find((c) => c === s.category) ?? 'other';
+  return { text, category };
+}
+
+/* ───────── Where it is kept ───────── */
+
+export interface TelemetryStore {
+  addEvent(e: StoredEvent): void;
+  eventsSince(ts: number): StoredEvent[];
+  /** The time of the first event of each visitor seen in `visitors`. */
+  firstSeen(visitors: string[]): Map<string, number>;
+  addReport(r: BugReport, ts: number): number;
+  reports(): StoredReport[];
+  addSuggestion(s: SuggestionInput, ts: number): number;
+  suggestions(): StoredSuggestion[];
+  setStatus(kind: 'report' | 'suggestion', id: number, status: ItemStatus): boolean;
+  /** Removes events older than `ts`. */
+  prune(ts: number): void;
+}
+
+export class MemoryStore implements TelemetryStore {
+  private events: StoredEvent[] = [];
+  private reportList: StoredReport[] = [];
+  private suggestionList: StoredSuggestion[] = [];
+  private nextId = 1;
+
+  addEvent(e: StoredEvent): void {
+    this.events.push(e);
+  }
+  eventsSince(ts: number): StoredEvent[] {
+    return this.events.filter((e) => e.ts >= ts);
+  }
+  firstSeen(visitors: string[]): Map<string, number> {
+    const wanted = new Set(visitors);
+    const out = new Map<string, number>();
+    for (const e of this.events) {
+      if (wanted.has(e.visitor) && (!out.has(e.visitor) || e.ts < out.get(e.visitor)!)) out.set(e.visitor, e.ts);
+    }
+    return out;
+  }
+  addReport(r: BugReport, ts: number): number {
+    const id = this.nextId++;
+    this.reportList.unshift({ ...r, id, ts, status: 'new' });
+    return id;
+  }
+  reports(): StoredReport[] {
+    return this.reportList;
+  }
+  addSuggestion(s: SuggestionInput, ts: number): number {
+    const id = this.nextId++;
+    this.suggestionList.unshift({ ...s, id, ts, status: 'new' });
+    return id;
+  }
+  suggestions(): StoredSuggestion[] {
+    return this.suggestionList;
+  }
+  setStatus(kind: 'report' | 'suggestion', id: number, status: ItemStatus): boolean {
+    const list: { id: number; status: ItemStatus }[] = kind === 'report' ? this.reportList : this.suggestionList;
+    const item = list.find((x) => x.id === id);
+    if (!item) return false;
+    item.status = status;
+    return true;
+  }
+  prune(ts: number): void {
+    this.events = this.events.filter((e) => e.ts >= ts);
+  }
+}
+
+/* ───────── Working out what the dashboard shows ───────── */
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+export const RANGE_MS: Record<SummaryRange, number> = { '24h': DAY, '7d': 7 * DAY, '30d': 30 * DAY };
+const BUCKET_MS: Record<SummaryRange, number> = { '24h': HOUR, '7d': 6 * HOUR, '30d': DAY };
+
+function bump(map: Record<string, number>, key: unknown): void {
+  const k = typeof key === 'string' && key ? key : 'unknown';
+  map[k] = (map[k] ?? 0) + 1;
+}
+
+/** Counts by hour of day, by mode, by device and so on, for the dashboard. */
+export function summarize(
+  store: TelemetryStore,
+  range: SummaryRange,
+  now: number,
+  tzOffsetMinutes = 0,
+  live: Summary['live'] = null,
+): Summary {
+  const from = now - RANGE_MS[range];
+  const bucketMs = BUCKET_MS[range];
+  const events = store.eventsSince(from);
+  const firstBucket = Math.floor(from / bucketMs) * bucketMs;
+  const series: Summary['series'] = [];
+  for (let t = firstBucket; t <= now; t += bucketMs) series.push({ t, sessions: 0, games: 0, errors: 0 });
+
+  const visitors = new Set<string>();
+  const sessions = new Set<string>();
+  const hours = Array.from({ length: 24 }, () => 0);
+  const byMode: Record<string, number> = {};
+  const byDevice: Record<string, number> = {};
+  const byLanguage: Record<string, number> = {};
+  const byScreen: Record<string, number> = {};
+  const errorGroups = new Map<string, { count: number; last: number }>();
+  let games = 0;
+  let gamesFinished = 0;
+  let turns = 0;
+  let turnGames = 0;
+  let errors = 0;
+
+  for (const e of events) {
+    visitors.add(e.visitor);
+    const bucket = series[Math.min(series.length - 1, Math.max(0, Math.floor((e.ts - firstBucket) / bucketMs)))];
+    const d = e.data ?? {};
+    if (e.type === 'session_start') {
+      sessions.add(e.session);
+      bucket.sessions += 1;
+      const local = new Date(e.ts - tzOffsetMinutes * 60_000);
+      hours[local.getUTCHours()] += 1;
+      bump(byDevice, d.device);
+      bump(byLanguage, d.lang);
+    } else if (e.type === 'game_start') {
+      games += 1;
+      bucket.games += 1;
+      bump(byMode, d.mode);
+    } else if (e.type === 'game_over') {
+      gamesFinished += 1;
+      if (typeof d.turns === 'number') {
+        turns += d.turns;
+        turnGames += 1;
+      }
+    } else if (e.type === 'error') {
+      errors += 1;
+      bucket.errors += 1;
+      const message = typeof d.message === 'string' && d.message ? d.message : 'Unknown error';
+      const g = errorGroups.get(message) ?? { count: 0, last: 0 };
+      g.count += 1;
+      g.last = Math.max(g.last, e.ts);
+      errorGroups.set(message, g);
+    } else if (e.type === 'screen') {
+      bump(byScreen, d.screen);
+    }
+  }
+
+  const first = store.firstSeen([...visitors]);
+  let newVisitors = 0;
+  for (const v of visitors) if ((first.get(v) ?? from) >= from) newVisitors += 1;
+
+  return {
+    range,
+    from,
+    to: now,
+    bucketMs,
+    totals: {
+      visitors: visitors.size,
+      newVisitors,
+      returningVisitors: visitors.size - newVisitors,
+      sessions: sessions.size,
+      games,
+      gamesFinished,
+      errors,
+    },
+    series,
+    hours,
+    byMode,
+    byDevice,
+    byLanguage,
+    byScreen,
+    topErrors: [...errorGroups.entries()]
+      .map(([message, g]) => ({ message, count: g.count, last: g.last }))
+      .sort((a, b) => b.count - a.count || b.last - a.last)
+      .slice(0, 12),
+    avgTurnsPerGame: turnGames ? Math.round((turns / turnGames) * 10) / 10 : null,
+    live,
+    counts: {
+      reportsNew: store.reports().filter((r) => r.status === 'new').length,
+      suggestionsNew: store.suggestions().filter((s) => s.status === 'new').length,
+    },
+  };
+}
+
+/* ───────── The Durable Object ───────── */
+
+const RETENTION_MS = 90 * DAY;
+const MAX_REPORTS = 500;
+const MAX_SUGGESTIONS = 1000;
+/** Most events one visitor may send in a minute (a loop in a buggy page must not fill the store). */
+const MAX_EVENTS_PER_MINUTE = 60;
+
+/** The SQL-backed store inside the Durable Object. */
+class SqlStore implements TelemetryStore {
+  constructor(private readonly sql: SqlStorage) {
+    sql.exec(`CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, type TEXT NOT NULL, visitor TEXT NOT NULL, session TEXT NOT NULL, data TEXT NOT NULL)`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS events_ts ON events (ts)`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS events_visitor ON events (visitor)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL)`);
+  }
+
+  addEvent(e: StoredEvent): void {
+    this.sql.exec('INSERT INTO events (ts, type, visitor, session, data) VALUES (?, ?, ?, ?, ?)', e.ts, e.type, e.visitor, e.session, JSON.stringify(e.data ?? {}));
+  }
+
+  eventsSince(ts: number): StoredEvent[] {
+    return this.sql
+      .exec('SELECT ts, type, visitor, session, data FROM events WHERE ts >= ? ORDER BY ts', ts)
+      .toArray()
+      .map((row) => ({
+        ts: row.ts as number,
+        type: row.type as StoredEvent['type'],
+        visitor: row.visitor as string,
+        session: row.session as string,
+        data: JSON.parse(row.data as string) as Record<string, EventValue>,
+      }));
+  }
+
+  firstSeen(visitors: string[]): Map<string, number> {
+    const out = new Map<string, number>();
+    for (let i = 0; i < visitors.length; i += 50) {
+      const chunk = visitors.slice(i, i + 50);
+      const marks = chunk.map(() => '?').join(',');
+      for (const row of this.sql.exec(`SELECT visitor, MIN(ts) AS first FROM events WHERE visitor IN (${marks}) GROUP BY visitor`, ...chunk).toArray()) {
+        out.set(row.visitor as string, row.first as number);
+      }
+    }
+    return out;
+  }
+
+  addReport(r: BugReport, ts: number): number {
+    this.sql.exec('INSERT INTO reports (ts, status, body) VALUES (?, ?, ?)', ts, 'new', JSON.stringify(r));
+    this.sql.exec(`DELETE FROM reports WHERE id NOT IN (SELECT id FROM reports ORDER BY id DESC LIMIT ${MAX_REPORTS})`);
+    return this.sql.exec('SELECT last_insert_rowid() AS id').one().id as number;
+  }
+
+  reports(): StoredReport[] {
+    return this.sql
+      .exec('SELECT id, ts, status, body FROM reports ORDER BY id DESC')
+      .toArray()
+      .map((row) => ({ ...(JSON.parse(row.body as string) as BugReport), id: row.id as number, ts: row.ts as number, status: row.status as ItemStatus }));
+  }
+
+  addSuggestion(s: SuggestionInput, ts: number): number {
+    this.sql.exec('INSERT INTO suggestions (ts, status, body) VALUES (?, ?, ?)', ts, 'new', JSON.stringify(s));
+    this.sql.exec(`DELETE FROM suggestions WHERE id NOT IN (SELECT id FROM suggestions ORDER BY id DESC LIMIT ${MAX_SUGGESTIONS})`);
+    return this.sql.exec('SELECT last_insert_rowid() AS id').one().id as number;
+  }
+
+  suggestions(): StoredSuggestion[] {
+    return this.sql
+      .exec('SELECT id, ts, status, body FROM suggestions ORDER BY id DESC')
+      .toArray()
+      .map((row) => ({ ...(JSON.parse(row.body as string) as SuggestionInput), id: row.id as number, ts: row.ts as number, status: row.status as ItemStatus }));
+  }
+
+  setStatus(kind: 'report' | 'suggestion', id: number, status: ItemStatus): boolean {
+    const table = kind === 'report' ? 'reports' : 'suggestions';
+    const before = this.sql.exec(`SELECT COUNT(*) AS n FROM ${table} WHERE id = ?`, id).one().n as number;
+    if (!before) return false;
+    this.sql.exec(`UPDATE ${table} SET status = ? WHERE id = ?`, status, id);
+    return true;
+  }
+
+  prune(ts: number): void {
+    this.sql.exec('DELETE FROM events WHERE ts < ?', ts);
+  }
+}
+
+/**
+ * One Durable Object keeps all usage events, bug reports and suggestions. The Worker checks the
+ * admin's login before it passes on a request to read or change anything.
+ */
+export class Telemetry {
+  private store: TelemetryStore;
+  private perVisitor = new Map<string, { minute: number; count: number }>();
+  private lastPrune = 0;
+
+  constructor(ctx: DurableObjectState) {
+    this.store = new SqlStore(ctx.storage.sql);
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const now = Date.now();
+    const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
+
+    if (url.pathname === '/event' && request.method === 'POST') {
+      const list = Array.isArray(body) ? body.slice(0, 20) : [body];
+      let kept = 0;
+      for (const raw of list) {
+        const e = validateEvent(raw);
+        if (!e || !this.allow(e.visitor, now)) continue;
+        this.store.addEvent({ ...e, ts: now });
+        kept += 1;
+      }
+      if (now - this.lastPrune > HOUR) {
+        this.lastPrune = now;
+        this.store.prune(now - RETENTION_MS);
+      }
+      return Response.json({ kept });
+    }
+
+    if (url.pathname === '/report' && request.method === 'POST') {
+      const report = validateReport(body);
+      if (!report) return Response.json({ error: 'Describe the problem in a few words first.' }, { status: 400 });
+      return Response.json({ id: this.store.addReport(report, now) }, { status: 201 });
+    }
+
+    if (url.pathname === '/suggestion' && request.method === 'POST') {
+      const suggestion = validateSuggestion(body);
+      if (!suggestion) return Response.json({ error: 'Write your idea in a few words first.' }, { status: 400 });
+      return Response.json({ id: this.store.addSuggestion(suggestion, now) }, { status: 201 });
+    }
+
+    if (url.pathname === '/summary' && request.method === 'POST') {
+      const input = body as { range?: string; tz?: number; live?: Summary['live'] } | null;
+      const range: SummaryRange = input?.range === '24h' || input?.range === '30d' ? input.range : '7d';
+      const tz = Number.isFinite(input?.tz) ? Math.max(-840, Math.min(840, input!.tz as number)) : 0;
+      return Response.json(summarize(this.store, range, now, tz, input?.live ?? null));
+    }
+
+    if (url.pathname === '/reports') return Response.json(this.store.reports());
+    if (url.pathname === '/suggestions') return Response.json(this.store.suggestions());
+
+    if (url.pathname === '/status' && request.method === 'POST') {
+      const s = body as { kind?: string; id?: number; status?: string } | null;
+      const status = (['new', 'seen', 'done'] as const).find((x) => x === s?.status);
+      if ((s?.kind !== 'report' && s?.kind !== 'suggestion') || !Number.isInteger(s.id) || !status) {
+        return Response.json({ error: 'Bad request.' }, { status: 400 });
+      }
+      return Response.json({ ok: this.store.setStatus(s.kind, s.id as number, status) });
+    }
+
+    return Response.json({ error: 'Not found.' }, { status: 404 });
+  }
+
+  /** At most MAX_EVENTS_PER_MINUTE events a minute from one visitor. */
+  private allow(visitor: string, now: number): boolean {
+    const minute = Math.floor(now / 60_000);
+    const seen = this.perVisitor.get(visitor);
+    if (!seen || seen.minute !== minute) {
+      if (this.perVisitor.size > 5000) this.perVisitor.clear();
+      this.perVisitor.set(visitor, { minute, count: 1 });
+      return true;
+    }
+    seen.count += 1;
+    return seen.count <= MAX_EVENTS_PER_MINUTE;
+  }
+}

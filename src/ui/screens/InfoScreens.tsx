@@ -1,5 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSession } from '../../admin/session';
+import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
+import { AccountMenu } from '../AccountMenu';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Board, type BoardSeat } from '../Board';
 
@@ -9,6 +12,7 @@ import { SEAT_SIDES } from '../../game/playerConfig';
 import { applyFeedbackSettings, play } from '../sound';
 import { applyAccessibility } from '../accessibility';
 import { LANGUAGES, setLanguage, t } from '../../i18n';
+import { setAnalyticsEnabled } from '../../diagnostics/analytics';
 import { clearHistory, loadHistory, loadSettings, saveSettings, THEMES, type Settings } from '../../persist/store';
 import { HOME_SIDES } from '../../game/boardConfig';
 
@@ -127,6 +131,7 @@ export function HomeScreen(props: {
         <button type="button" className="text-btn desktop-only" onClick={props.onGuide}>How to play</button>
         <button type="button" className="text-btn desktop-only" onClick={props.onPreview}>Board and routes</button>
         <button type="button" className="text-btn desktop-only" onClick={props.onAbout}>About</button>
+        <AccountMenu />
         {/* Phones: the rest goes in the menu */}
         <div className="home-menu-wrap mobile-only">
           <button
@@ -237,11 +242,28 @@ export function BoardPreviewScreen({ onBack }: { onBack: () => void }) {
 }
 
 export function HistoryScreen({ onBack }: { onBack: () => void }) {
+  const session = useSession();
   const [entries, setEntries] = useState(loadHistory());
+  const [saved, setSaved] = useState(false);
+  // Signed in: the history kept on the account (this device's games are added to it when signing in).
+  useEffect(() => {
+    if (!session) return;
+    let alive = true;
+    void fetchAccountHistory().then((items) => {
+      if (alive && items) {
+        setEntries(items);
+        setSaved(true);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [session]);
   const [askClear, setAskClear] = useState(false);
   return (
     <main className="screen">
       <h1>Game history</h1>
+      {saved && <p className="muted small">{t('Saved to your account.')}</p>}
       {entries.length === 0 && <p>No finished games yet.</p>}
       {entries.length > 0 && (
         <p className="muted small">Latest {Math.min(5, entries.length)} of {entries.length} games.</p>
@@ -341,6 +363,7 @@ export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devIt
     saveSettings(next);
     applyFeedbackSettings(next);
     applyAccessibility(next);
+    setAnalyticsEnabled(next.analytics !== false);
     setLanguage(next.language);
     if (patch.sound) play('tap');
   };
@@ -384,6 +407,10 @@ export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devIt
       <label className="checkbox">
         <input type="checkbox" checked={settings.vibration} onChange={(e) => update({ vibration: e.target.checked })} />{' '}
         {t('Vibration on phones')}
+      </label>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.analytics} onChange={(e) => update({ analytics: e.target.checked })} />{' '}
+        {t('Share anonymous usage (no names or chat)')}
       </label>
       <label className="checkbox">
         <input type="checkbox" checked={settings.hints} onChange={(e) => update({ hints: e.target.checked })} />{' '}

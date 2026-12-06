@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { t } from '../i18n';
+import { AccountMenu } from './AccountMenu';
 /** The home icon (a small house). */
 export function HomeIcon() {
   return (
@@ -23,6 +24,8 @@ export function ScreenBar({ onHome, dev }: { onHome: () => void; dev?: ReactNode
       <button type="button" className="icon-round home-btn" aria-label={t('Home')} title={t('Home')} onClick={onHome}>
         <span className="icon-svg"><HomeIcon /></span>
       </button>
+      <div className="screen-bar-right">
+      <AccountMenu />
       <div className="home-menu-wrap">
         <button
           type="button"
@@ -39,6 +42,7 @@ export function ScreenBar({ onHome, dev }: { onHome: () => void; dev?: ReactNode
             {dev}
           </nav>
         )}
+      </div>
       </div>
     </div>
   );

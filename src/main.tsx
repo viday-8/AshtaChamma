@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { ErrorBoundary } from './ui/ErrorBoundary';
+import { installErrorReporting } from './diagnostics/errors';
 import './index.css';
 import boardBackground from './assets/board-bg.jpg';
 
@@ -19,6 +20,8 @@ window.addEventListener('resize', syncAppHeight);
 window.visualViewport?.addEventListener('resize', syncAppHeight);
 window.visualViewport?.addEventListener('scroll', syncAppHeight);
 window.addEventListener('orientationchange', syncAppHeight);
+
+installErrorReporting();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

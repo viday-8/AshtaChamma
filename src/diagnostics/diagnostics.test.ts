@@ -1,0 +1,74 @@
+import { makeGame } from '../game/fixtures';
+import { legalOptions } from '../game/movementEngine';
+import { reportToMarkdown } from '../admin/reportMarkdown';
+import { buildReport } from './report';
+import { anonymiseLine, clearSteps, describeGame, describeOptions, lastSteps, recordStep, setSnapshotProvider } from './stepLog';
+
+beforeEach(() => {
+  clearSteps();
+  setSnapshotProvider(null);
+});
+
+describe('The step log', () => {
+  it('keeps the last 20 steps in order, numbered, with times counted from the first', () => {
+    for (let i = 0; i < 30; i++) recordStep('action', `step ${i}`, undefined, 1000 + i * 100);
+    const steps = lastSteps(20);
+    expect(steps).toHaveLength(20);
+    expect(steps[0]).toMatchObject({ n: 1, at: 0, text: 'step 10' });
+    expect(steps[19]).toMatchObject({ n: 20, at: 1900, text: 'step 29' });
+  });
+
+  it('never keeps more than it needs to, however long the session', () => {
+    for (let i = 0; i < 500; i++) recordStep('info', `s${i}`);
+    expect(lastSteps(1000).length).toBeLessThanOrEqual(60);
+  });
+});
+
+describe('Describing the game for a report', () => {
+  it('shows positions and the last log lines but never a player name', () => {
+    const game = makeGame({ total: 2, humans: 2 });
+    const named = { ...game, config: { ...game.config, seats: game.config.seats.map((s, i) => ({ ...s, name: i === 0 ? 'Asha Rao' : 'Ravi' })) }, log: [{ text: 'Asha Rao threw 6 (power).', seat: 0 }] };
+    const text = describeGame(named);
+    expect(text).not.toContain('Asha');
+    expect(text).not.toContain('Ravi');
+    expect(text).toContain('Seat 1 threw 6');
+    expect(anonymiseLine('Ravi throws again.', named)).toBe('Seat 2 throws again.');
+  });
+
+  it('lists the legal options in plain words', () => {
+    const game = { ...makeGame({ total: 2, humans: 1 }), phase: 'AWAIT_MOVE' as const, pending: [6] };
+    expect(describeOptions(legalOptions(game, 0))).toContain('draw 1 coin with 6');
+    expect(describeOptions([])).toBe('no legal move');
+  });
+});
+
+describe('A bug report', () => {
+  it('carries the words, the last 20 steps, the game snapshot and the device', () => {
+    for (let i = 0; i < 25; i++) recordStep('decision', `d${i}`);
+    setSnapshotProvider(() => '{"phase":"AWAIT_MOVE"}');
+    const report = buildReport('  The coin did not move  ');
+    expect(report.issue).toBe('The coin did not move');
+    expect(report.steps).toHaveLength(20);
+    expect(report.snapshot).toBe('{"phase":"AWAIT_MOVE"}');
+    expect(report.env).toHaveProperty('viewport');
+    expect(report.env).toHaveProperty('version');
+  });
+
+  it('turns into a plain-text write-up for fixing', () => {
+    const md = reportToMarkdown({
+      id: 7,
+      ts: Date.UTC(2026, 11, 6),
+      status: 'new',
+      issue: 'Coin stuck',
+      steps: [{ n: 1, at: 0, kind: 'action', text: 'Pressed Throw', detail: 'phase AWAIT_THROW' }],
+      snapshot: '{"phase":"AWAIT_MOVE"}',
+      env: { device: 'phone' },
+    });
+    expect(md).toContain('# Bug report #7');
+    expect(md).toContain('Coin stuck');
+    expect(md).toContain('1. [+0.0s] **action**: Pressed Throw');
+    expect(md).toContain('phase AWAIT_THROW');
+    expect(md).toContain('"phase":"AWAIT_MOVE"');
+    expect(md).toContain('- device: phone');
+  });
+});

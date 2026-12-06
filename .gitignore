@@ -4,3 +4,7 @@ dist
 .DS_Store
 
 .wrangler
+
+# Local secrets for the room server (the admin login)
+.dev.vars
+*.dev.vars

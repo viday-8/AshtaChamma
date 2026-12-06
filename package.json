@@ -12,6 +12,7 @@
     "typecheck": "tsc -b --noEmit",
     "api:dev": "wrangler dev --config server/wrangler.toml",
     "api:typecheck": "tsc -p server/tsconfig.json --noEmit",
+    "admin:setup": "node scripts/admin-setup.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run api:typecheck"
   },
   "dependencies": {

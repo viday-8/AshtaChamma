@@ -1,0 +1,297 @@
+import { AVATAR_MAX_CHARS, DISPLAY_NAME_MAX, type Account, type HistoryItem, type ProfilePatch } from '../../src/net/accountTypes';
+
+/* ───────── Checking what a player sends ───────── */
+
+const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
+const AVATAR = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+export const MAX_HISTORY = 200;
+
+/** A display name: letters, numbers and ordinary punctuation, one line, at most 24 characters. */
+export function cleanDisplayName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  // eslint-disable-next-line no-control-regex
+  const name = raw.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, DISPLAY_NAME_MAX);
+  return name.length >= 1 ? name : null;
+}
+
+export function cleanEmail(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const email = raw.trim().toLowerCase();
+  return email.length <= 120 && EMAIL.test(email) ? email : null;
+}
+
+export function validatePatch(raw: unknown): { ok: true; patch: ProfilePatch } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') return { ok: false, error: 'Nothing to save.' };
+  const r = raw as Record<string, unknown>;
+  const patch: ProfilePatch = {};
+  if ('displayName' in r) {
+    const name = cleanDisplayName(r.displayName);
+    if (!name) return { ok: false, error: 'Choose a display name (1 to 24 characters).' };
+    patch.displayName = name;
+  }
+  if ('avatar' in r) {
+    if (r.avatar === null || r.avatar === '') patch.avatar = null;
+    else if (typeof r.avatar === 'string' && r.avatar.length <= AVATAR_MAX_CHARS && AVATAR.test(r.avatar)) patch.avatar = r.avatar;
+    else return { ok: false, error: 'That picture is not usable. Choose a smaller one.' };
+  }
+  if ('contactEmail' in r) {
+    if (r.contactEmail === null || r.contactEmail === '') patch.contactEmail = null;
+    else {
+      const email = cleanEmail(r.contactEmail);
+      if (!email) return { ok: false, error: 'That email address does not look right.' };
+      patch.contactEmail = email;
+    }
+  }
+  return { ok: true, patch };
+}
+
+export function validateHistoryItem(raw: unknown): HistoryItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const h = raw as Record<string, unknown>;
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const id = text(h.id, 60);
+  const finishedAt = text(h.finishedAt, 40);
+  const winnerName = text(h.winnerName, 40);
+  if (!id || !finishedAt || !Array.isArray(h.seatNames) || !Array.isArray(h.captures)) return null;
+  if (h.mode !== 'local' && h.mode !== 'online') return null;
+  const turns = Number(h.turns);
+  if (!Number.isFinite(turns) || turns < 0 || turns > 100_000) return null;
+  return {
+    id,
+    finishedAt,
+    winnerName,
+    seatNames: h.seatNames.slice(0, 8).map((n) => text(n, 40)),
+    captures: h.captures.slice(0, 8).map((n) => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(999, Number(n))) : 0)),
+    turns,
+    mode: h.mode,
+  };
+}
+
+/* ───────── Where accounts are kept ───────── */
+
+interface Row {
+  id: string;
+  role: 'admin' | 'user';
+  email: string | null;
+  contactEmail: string | null;
+  displayName: string;
+  avatar: string | null;
+  loginName: string;
+  createdAt: number;
+}
+
+export interface AccountStore {
+  byId(id: string): Row | null;
+  byEmail(email: string): Row | null;
+  insert(row: Row): void;
+  update(id: string, patch: Partial<Omit<Row, 'id' | 'role' | 'createdAt'>>): void;
+  remove(id: string): void;
+  addHistory(id: string, item: HistoryItem): void;
+  history(id: string): HistoryItem[];
+}
+
+export class MemoryAccounts implements AccountStore {
+  private rows = new Map<string, Row>();
+  private hist = new Map<string, HistoryItem[]>();
+  byId(id: string) {
+    return this.rows.get(id) ?? null;
+  }
+  byEmail(email: string) {
+    return [...this.rows.values()].find((r) => r.email === email) ?? null;
+  }
+  insert(row: Row) {
+    this.rows.set(row.id, row);
+  }
+  update(id: string, patch: Partial<Row>) {
+    const row = this.rows.get(id);
+    if (row) Object.assign(row, patch);
+  }
+  remove(id: string) {
+    this.rows.delete(id);
+    this.hist.delete(id);
+  }
+  addHistory(id: string, item: HistoryItem) {
+    const list = this.hist.get(id) ?? [];
+    if (list.some((h) => h.id === item.id)) return;
+    list.unshift(item);
+    this.hist.set(id, list.slice(0, MAX_HISTORY));
+  }
+  history(id: string) {
+    return this.hist.get(id) ?? [];
+  }
+}
+
+export function toAccount(row: Row): Account {
+  return {
+    id: row.id,
+    role: row.role,
+    displayName: row.displayName,
+    avatar: row.avatar,
+    contactEmail: row.contactEmail,
+    googleEmail: row.email,
+    loginName: row.loginName,
+    createdAt: row.createdAt,
+  };
+}
+
+function newId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return `u_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/* ───────── What can be done with accounts ───────── */
+
+/** Signs in with a Google-confirmed email: opens the account with that email, or makes a new one. */
+export function signInWithGoogle(store: AccountStore, email: string, now: number): Account {
+  const found = store.byEmail(email);
+  if (found) return toAccount(found);
+  const row: Row = { id: newId(), role: 'user', email, contactEmail: null, displayName: 'Player', avatar: null, loginName: 'Google', createdAt: now };
+  store.insert(row);
+  return toAccount(row);
+}
+
+/** Makes sure the admin has an account record, for the profile (the password stays in the server secrets). */
+export function ensureAdmin(store: AccountStore, username: string, now: number): Account {
+  const found = store.byId('admin');
+  if (found) {
+    if (found.loginName !== username) store.update('admin', { loginName: username });
+    return toAccount(store.byId('admin')!);
+  }
+  const row: Row = { id: 'admin', role: 'admin', email: null, contactEmail: null, displayName: username, avatar: null, loginName: username, createdAt: now };
+  store.insert(row);
+  return toAccount(row);
+}
+
+export function getAccount(store: AccountStore, id: string): Account | null {
+  const row = store.byId(id);
+  return row ? toAccount(row) : null;
+}
+
+export function updateProfile(store: AccountStore, id: string, patch: ProfilePatch): Account | null {
+  if (!store.byId(id)) return null;
+  store.update(id, patch);
+  return toAccount(store.byId(id)!);
+}
+
+/** Links a Google email to an account (the admin can do this later). One email belongs to one account. */
+export function linkGoogle(store: AccountStore, id: string, email: string): { ok: true; account: Account } | { ok: false; error: string } {
+  if (!store.byId(id)) return { ok: false, error: 'Account not found.' };
+  const other = store.byEmail(email);
+  if (other && other.id !== id) return { ok: false, error: 'That Google account is already used by another account.' };
+  store.update(id, { email });
+  return { ok: true, account: toAccount(store.byId(id)!) };
+}
+
+/** Deletes a player's account and history. The admin account cannot be deleted this way. */
+export function deleteAccount(store: AccountStore, id: string): boolean {
+  const row = store.byId(id);
+  if (!row || row.role === 'admin') return false;
+  store.remove(id);
+  return true;
+}
+
+/* ───────── The Durable Object ───────── */
+
+class SqlAccounts implements AccountStore {
+  constructor(private readonly sql: SqlStorage) {
+    sql.exec(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT UNIQUE, contact_email TEXT, display_name TEXT NOT NULL, avatar TEXT, login_name TEXT NOT NULL, created_at INTEGER NOT NULL)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS history (account_id TEXT NOT NULL, entry_id TEXT NOT NULL, ts INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (account_id, entry_id))`);
+  }
+
+  private toRow(r: Record<string, unknown>): Row {
+    return {
+      id: r.id as string,
+      role: r.role as Row['role'],
+      email: (r.email as string | null) ?? null,
+      contactEmail: (r.contact_email as string | null) ?? null,
+      displayName: r.display_name as string,
+      avatar: (r.avatar as string | null) ?? null,
+      loginName: r.login_name as string,
+      createdAt: r.created_at as number,
+    };
+  }
+
+  byId(id: string) {
+    const r = this.sql.exec('SELECT * FROM accounts WHERE id = ?', id).toArray()[0];
+    return r ? this.toRow(r) : null;
+  }
+  byEmail(email: string) {
+    const r = this.sql.exec('SELECT * FROM accounts WHERE email = ?', email).toArray()[0];
+    return r ? this.toRow(r) : null;
+  }
+  insert(row: Row) {
+    this.sql.exec('INSERT INTO accounts (id, role, email, contact_email, display_name, avatar, login_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', row.id, row.role, row.email, row.contactEmail, row.displayName, row.avatar, row.loginName, row.createdAt);
+  }
+  update(id: string, patch: Partial<Row>) {
+    const cols: Record<string, string> = { email: 'email', contactEmail: 'contact_email', displayName: 'display_name', avatar: 'avatar', loginName: 'login_name' };
+    for (const [key, value] of Object.entries(patch)) {
+      const col = cols[key];
+      if (col) this.sql.exec(`UPDATE accounts SET ${col} = ? WHERE id = ?`, value ?? null, id);
+    }
+  }
+  remove(id: string) {
+    this.sql.exec('DELETE FROM history WHERE account_id = ?', id);
+    this.sql.exec('DELETE FROM accounts WHERE id = ?', id);
+  }
+  addHistory(id: string, item: HistoryItem) {
+    this.sql.exec('INSERT OR IGNORE INTO history (account_id, entry_id, ts, body) VALUES (?, ?, ?, ?)', id, item.id, Date.parse(item.finishedAt) || Date.now(), JSON.stringify(item));
+    this.sql.exec(`DELETE FROM history WHERE account_id = ? AND entry_id NOT IN (SELECT entry_id FROM history WHERE account_id = ? ORDER BY ts DESC LIMIT ${MAX_HISTORY})`, id, id);
+  }
+  history(id: string) {
+    return this.sql
+      .exec('SELECT body FROM history WHERE account_id = ? ORDER BY ts DESC', id)
+      .toArray()
+      .map((r) => JSON.parse(r.body as string) as HistoryItem);
+  }
+}
+
+/**
+ * One Durable Object keeps every account and its game history. The Worker checks who is asking
+ * (from the signed token) before it calls this, so the object only ever acts on the asker's own id.
+ */
+export class Accounts {
+  private store: AccountStore;
+
+  constructor(ctx: DurableObjectState) {
+    this.store = new SqlAccounts(ctx.storage.sql);
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const now = Date.now();
+    const op = body?.op;
+    const id = typeof body?.id === 'string' ? body.id : '';
+
+    if (op === 'google' && typeof body?.email === 'string') return Response.json(signInWithGoogle(this.store, body.email, now));
+    if (op === 'admin' && typeof body?.username === 'string') return Response.json(ensureAdmin(this.store, body.username.slice(0, 80), now));
+
+    const account = id ? getAccount(this.store, id) : null;
+    if (!account) return Response.json({ error: 'Account not found.' }, { status: 404 });
+
+    if (op === 'get') return Response.json(account);
+    if (op === 'update') {
+      const checked = validatePatch(body?.patch);
+      if (!checked.ok) return Response.json({ error: checked.error }, { status: 400 });
+      return Response.json(updateProfile(this.store, id, checked.patch));
+    }
+    if (op === 'link' && typeof body?.email === 'string') {
+      const linked = linkGoogle(this.store, id, body.email);
+      return linked.ok ? Response.json(linked.account) : Response.json({ error: linked.error }, { status: 409 });
+    }
+    if (op === 'history') return Response.json(this.store.history(id));
+    if (op === 'addHistory') {
+      const items = (Array.isArray(body?.items) ? body.items : [body?.item]).slice(0, MAX_HISTORY);
+      let kept = 0;
+      for (const raw of items) {
+        const item = validateHistoryItem(raw);
+        if (item) {
+          this.store.addHistory(id, item);
+          kept += 1;
+        }
+      }
+      return Response.json({ kept });
+    }
+    if (op === 'delete') return Response.json({ ok: deleteAccount(this.store, id) });
+    return Response.json({ error: 'Not found.' }, { status: 404 });
+  }
+}

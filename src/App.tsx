@@ -20,12 +20,21 @@ import { DevItems } from './ui/DevMenu';
 import { applyFeedbackSettings, bindAudioUnlock } from './ui/sound';
 import { applyAccessibility } from './ui/accessibility';
 import { setLanguage, useLanguage } from './i18n';
+import { API_BASE } from './net/apiBase';
+import { FeedbackHost } from './ui/FeedbackDialog';
+import { onGoTo } from './ui/appNav';
+import { AdminDashboard } from './admin/AdminScreens';
+import { ProfileScreen, SignInScreen, WelcomeGate } from './account/AccountScreens';
+import { chosenDisplayName, chosenGuest, finishGoogle, googleClientId, readGoogleReturn, syncLocalHistory, useAccount } from './account/account';
+import { useSession } from './admin/session';
+import { getAdminSession, getSession } from './admin/session';
+import { setAnalyticsEnabled, startSession, track } from './diagnostics/analytics';
+import { recordStep } from './diagnostics/stepLog';
+import { setReportContext } from './diagnostics/report';
 import { ScreenBar } from './ui/ScreenBar';
 import { GAME_EXIT_MS, withViewTransition } from './ui/viewTransition';
 
 /** Where the room server runs. Dev defaults to the local Worker; production can set VITE_API_URL. */
-const API_BASE: string =
-  (import.meta.env.VITE_API_URL as string | undefined) ?? (import.meta.env.DEV ? 'http://localhost:8787' : '');
 const WS_BASE: string = API_BASE
   ? API_BASE.replace(/^http/, 'ws')
   : `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`;
@@ -46,6 +55,9 @@ type Screen =
   | { name: 'about' }
   | { name: 'guide' }
   | { name: 'practice' }
+  | { name: 'login' }
+  | { name: 'admin' }
+  | { name: 'profile' }
   | { name: 'settings' }
   | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; inviteLink: string | null; presencePlayers?: number };
 
@@ -70,7 +82,9 @@ export default function App() {
     applyFeedbackSettings(settings);
     applyAccessibility(settings);
     setLanguage(settings.language ?? 'en');
+    setAnalyticsEnabled(settings.analytics !== false);
     bindAudioUnlock();
+    startSession({ lang: settings.language ?? 'en', theme: settings.theme ?? 'chalkboard' });
   }, [settings]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -81,6 +95,59 @@ export default function App() {
   const [gameLeaving, setGameLeaving] = useState(false);
   /** Every screen change animates: the old screen fades and slides out, the new one comes in. */
   const navigate = (next: Screen) => withViewTransition(() => setScreen(next));
+
+  // Who is signed in. A guest has no session. The first time someone arrives (and on a shared link),
+  // they are asked once: sign in with Google, or carry on as a guest. Only when Google sign-in is set up.
+  const session = useSession();
+  const account = useAccount();
+  const [gate, setGate] = useState(false);
+  const [signInNote, setSignInNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (session || chosenGuest() || import.meta.env.MODE === 'test') return;
+    let alive = true;
+    void googleClientId().then((id) => alive && id && setGate(true));
+    return () => {
+      alive = false;
+    };
+  }, [session]);
+  useEffect(() => {
+    if (session) setGate(false);
+  }, [session]);
+
+  // Coming back from Google: finish the sign-in (or the linking), then show the profile or home.
+  useEffect(() => {
+    const ret = readGoogleReturn();
+    if (!ret) return;
+    void finishGoogle(ret).then((r) => {
+      if (!r.ok) setSignInNote(r.error);
+      else navigate({ name: r.mode === 'link' ? 'profile' : 'home' });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Right after signing in, the games already on this device join the account's history.
+  useEffect(() => {
+    if (account) void syncLocalHistory(account.id);
+  }, [account?.id]);
+
+  // A menu anywhere can ask for the login, the analytics or the profile.
+  useEffect(
+    () =>
+      onGoTo((target) => {
+        if (target === 'login' && getAdminSession()) navigate({ name: 'admin' });
+        else if (target === 'login' && getSession()) navigate({ name: 'profile' });
+        else navigate({ name: target });
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  // What the person opens is kept as a step for bug reports, and counted (anonymously) for the dashboard.
+  useEffect(() => {
+    recordStep('screen', `Opened the ${screen.name} screen`);
+    setReportContext({ screen: screen.name, mode: screen.name === 'game' ? screen.mode : '' });
+    if (screen.name !== 'login' && screen.name !== 'admin' && screen.name !== 'profile') track('screen', { screen: screen.name });
+  }, [screen.name]);
 
   const home = () => {
     setError(null);
@@ -226,13 +293,23 @@ export default function App() {
     />
   );
   // Screens without their own bar get one: Home on the left, the menu (with developer tools) on the right.
-  const hasOwnBar = screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup' || screen.name === 'teamchoice' || screen.name === 'about';
+  const hasOwnBar = screen.name === 'login' || screen.name === 'admin' || screen.name === 'profile' || screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup' || screen.name === 'teamchoice' || screen.name === 'about';
   // The lobby has its own "Leave room" button, so it does not need the top bar.
   const page = renderPage();
   return (
     <>
       {page}
       {!hasOwnBar && <ScreenBar onHome={home} />}
+      <FeedbackHost />
+      {gate && <WelcomeGate onGuest={() => setGate(false)} />}
+      {signInNote && (
+        <div className="signin-toast" role="alert">
+          {signInNote}
+          <button type="button" onClick={() => setSignInNote(null)} aria-label="Close">
+            ×
+          </button>
+        </div>
+      )}
     </>
   );
 
@@ -261,6 +338,7 @@ export default function App() {
           {error && <p role="alert" className="error-text">{error}</p>}
           <SetupScreen
             defaultTestMode={settings.defaultTestMode}
+            defaultName={chosenDisplayName(account)}
             onStart={startLocal}
             onBack={home}
           />
@@ -292,6 +370,7 @@ export default function App() {
     case 'online':
       return (
         <OnlineEntry
+          defaultName={chosenDisplayName(account)}
           initialCode={roomFromUrl()}
           mode="standard"
           onCreate={createOnline}
@@ -304,6 +383,7 @@ export default function App() {
     case 'teamonline':
       return (
         <OnlineEntry
+          defaultName={chosenDisplayName(account)}
           initialCode={roomFromUrl()}
           mode="team"
           onCreate={createOnline}
@@ -347,6 +427,12 @@ export default function App() {
       return <PracticeScreen onBack={home} onGuide={() => navigate({ name: 'guide' })} onStart={() => navigate({ name: 'setup' })} />;
     case 'settings':
       return <SettingsScreen onBack={home} devItems={devItems} />;
+    case 'login':
+      return <SignInScreen onBack={home} onAdminDone={() => navigate({ name: 'admin' })} />;
+    case 'admin':
+      return <AdminDashboard onBack={home} />;
+    case 'profile':
+      return <ProfileScreen onBack={home} onAnalytics={() => navigate({ name: 'admin' })} onSignedOut={home} />;
     case 'game':
       return (
         <GameScreen

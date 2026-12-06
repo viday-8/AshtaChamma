@@ -13,6 +13,8 @@ function prefersReduced(): boolean {
 }
 
 export interface SetupScreenProps {
+  /** A name for the first player (the signed-in player's display name). */
+  defaultName?: string;
   defaultTestMode: boolean;
   onStart: (request: SetupRequest, testMode: boolean) => void;
   onBack: () => void;
@@ -33,10 +35,11 @@ export function SetupScreen({
   onBack,
   mode = 'standard',
   submitLabel = 'Start game',
+  defaultName = '',
 }: SetupScreenProps) {
   const [totalSeats, setTotalSeats] = useState<SeatCount>(2);
   const [humanCount, setHumanCount] = useState(1);
-  const [names, setNames] = useState<string[]>(['', '', '', '']);
+  const [names, setNames] = useState<string[]>([defaultName, '', '', '']);
   /** Team Up is only reached from its own home choice; pass and play is always the standard game. */
   const teamMode = mode === 'team';
   const [profiles] = useState(() => loadProfiles());

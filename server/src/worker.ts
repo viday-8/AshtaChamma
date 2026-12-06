@@ -1,12 +1,46 @@
 import type { CreateRoomResponse } from '../../src/net/protocol';
 import type { RoomCreateRequest } from './roomCore';
+import { LoginThrottle, TOKEN_LIFETIME_MS, adminFromRequest, issueUserToken, login, sessionFromRequest, signToken, type AdminEnv } from './adminAuth';
+import { googleConfigured, verifyGoogleIdToken, type GoogleEnv } from './google';
+import type { Account, AuthResult } from '../../src/net/accountTypes';
 
 export { GameRoom } from './GameRoom';
 export { Presence } from './presence';
+export { Telemetry } from './telemetry';
+export { Accounts } from './accounts';
 
-interface Env {
+interface Env extends AdminEnv, GoogleEnv {
+  ACCOUNTS: DurableObjectNamespace;
   GAME_ROOM: DurableObjectNamespace;
   PRESENCE: DurableObjectNamespace;
+  TELEMETRY: DurableObjectNamespace;
+}
+
+const throttle = new LoginThrottle();
+/** Reports and suggestions: a few an hour from one address, so nobody can flood the dashboard. */
+const sendLog = new Map<string, number[]>();
+const MAX_SENDS_PER_HOUR = 8;
+const MAX_BODY_BYTES = 100_000;
+
+const authLog = new Map<string, number[]>();
+const MAX_AUTH_PER_HOUR = 30;
+
+function authAllowed(ip: string, now: number): boolean {
+  const recent = (authLog.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+  if (recent.length >= MAX_AUTH_PER_HOUR) return false;
+  recent.push(now);
+  authLog.set(ip, recent);
+  if (authLog.size > 5000) authLog.clear();
+  return true;
+}
+
+function sendAllowed(ip: string, now: number): boolean {
+  const recent = (sendLog.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+  if (recent.length >= MAX_SENDS_PER_HOUR) return false;
+  recent.push(now);
+  sendLog.set(ip, recent);
+  if (sendLog.size > 5000) sendLog.clear();
+  return true;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no look-alike characters
@@ -15,7 +49,7 @@ const ROOM_PATH = /^\/api\/rooms\/([A-Z2-9]{6})\/ws$/;
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-allow-headers': 'content-type',
+  'access-control-allow-headers': 'content-type, authorization',
 };
 
 function json(body: unknown, status = 200): Response {
@@ -58,6 +92,139 @@ export default {
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS });
+    }
+
+    const ip = request.headers.get('cf-connecting-ip') ?? 'local';
+    const telemetry = env.TELEMETRY.get(env.TELEMETRY.idFromName('global'));
+    const toTelemetry = async (path: string, init?: RequestInit): Promise<Response> => {
+      const res = await telemetry.fetch(`https://telemetry${path}`, init);
+      return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json', ...CORS } });
+    };
+    const readBody = async (): Promise<string | null> => {
+      const text = await request.text();
+      return text.length > MAX_BODY_BYTES ? null : text;
+    };
+
+    // Usage events from the app: anonymous, small, and they never block the game.
+    if (url.pathname === '/api/events' && request.method === 'POST') {
+      const text = await readBody();
+      if (text === null) return json({ error: 'Too big.' }, 413);
+      return toTelemetry('/event', { method: 'POST', headers: { 'content-type': 'application/json' }, body: text });
+    }
+
+    // A bug report or a suggestion from a player.
+    if ((url.pathname === '/api/report' || url.pathname === '/api/suggestion') && request.method === 'POST') {
+      if (!sendAllowed(ip, Date.now())) return json({ error: 'You have sent a few already. Please try again later.' }, 429);
+      const text = await readBody();
+      if (text === null) return json({ error: 'That is too big to send.' }, 413);
+      return toTelemetry(url.pathname === '/api/report' ? '/report' : '/suggestion', { method: 'POST', headers: { 'content-type': 'application/json' }, body: text });
+    }
+
+    // ───── Player accounts: Google sign-in (email only), the profile, and saved game history ─────
+    const accounts = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('global'));
+    const callAccounts = async (payload: Record<string, unknown>): Promise<{ status: number; data: unknown }> => {
+      const res = await accounts.fetch('https://accounts/rpc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+      return { status: res.status, data: await res.json().catch(() => null) };
+    };
+    const tokenFor = async (account: Account): Promise<{ token: string; expiresAt: number } | null> => {
+      if (!env.ADMIN_TOKEN_SECRET) return null;
+      if (account.role === 'admin') {
+        // The admin account signs in with Google only after the admin has linked it from the profile.
+        const expiresAt = Date.now() + TOKEN_LIFETIME_MS;
+        return { token: await signToken({ user: account.loginName, exp: expiresAt, role: 'admin', uid: 'admin' }, env.ADMIN_TOKEN_SECRET), expiresAt };
+      }
+      return issueUserToken(env.ADMIN_TOKEN_SECRET, account.id);
+    };
+
+    if (url.pathname === '/api/auth/config' && request.method === 'GET') {
+      return json({ googleClientId: googleConfigured(env) ? env.GOOGLE_CLIENT_ID : null });
+    }
+
+    if (url.pathname === '/api/auth/google' && request.method === 'POST') {
+      if (!authAllowed(ip, Date.now())) return json({ error: 'Too many sign-in tries. Please wait a while.' }, 429);
+      if (!env.ADMIN_TOKEN_SECRET) return json({ error: 'Sign-in is not set up on this server yet.' }, 503);
+      const body = (await request.json().catch(() => null)) as { idToken?: unknown; nonce?: unknown } | null;
+      const checked = await verifyGoogleIdToken(String(body?.idToken ?? ''), String(body?.nonce ?? ''), env);
+      if (!checked.ok) return json({ error: checked.error }, 401);
+      const found = await callAccounts({ op: 'google', email: checked.email });
+      const account = found.data as Account;
+      const issued = await tokenFor(account);
+      if (!issued) return json({ error: 'Sign-in is not set up on this server yet.' }, 503);
+      const result: AuthResult = { ...issued, account };
+      return json(result);
+    }
+
+    if (url.pathname.startsWith('/api/me')) {
+      const me = await sessionFromRequest(env, request);
+      if (!me) return json({ error: 'Please sign in again.' }, 401);
+      if (url.pathname === '/api/me' && request.method === 'GET') {
+        const r = await callAccounts({ op: 'get', id: me.uid });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/me/profile' && request.method === 'POST') {
+        const patch = await request.json().catch(() => null);
+        const r = await callAccounts({ op: 'update', id: me.uid, patch });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/me/link-google' && request.method === 'POST') {
+        if (!authAllowed(ip, Date.now())) return json({ error: 'Too many tries. Please wait a while.' }, 429);
+        const body = (await request.json().catch(() => null)) as { idToken?: unknown; nonce?: unknown } | null;
+        const checked = await verifyGoogleIdToken(String(body?.idToken ?? ''), String(body?.nonce ?? ''), env);
+        if (!checked.ok) return json({ error: checked.error }, 401);
+        const r = await callAccounts({ op: 'link', id: me.uid, email: checked.email });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/me/history' && request.method === 'GET') {
+        const r = await callAccounts({ op: 'history', id: me.uid });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/me/history' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as { items?: unknown } | null;
+        const r = await callAccounts({ op: 'addHistory', id: me.uid, items: Array.isArray(body?.items) ? body.items : [] });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/me/delete' && request.method === 'POST') {
+        const r = await callAccounts({ op: 'delete', id: me.uid });
+        return json(r.data, r.status);
+      }
+      return json({ error: 'Not found.' }, 404);
+    }
+
+    // The admin login. Everything under /api/admin/ except this needs the token it returns.
+    if (url.pathname === '/api/admin/login' && request.method === 'POST') {
+      if (throttle.locked(ip)) return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
+      const body = (await request.json().catch(() => null)) as { username?: unknown; password?: unknown } | null;
+      if (!body) return json({ error: 'Send the username and password.' }, 400);
+      const username = typeof body.username === 'string' ? body.username.slice(0, 80) : '';
+      const password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
+      const result = await login(env, username, password);
+      if (!result.ok) {
+        throttle.fail(ip);
+        return json({ error: result.error }, result.error.includes('not set up') ? 503 : 401);
+      }
+      throttle.clear(ip);
+      const account = (await callAccounts({ op: 'admin', username: result.user })).data;
+      return json({ token: result.token, expiresAt: result.expiresAt, user: result.user, account });
+    }
+
+    if (url.pathname.startsWith('/api/admin/')) {
+      const admin = await adminFromRequest(env, request);
+      if (!admin) return json({ error: 'Please log in again.' }, 401);
+      if (url.pathname === '/api/admin/me') return json({ user: admin });
+      if (url.pathname === '/api/admin/summary' && request.method === 'POST') {
+        const input = (await request.json().catch(() => ({}))) as { range?: string; tz?: number };
+        const counts = await env.PRESENCE.get(env.PRESENCE.idFromName('global'))
+          .fetch('https://presence/counts')
+          .then((r) => r.json())
+          .catch(() => null);
+        return toTelemetry('/summary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ range: input.range, tz: input.tz, live: counts }) });
+      }
+      if (url.pathname === '/api/admin/reports') return toTelemetry('/reports');
+      if (url.pathname === '/api/admin/suggestions') return toTelemetry('/suggestions');
+      if (url.pathname === '/api/admin/status' && request.method === 'POST') {
+        return toTelemetry('/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: await request.text() });
+      }
+      return json({ error: 'Not found.' }, 404);
     }
 
     if (url.pathname === '/api/presence' && (request.method === 'GET' || request.method === 'POST')) {
