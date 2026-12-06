@@ -36,6 +36,8 @@ export interface HistoryItem {
   seatNames: string[];
   captures: number[];
   turns: number;
+  /** How long the game took, in seconds. */
+  seconds?: number;
   mode: 'local' | 'online';
 }
 

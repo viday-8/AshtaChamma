@@ -1,5 +1,5 @@
 import { adminFromRequest, issueUserToken, sessionFromRequest, signToken, toBase64Url } from './adminAuth';
-import { MemoryAccounts, cleanDisplayName, cleanUsername, credentialsFor, passwordProblem, registerUser, deleteAccount, ensureAdmin, getAccount, linkGoogle, signInWithGoogle, updateProfile, validateHistoryItem, validatePatch } from './accounts';
+import { MemoryAccounts, playerList, registrationStats, cleanDisplayName, cleanUsername, credentialsFor, passwordProblem, registerUser, deleteAccount, ensureAdmin, getAccount, linkGoogle, signInWithGoogle, updateProfile, validateHistoryItem, validatePatch } from './accounts';
 import { verifyGoogleIdToken } from './google';
 
 const SECRET = 'a-test-secret-for-tokens';
@@ -174,5 +174,40 @@ describe('Username and password accounts', () => {
     expect(passwordProblem('short')).toBeTruthy();
     expect(passwordProblem('long enough 1')).toBeNull();
     expect(passwordProblem(undefined)).toBeTruthy();
+  });
+});
+
+describe('The players list for the admin', () => {
+  const game = (id: string, finishedAt: string, seconds?: number) => validateHistoryItem({ id, finishedAt, winnerName: 'A', seatNames: ['A', 'B'], captures: [1, 0], turns: 30, mode: 'local', ...(seconds === undefined ? {} : { seconds }) })!;
+
+  it('shows each registered player with games played, total time and last played, and leaves the admin out', () => {
+    const store = new MemoryAccounts();
+    ensureAdmin(store, 'boss', 1);
+    const a = signInWithGoogle(store, 'a@example.com', 10);
+    const b = registerUser(store, { username: 'ravi', passwordHash: 'h', displayName: 'Ravi', contactEmail: '' }, 20);
+    if (!b.ok) throw new Error('register failed');
+    store.addHistory(a.id, game('g1', '2026-12-01T10:00:00Z', 600));
+    store.addHistory(a.id, game('g2', '2026-12-03T10:00:00Z', 300));
+    store.addHistory(a.id, game('g3', '2026-12-02T10:00:00Z')); // no time recorded
+    const list = playerList(store);
+    expect(list).toHaveLength(2);
+    const asha = list.find((p) => p.id === a.id)!;
+    expect(asha).toMatchObject({ gamesPlayed: 3, totalSeconds: 900, method: 'google' });
+    expect(asha.lastPlayedAt).toBe(Date.parse('2026-12-03T10:00:00Z'));
+    expect(list.find((p) => p.id === b.account.id)).toMatchObject({ gamesPlayed: 0, totalSeconds: 0, method: 'username', loginName: 'ravi', lastPlayedAt: null });
+  });
+
+  it('counts registrations by how people sign in, and the new ones in a range', () => {
+    const store = new MemoryAccounts();
+    ensureAdmin(store, 'boss', 1);
+    signInWithGoogle(store, 'a@example.com', 100);
+    registerUser(store, { username: 'ravi', passwordHash: 'h', displayName: '', contactEmail: '' }, 200);
+    registerUser(store, { username: 'meera', passwordHash: 'h', displayName: '', contactEmail: '' }, 300);
+    expect(registrationStats(store, 150)).toEqual({ total: 3, google: 1, username: 2, newInRange: 2 });
+  });
+
+  it('keeps the time of a game and refuses an impossible one', () => {
+    expect(game('x', '2026-12-01T10:00:00Z', 754).seconds).toBe(754);
+    expect(validateHistoryItem({ id: 'x', finishedAt: '2026-12-01T10:00:00Z', winnerName: 'A', seatNames: [], captures: [], turns: 1, mode: 'local', seconds: 99_999_999 })?.seconds).toBeUndefined();
   });
 });

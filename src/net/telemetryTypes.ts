@@ -28,6 +28,8 @@ export interface ReportStep {
   at: number;
   kind: 'screen' | 'decision' | 'action' | 'result' | 'error' | 'setting' | 'info';
   text: string;
+  /** The game clock (mm:ss) when this happened, if a game was being played. */
+  clock?: string;
   /** More detail: the options the player had, the numbers waiting, and so on. */
   detail?: string;
 }
@@ -89,7 +91,26 @@ export interface Summary {
   byScreen: Record<string, number>;
   topErrors: { message: string; count: number; last: number }[];
   avgTurnsPerGame: number | null;
+  /** Players who made an account (the admin is not counted). */
+  registered: { total: number; google: number; username: number; newInRange: number };
+  /** People who play without signing in. Counted by device, so one person on two devices counts twice. */
+  guests: { total: number; inRange: number };
+  /** Average length of a finished game, in seconds. */
+  avgSecondsPerGame: number | null;
   /** People playing right now (from the live counts). */
   live: { total: number; local: number; teamLocal: number; online: number; teamOnline: number } | null;
   counts: { reportsNew: number; suggestionsNew: number };
+}
+
+/** One registered player, as the admin sees them in the players list. */
+export interface PlayerSummary {
+  id: string;
+  displayName: string;
+  loginName: string;
+  method: 'google' | 'username';
+  createdAt: number;
+  gamesPlayed: number;
+  /** Total time in games, in seconds. */
+  totalSeconds: number;
+  lastPlayedAt: number | null;
 }

@@ -2,7 +2,7 @@ import { API_BASE } from '../net/apiBase';
 import type { BugReport, EventValue, SuggestionCategory } from '../net/telemetryTypes';
 import { getLanguage } from '../i18n';
 import { deviceKind } from './analytics';
-import { currentSnapshot, lastSteps, REPORT_STEPS } from './stepLog';
+import { currentClock, currentSnapshot, lastSteps, REPORT_STEPS } from './stepLog';
 
 /** Where the person is, so a report says which screen it came from. Set by the App and the game screen. */
 const context: { screen: string; mode: string } = { screen: 'home', mode: '' };
@@ -27,6 +27,7 @@ function environment(): Record<string, EventValue> {
     online: typeof navigator === 'undefined' ? true : navigator.onLine,
     timeZone: typeof Intl === 'undefined' ? '' : Intl.DateTimeFormat().resolvedOptions().timeZone,
     sentAt: new Date().toISOString(),
+    gameTime: currentClock() ?? '',
   };
 }
 

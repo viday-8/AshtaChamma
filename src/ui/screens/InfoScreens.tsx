@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSession } from '../../admin/session';
+import { formatClock } from '../../game/gameClock';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
 import { AccountMenu } from '../AccountMenu';
@@ -274,12 +275,13 @@ export function HistoryScreen({ onBack }: { onBack: () => void }) {
       {entries.length > 0 && (
         <table className="history-table">
           <thead>
-            <tr><th>Finished</th><th>Winner</th><th>Players</th><th>Kills</th><th>Turns</th></tr>
+            <tr><th>Finished</th><th>Time</th><th>Winner</th><th>Players</th><th>Kills</th><th>Turns</th></tr>
           </thead>
           <tbody>
             {entries.slice(0, 5).map((e) => (
               <tr key={e.id}>
                 <td>{new Date(e.finishedAt).toLocaleString()}</td>
+                <td>{e.seconds === undefined ? '—' : formatClock(e.seconds * 1000)}</td>
                 <td>{e.winnerName}</td>
                 <td>{e.seatNames.join(', ')}</td>
                 <td>{e.captures.join(', ')}</td>

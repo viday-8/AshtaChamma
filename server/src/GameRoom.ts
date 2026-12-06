@@ -259,6 +259,7 @@ export class GameRoom {
       waitingFor: room.waitingFor(),
       lobby: room.lobbyView() ?? undefined,
       rematch: room.rematchView(this.connectedTokens()) ?? undefined,
+      serverNow: Date.now(),
     };
     for (const ws of this.sessions.keys()) this.send(ws, message);
   }

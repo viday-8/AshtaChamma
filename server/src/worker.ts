@@ -271,7 +271,20 @@ export default {
           .fetch('https://presence/counts')
           .then((r) => r.json())
           .catch(() => null);
-        return toTelemetry('/summary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ range: input.range, tz: input.tz, live: counts }) });
+        const res = await telemetry.fetch('https://telemetry/summary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ range: input.range, tz: input.tz, live: counts }) });
+        const summary = (await res.json().catch(() => null)) as { from?: number; registered?: unknown } | null;
+        if (!res.ok || !summary) return json({ error: 'Could not load the numbers.' }, 500);
+        // Registered players come from the accounts, not from the usage events.
+        summary.registered = (await callAccounts({ op: 'stats', since: summary.from ?? 0 })).data;
+        return json(summary);
+      }
+      if (url.pathname === '/api/admin/players') {
+        const r = await callAccounts({ op: 'players' });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/admin/player-history') {
+        const r = await callAccounts({ op: 'playerHistory', id: url.searchParams.get('id') ?? '' });
+        return json(r.data, r.status);
       }
       if (url.pathname === '/api/admin/reports') return toTelemetry('/reports');
       if (url.pathname === '/api/admin/suggestions') return toTelemetry('/suggestions');

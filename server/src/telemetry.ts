@@ -18,8 +18,8 @@ import {
 
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 /** The only facts an event may carry. Anything else is dropped. */
-const EVENT_KEYS = ['mode', 'players', 'humans', 'lang', 'device', 'theme', 'screen', 'message', 'source', 'turns', 'finished', 'viewport'];
-const REPORT_ENV_KEYS = ['version', 'language', 'theme', 'device', 'viewport', 'userAgent', 'screen', 'mode', 'sound', 'online', 'timeZone', 'sentAt'];
+const EVENT_KEYS = ['mode', 'players', 'humans', 'lang', 'device', 'theme', 'screen', 'message', 'source', 'turns', 'finished', 'viewport', 'seconds', 'signedIn'];
+const REPORT_ENV_KEYS = ['version', 'language', 'theme', 'device', 'viewport', 'userAgent', 'screen', 'mode', 'sound', 'online', 'timeZone', 'sentAt', 'gameTime'];
 const STEP_KINDS = ['screen', 'decision', 'action', 'result', 'error', 'setting', 'info'];
 
 function clip(value: unknown, max: number): string {
@@ -54,9 +54,11 @@ function cleanStep(raw: unknown, index: number): ReportStep | null {
   const text = clip(s.text, 400);
   if (!kind || !text) return null;
   const detail = clip(s.detail, 1500);
+  const clock = /^\d{2,4}:\d{2}$/.test(String(s.clock ?? '')) ? String(s.clock) : '';
   return {
     n: Number.isInteger(s.n) ? (s.n as number) : index + 1,
     at: Number.isFinite(s.at) ? Math.max(0, Math.round(s.at as number)) : 0,
+    ...(clock ? { clock } : {}),
     kind: kind as ReportStep['kind'],
     text,
     ...(detail ? { detail } : {}),
@@ -97,6 +99,8 @@ export interface TelemetryStore {
   addSuggestion(s: SuggestionInput, ts: number): number;
   suggestions(): StoredSuggestion[];
   setStatus(kind: 'report' | 'suggestion', id: number, status: ItemStatus): boolean;
+  /** Every visitor ever seen: whether they ever signed in, and when they were last seen. */
+  visitors(): { visitor: string; signed: boolean; last: number }[];
   /** Removes events older than `ts`. */
   prune(ts: number): void;
 }
@@ -144,6 +148,16 @@ export class MemoryStore implements TelemetryStore {
     item.status = status;
     return true;
   }
+  visitors(): { visitor: string; signed: boolean; last: number }[] {
+    const seen = new Map<string, { visitor: string; signed: boolean; last: number }>();
+    for (const e of this.events) {
+      const v = seen.get(e.visitor) ?? { visitor: e.visitor, signed: false, last: 0 };
+      if (e.data?.signedIn === true) v.signed = true;
+      v.last = Math.max(v.last, e.ts);
+      seen.set(e.visitor, v);
+    }
+    return [...seen.values()];
+  }
   prune(ts: number): void {
     this.events = this.events.filter((e) => e.ts >= ts);
   }
@@ -188,6 +202,8 @@ export function summarize(
   let gamesFinished = 0;
   let turns = 0;
   let turnGames = 0;
+  let seconds = 0;
+  let secondGames = 0;
   let errors = 0;
 
   for (const e of events) {
@@ -211,6 +227,10 @@ export function summarize(
         turns += d.turns;
         turnGames += 1;
       }
+      if (typeof d.seconds === 'number' && d.seconds > 0) {
+        seconds += d.seconds;
+        secondGames += 1;
+      }
     } else if (e.type === 'error') {
       errors += 1;
       bucket.errors += 1;
@@ -224,6 +244,8 @@ export function summarize(
     }
   }
 
+  const everyone = store.visitors();
+  const guests = everyone.filter((v) => !v.signed);
   const first = store.firstSeen([...visitors]);
   let newVisitors = 0;
   for (const v of visitors) if ((first.get(v) ?? from) >= from) newVisitors += 1;
@@ -253,6 +275,9 @@ export function summarize(
       .sort((a, b) => b.count - a.count || b.last - a.last)
       .slice(0, 12),
     avgTurnsPerGame: turnGames ? Math.round((turns / turnGames) * 10) / 10 : null,
+    avgSecondsPerGame: secondGames ? Math.round(seconds / secondGames) : null,
+    registered: { total: 0, google: 0, username: 0, newInRange: 0 },
+    guests: { total: guests.length, inRange: guests.filter((v) => v.last >= from).length },
     live,
     counts: {
       reportsNew: store.reports().filter((r) => r.status === 'new').length,
@@ -273,6 +298,11 @@ const MAX_EVENTS_PER_MINUTE = 60;
 class SqlStore implements TelemetryStore {
   constructor(private readonly sql: SqlStorage) {
     sql.exec(`CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, type TEXT NOT NULL, visitor TEXT NOT NULL, session TEXT NOT NULL, data TEXT NOT NULL)`);
+    try {
+      sql.exec(`ALTER TABLE events ADD COLUMN signed INTEGER NOT NULL DEFAULT 0`);
+    } catch {
+      // Already there.
+    }
     sql.exec(`CREATE INDEX IF NOT EXISTS events_ts ON events (ts)`);
     sql.exec(`CREATE INDEX IF NOT EXISTS events_visitor ON events (visitor)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL)`);
@@ -280,7 +310,7 @@ class SqlStore implements TelemetryStore {
   }
 
   addEvent(e: StoredEvent): void {
-    this.sql.exec('INSERT INTO events (ts, type, visitor, session, data) VALUES (?, ?, ?, ?, ?)', e.ts, e.type, e.visitor, e.session, JSON.stringify(e.data ?? {}));
+    this.sql.exec('INSERT INTO events (ts, type, visitor, session, data, signed) VALUES (?, ?, ?, ?, ?, ?)', e.ts, e.type, e.visitor, e.session, JSON.stringify(e.data ?? {}), e.data?.signedIn === true ? 1 : 0);
   }
 
   eventsSince(ts: number): StoredEvent[] {
@@ -306,6 +336,13 @@ class SqlStore implements TelemetryStore {
       }
     }
     return out;
+  }
+
+  visitors(): { visitor: string; signed: boolean; last: number }[] {
+    return this.sql
+      .exec('SELECT visitor, MAX(signed) AS signed, MAX(ts) AS last FROM events GROUP BY visitor')
+      .toArray()
+      .map((r) => ({ visitor: r.visitor as string, signed: (r.signed as number) === 1, last: r.last as number }));
   }
 
   addReport(r: BugReport, ts: number): number {

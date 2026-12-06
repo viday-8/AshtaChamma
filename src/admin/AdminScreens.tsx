@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ItemStatus, StoredReport, StoredSuggestion, Summary, SummaryRange } from '../net/telemetryTypes';
+import type { ItemStatus, PlayerSummary, StoredReport, StoredSuggestion, Summary, SummaryRange } from '../net/telemetryTypes';
+import type { HistoryItem } from '../net/accountTypes';
+import { formatClock } from '../game/gameClock';
 import { adminFetch, useAdminSession } from './session';
 import { BarChart, CHART_COLORS, Donut, HBars, LineChart } from './charts';
 import { reportToMarkdown } from './reportMarkdown';
@@ -7,7 +9,7 @@ import { t } from '../i18n';
 
 /* ───────── The analytics dashboard ───────── */
 
-type Tab = 'overview' | 'errors' | 'reports' | 'suggestions';
+type Tab = 'overview' | 'players' | 'errors' | 'reports' | 'suggestions';
 const RANGES: SummaryRange[] = ['24h', '7d', '30d'];
 const RANGE_LABEL: Record<SummaryRange, string> = { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days' };
 const REFRESH_MS = 30_000;
@@ -25,7 +27,24 @@ function entries(map: Record<string, number>): { label: string; value: number }[
     .sort((a, b) => b.value - a.value);
 }
 
-function Kpi({ label, value, hint, tone }: { label: string; value: string | number; hint?: string; tone?: 'warn' }) {
+/** 65 seconds is "1m 05s"; 3725 is "1h 02m". */
+function duration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const m = Math.floor(seconds / 60);
+  if (m < 60) return `${m}m ${String(seconds % 60).padStart(2, '0')}s`;
+  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+}
+
+function Kpi({ label, value, hint, tone, onClick }: { label: string; value: string | number; hint?: string; tone?: 'warn'; onClick?: () => void }) {
+  if (onClick) {
+    return (
+      <button type="button" className={`adm-kpi is-link${tone === 'warn' ? ' is-warn' : ''}`} onClick={onClick}>
+        <span className="adm-kpi-label">{label} ›</span>
+        <b>{value}</b>
+        {hint && <small>{hint}</small>}
+      </button>
+    );
+  }
   return (
     <div className={`adm-kpi${tone === 'warn' ? ' is-warn' : ''}`}>
       <span className="adm-kpi-label">{label}</span>
@@ -49,17 +68,20 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
   const [tab, setTab] = useState<Tab>('overview');
   const [range, setRange] = useState<SummaryRange>('7d');
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [players, setPlayers] = useState<PlayerSummary[]>([]);
   const [reports, setReports] = useState<StoredReport[]>([]);
   const [suggestions, setSuggestions] = useState<StoredSuggestion[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
 
   const load = useCallback(async () => {
-    const [s, r, g] = await Promise.all([
+    const [s, r, g, pl] = await Promise.all([
       adminFetch<Summary>('/api/admin/summary', { body: { range, tz: new Date().getTimezoneOffset() } }),
       adminFetch<StoredReport[]>('/api/admin/reports'),
       adminFetch<StoredSuggestion[]>('/api/admin/suggestions'),
+      adminFetch<PlayerSummary[]>('/api/admin/players'),
     ]);
+    if (pl.ok) setPlayers(pl.data);
     if (s.ok) setSummary(s.data);
     if (r.ok) setReports(r.data);
     if (g.ok) setSuggestions(g.data);
@@ -86,6 +108,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
     { id: 'overview', label: 'Overview' },
+    { id: 'players', label: 'Players', badge: undefined },
     { id: 'errors', label: 'Errors', badge: summary?.totals.errors },
     { id: 'reports', label: 'Reports', badge: summary?.counts.reportsNew },
     { id: 'suggestions', label: 'Suggestions', badge: summary?.counts.suggestionsNew },
@@ -131,7 +154,8 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
       )}
       {!summary && !error && <p className="muted">{t('Loading…')}</p>}
 
-      {summary && tab === 'overview' && <Overview summary={summary} range={range} />}
+      {summary && tab === 'overview' && <Overview summary={summary} range={range} onPlayers={() => setTab('players')} />}
+      {tab === 'players' && <Players players={players} guests={summary?.guests.total ?? null} />}
       {summary && tab === 'errors' && <Errors summary={summary} />}
       {tab === 'reports' && <Reports reports={reports} onStatus={(id, s) => void setStatus('report', id, s)} />}
       {tab === 'suggestions' && <Suggestions items={suggestions} onStatus={(id, s) => void setStatus('suggestion', id, s)} />}
@@ -139,13 +163,21 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
   );
 }
 
-function Overview({ summary, range }: { summary: Summary; range: SummaryRange }) {
+function Overview({ summary, range, onPlayers }: { summary: Summary; range: SummaryRange; onPlayers: () => void }) {
   const labels = summary.series.map((b) => timeLabel(b.t, range));
   const busiest = summary.hours.indexOf(Math.max(...summary.hours));
   const finishedRate = summary.totals.games ? Math.round((summary.totals.gamesFinished / summary.totals.games) * 100) : null;
   return (
     <>
       <div className="adm-kpis">
+        <Kpi
+          label={t('Registered players')}
+          value={summary.registered.total}
+          hint={t('{g} Google · {u} username · {n} new', { g: summary.registered.google, u: summary.registered.username, n: summary.registered.newInRange })}
+          onClick={onPlayers}
+        />
+        <Kpi label={t('Guests')} value={summary.guests.total} hint={t('{n} active in this range', { n: summary.guests.inRange })} />
+        <Kpi label={t('Avg game time')} value={summary.avgSecondsPerGame === null ? '—' : formatClock(summary.avgSecondsPerGame * 1000)} />
         <Kpi label={t('People')} value={summary.totals.visitors} hint={t('{a} new · {b} returning', { a: summary.totals.newVisitors, b: summary.totals.returningVisitors })} />
         <Kpi label={t('Visits')} value={summary.totals.sessions} />
         <Kpi label={t('Games started')} value={summary.totals.games} hint={finishedRate === null ? undefined : t('{n}% finished', { n: finishedRate })} />
@@ -288,7 +320,7 @@ function Reports({ reports, onStatus }: { reports: StoredReport[]; onStatus: (id
                 <ol className="adm-steps">
                   {r.steps.map((s) => (
                     <li key={s.n} className={`kind-${s.kind}`}>
-                      <span className="adm-step-time">+{(s.at / 1000).toFixed(1)}s</span>
+                      <span className="adm-step-time">{s.clock ? `${s.clock} ` : ''}+{(s.at / 1000).toFixed(1)}s</span>
                       <span className="adm-step-kind">{s.kind}</span>
                       <span>
                         {s.text}
@@ -354,6 +386,107 @@ function Suggestions({ items, onStatus }: { items: StoredSuggestion[]; onStatus:
                 <StatusButtons status={s.status} onStatus={(st) => onStatus(s.id, st)} />
               </div>
             </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/* ───────── Players: who registered, how much they played, and each player's game history ───────── */
+
+type PlayerSort = 'newest' | 'games' | 'time' | 'recent';
+
+function PlayerHistory({ id }: { id: string }) {
+  const [games, setGames] = useState<HistoryItem[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void adminFetch<HistoryItem[]>(`/api/admin/player-history?id=${encodeURIComponent(id)}`).then((r) => {
+      if (alive) setGames(r.ok ? r.data : []);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  if (games === null) return <p className="muted">{t('Loading…')}</p>;
+  if (games.length === 0) return <p className="muted">{t('No finished games yet.')}</p>;
+  return (
+    <div className="adm-table-wrap">
+      <table className="adm-table">
+        <thead>
+          <tr>
+            <th>{t('Finished')}</th>
+            <th>{t('Time')}</th>
+            <th>{t('Winner')}</th>
+            <th>{t('Players')}</th>
+            <th>{t('Kills')}</th>
+            <th>{t('Turns')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {games.map((g) => (
+            <tr key={g.id}>
+              <td>{new Date(g.finishedAt).toLocaleString()}</td>
+              <td>{g.seconds === undefined ? '—' : formatClock(g.seconds * 1000)}</td>
+              <td>{g.winnerName}</td>
+              <td>{g.seatNames.join(', ')}</td>
+              <td>{g.captures.join(', ')}</td>
+              <td>{g.turns}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Players({ players, guests }: { players: PlayerSummary[]; guests: number | null }) {
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<PlayerSort>('newest');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const q = query.trim().toLowerCase();
+  const shown = players
+    .filter((p) => !q || p.displayName.toLowerCase().includes(q) || p.loginName.toLowerCase().includes(q))
+    .sort((a, b) =>
+      sort === 'games' ? b.gamesPlayed - a.gamesPlayed : sort === 'time' ? b.totalSeconds - a.totalSeconds : sort === 'recent' ? (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0) : b.createdAt - a.createdAt,
+    );
+  const totalGames = players.reduce((n, p) => n + p.gamesPlayed, 0);
+  const totalSeconds = players.reduce((n, p) => n + p.totalSeconds, 0);
+  return (
+    <Card title={t('Registered players')} wide>
+      <p className="muted small">
+        {t('{n} registered', { n: players.length })} · {t('{n} games played', { n: totalGames })} · {t('{time} played in total', { time: duration(totalSeconds) })}
+        {guests !== null && <> · {t('{n} guests', { n: guests })}</>}
+      </p>
+      <div className="adm-bar">
+        <input className="adm-search" type="search" aria-label={t('Search players')} placeholder={t('Search players')} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="adm-filter" role="group" aria-label={t('Sort by')}>
+          {([['newest', 'Newest'], ['games', 'Most games'], ['time', 'Most time'], ['recent', 'Played recently']] as const).map(([id, label]) => (
+            <button key={id} type="button" className={sort === id ? 'is-on' : ''} aria-pressed={sort === id} onClick={() => setSort(id)}>
+              {t(label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      {shown.length === 0 && <p className="muted">{players.length === 0 ? t('Nobody has registered yet.') : t('No players match.')}</p>}
+      <ul className="adm-items">
+        {shown.map((p) => (
+          <li key={p.id} className="adm-item status-seen">
+            <button type="button" className="adm-item-head adm-player" aria-expanded={openId === p.id} onClick={() => setOpenId(openId === p.id ? null : p.id)}>
+              <span className="adm-item-title">
+                {p.displayName} <small>@{p.loginName} · {p.method === 'google' ? 'Google' : t('username')}</small>
+              </span>
+              <small>
+                {t(p.gamesPlayed === 1 ? '{n} game' : '{n} games', { n: p.gamesPlayed })} · {duration(p.totalSeconds)} · {t('joined {when}', { when: new Date(p.createdAt).toLocaleDateString() })}
+                {p.lastPlayedAt ? ` · ${t('last played {when}', { when: new Date(p.lastPlayedAt).toLocaleDateString() })}` : ''}
+              </small>
+            </button>
+            {openId === p.id && (
+              <div className="adm-item-body">
+                <h3>{t('Game history')}</h3>
+                <PlayerHistory id={p.id} />
+              </div>
+            )}
           </li>
         ))}
       </ul>

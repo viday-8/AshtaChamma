@@ -22,6 +22,8 @@ export interface RoomUpdate {
   lobby?: LobbyView;
   /** Online, after the game: who has voted to play again. */
   rematch?: RematchView;
+  /** The server's clock when this was sent (milliseconds), so the game clock agrees on every device. */
+  serverNow?: number;
 }
 
 /**
@@ -329,6 +331,7 @@ export class WebSocketTransport implements GameTransport {
           waitingFor: message.waitingFor,
           lobby: message.lobby,
           rematch: message.rematch,
+          serverNow: message.serverNow,
         };
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);

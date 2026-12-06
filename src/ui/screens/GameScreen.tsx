@@ -10,7 +10,8 @@ import { t } from '../../i18n';
 import { openFeedback } from '../FeedbackDialog';
 import { track } from '../../diagnostics/analytics';
 import { recordFinishedGame } from '../../account/account';
-import { anonymiseLine, describeGame, describeOptions, describeSituation, recordStep, setSnapshotProvider } from '../../diagnostics/stepLog';
+import { formatClock, gameElapsedMs, gameSeconds } from '../../game/gameClock';
+import { anonymiseLine, describeGame, describeOptions, describeSituation, recordStep, setClockProvider, setSnapshotProvider } from '../../diagnostics/stepLog';
 import { setReportContext } from '../../diagnostics/report';
 import { useGameSounds } from '../useGameSounds';
 import { legalOptions } from '../../game/movementEngine';
@@ -158,6 +159,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const [showFullscreenTip, setShowFullscreenTip] = useState(false);
   const fullscreenTipShownRef = useRef(false);
   const screenRef = useRef<HTMLElement>(null);
+  /** How far this device's clock is from the server's (online), in milliseconds. */
+  const clockOffset = useRef(0);
   const [soundOn, setSoundOn] = useState(() => loadSettings().sound !== false);
   /** A question waiting for the player's answer in the game's own dialog (see ConfirmDialog). */
   const [askConfirm, setAskConfirm] = useState<'home' | 'new' | null>(null);
@@ -252,6 +255,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   // Subscribe to the transport.
   useEffect(() => {
     const unsubUpdates = transport.subscribeToUpdates((u) => {
+      // Online: remember how far this device's clock is from the server's, so the game clock agrees.
+      if (typeof u.serverNow === 'number') clockOffset.current = u.serverNow - Date.now();
       setUpdate(u);
       setError(null);
     });
@@ -289,6 +294,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         savedOverGameRef.current = true;
         const entry = {
           id: `${Date.now()}`,
+          seconds: gameSeconds(liveState, Date.now() + clockOffset.current),
           finishedAt: liveState.finishedAt ?? new Date().toISOString(),
           winnerName: liveState.config.seats[liveState.winner ?? 0]?.name ?? 'Unknown',
           seatNames: liveState.config.seats.map((s) => s.name),
@@ -600,6 +606,23 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     });
   }, [liveState?.version]);
 
+  // The game clock: minutes and seconds since the game started. It ticks each second while the game is on.
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  const clockRunning = !!liveState && liveState.phase !== 'GAME_OVER';
+  useEffect(() => {
+    if (!clockRunning) return;
+    const id = setInterval(() => setClockNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [clockRunning]);
+  const clockText = liveState?.startedAt !== undefined ? formatClock(gameElapsedMs(liveState, clockNow + clockOffset.current)) : null;
+  // Bug reports carry the clock of the moment, so a problem can be placed in the game.
+  const clockTextRef = useRef<string | null>(null);
+  clockTextRef.current = liveState?.startedAt !== undefined ? formatClock(gameElapsedMs(liveState, Date.now() + clockOffset.current)) : null;
+  useEffect(() => {
+    setClockProvider(() => clockTextRef.current ?? undefined);
+    return () => setClockProvider(null);
+  }, []);
+
   // What the game decided, kept as steps for a bug report; and the game itself, for a report sent from here.
   const lastLoggedLine = useRef<string | null>(null);
   useEffect(() => {
@@ -641,7 +664,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     if (liveState.phase === 'GAME_OVER' && !countedOver.current) {
       countedOver.current = true;
       countedStart.current = false;
-      track('game_over', { ...info, turns: liveState.turnNumber });
+      track('game_over', { ...info, turns: liveState.turnNumber, seconds: gameSeconds(liveState, Date.now() + clockOffset.current) });
     }
   }, [liveState?.version]);
 
@@ -1043,6 +1066,12 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       <button type="button" className="icon-round game-home" aria-label={t('Home')} title={t('Home')} onClick={goHome}>
         <span className="icon-svg"><HomeIcon /></span>
       </button>
+
+      {clockText && (
+        <div className="game-clock" role="timer" aria-label="Game time">
+          {clockText}
+        </div>
+      )}
 
       {/* Report a problem: only while playing, always one tap away in the top bar */}
       <button type="button" className="icon-round game-report" aria-label={t('Report a problem')} title={t('Report a problem')} onClick={() => openFeedback('report')}>

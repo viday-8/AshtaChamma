@@ -472,3 +472,24 @@ Setup for Google sign-in (one time, done by the owner):
   the game is fullscreen (before, it opened in the page body, which fullscreen hides).
 - **Manual test (online game, on the tablet and the phone):** tap React in the normal screen: the panel shows in
   the middle; tap outside it: it closes. Go fullscreen, tap React: the panel shows. Send an emoji from each.
+
+## Phase 6: Game clock, player counts and the players list (implemented; awaiting manual test)
+
+#### [~] 6.1 Game clock
+- Once a game starts, a small clock at the top centre shows minutes and seconds since the start (00:00). It
+  stops when the game ends. Online, every player sees the same time (the server says what time it is). A saved
+  pass-and-play game does not count the time it sat closed.
+- Each bug report carries the game time on the report and on every step ("game 12:05"), so a problem can be placed
+  in the game.
+- **Manual test:** start a game: the clock counts up. Report a problem: in Analytics → Reports each step shows the
+  game time.
+
+#### [~] 6.2 Registered players and guests in Analytics
+- Overview shows **Registered players** (with how many use Google or a username, and how many are new in the
+  range), **Guests** (devices that never signed in; one person on two devices counts twice) and **Avg game time**.
+- Click **Registered players** (or the Players tab) for the list: name, login, how they sign in, games played,
+  total time played, when they joined and last played; search and sort (newest, most games, most time, played
+  recently). Click a player for their full game history with each game's time.
+- Finished games now record how long they took, for signed-in players' history and for the History screen.
+- **Manual test:** create two accounts, finish a game in each, then open Analytics → Players: both are listed with
+  games and time; click one to see the games.

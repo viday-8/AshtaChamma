@@ -2,11 +2,12 @@ import { makeGame } from '../game/fixtures';
 import { legalOptions } from '../game/movementEngine';
 import { reportToMarkdown } from '../admin/reportMarkdown';
 import { buildReport } from './report';
-import { anonymiseLine, clearSteps, describeGame, describeOptions, lastSteps, recordStep, setSnapshotProvider } from './stepLog';
+import { anonymiseLine, clearSteps, describeGame, describeOptions, lastSteps, recordStep, setClockProvider, setSnapshotProvider } from './stepLog';
 
 beforeEach(() => {
   clearSteps();
   setSnapshotProvider(null);
+  setClockProvider(null);
 });
 
 describe('The step log', () => {
@@ -70,5 +71,24 @@ describe('A bug report', () => {
     expect(md).toContain('phase AWAIT_THROW');
     expect(md).toContain('"phase":"AWAIT_MOVE"');
     expect(md).toContain('- device: phone');
+  });
+});
+
+describe('The game clock in a report', () => {
+  it('is stamped on each step and on the report itself', () => {
+    let clock = '00:10';
+    setClockProvider(() => clock);
+    recordStep('action', 'Pressed Throw');
+    clock = '00:42';
+    recordStep('result', 'Seat 1 threw 6');
+    const steps = lastSteps(20);
+    expect(steps.map((s) => s.clock)).toEqual(['00:10', '00:42']);
+    expect(buildReport('It froze').env.gameTime).toBe('00:42');
+  });
+
+  it('is left out when no game is being played', () => {
+    recordStep('screen', 'Opened the home screen');
+    expect(lastSteps(20)[0].clock).toBeUndefined();
+    expect(buildReport('x y z').env.gameTime).toBe('');
   });
 });

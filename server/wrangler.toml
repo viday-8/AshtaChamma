@@ -40,8 +40,8 @@ new_sqlite_classes = ["Accounts"]
 
 # Sign in with Google needs your Google OAuth client id (it is public, not a secret). Set it here or in
 # the Cloudflare dashboard: GOOGLE_CLIENT_ID = "1234-abcd.apps.googleusercontent.com"
-# [vars]
-# GOOGLE_CLIENT_ID = "419675345415-dq38fj4bmc77f39imdnmmra5nclqf8c9.apps.googleusercontent.com"
+[vars]
+GOOGLE_CLIENT_ID = "419675345415-dq38fj4bmc77f39imdnmmra5nclqf8c9.apps.googleusercontent.com"
 
 # The admin login uses three secrets, set with `npm run admin:setup` (never kept in this file):
 #   ADMIN_USERNAME, ADMIN_PASSWORD_HASH, ADMIN_TOKEN_SECRET

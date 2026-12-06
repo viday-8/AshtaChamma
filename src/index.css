@@ -9084,3 +9084,73 @@ html[data-theme] .throw-button {
   box-sizing: border-box;
   z-index: auto;
 }
+
+/* ───────── The game clock: just minutes and seconds, quietly at the top ───────── */
+.game-clock {
+  position: fixed;
+  top: max(2px, env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  padding: 0 0.5rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+/* Players list in the dashboard */
+.adm-kpi.is-link {
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.adm-kpi.is-link:hover {
+  border-color: var(--accent);
+}
+
+.adm-search {
+  flex: 1;
+  min-width: 160px;
+  min-height: 36px;
+  padding: 0 0.8rem;
+  border-radius: 999px;
+  border: 1px solid var(--glass-line);
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font: inherit;
+}
+
+.adm-player small {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.adm-table-wrap {
+  overflow-x: auto;
+}
+
+.adm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.adm-table th,
+.adm-table td {
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--glass-line);
+  white-space: nowrap;
+}
+
+.adm-table th {
+  color: var(--muted);
+  font-weight: 650;
+}

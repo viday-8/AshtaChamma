@@ -11,6 +11,7 @@ export const REPORT_STEPS = 20;
 
 interface Kept {
   at: number;
+  clock?: string;
   kind: ReportStep['kind'];
   text: string;
   detail?: string;
@@ -19,8 +20,24 @@ interface Kept {
 let kept: Kept[] = [];
 
 export function recordStep(kind: ReportStep['kind'], text: string, detail?: string, now: number = Date.now()): void {
-  kept.push({ at: now, kind, text: text.slice(0, 400), ...(detail ? { detail: detail.slice(0, 1500) } : {}) });
+  const clock = currentClock();
+  kept.push({ at: now, ...(clock ? { clock } : {}), kind, text: text.slice(0, 400), ...(detail ? { detail: detail.slice(0, 1500) } : {}) });
   if (kept.length > MAX_KEPT) kept = kept.slice(kept.length - MAX_KEPT);
+}
+
+/** The game clock as text, while a game is on screen (set by the game screen). */
+let clockProvider: (() => string | undefined) | null = null;
+
+export function setClockProvider(provider: (() => string | undefined) | null): void {
+  clockProvider = provider;
+}
+
+export function currentClock(): string | undefined {
+  try {
+    return clockProvider?.();
+  } catch {
+    return undefined;
+  }
 }
 
 export function clearSteps(): void {
@@ -31,7 +48,7 @@ export function clearSteps(): void {
 export function lastSteps(count: number = REPORT_STEPS): ReportStep[] {
   const slice = kept.slice(-count);
   const t0 = slice[0]?.at ?? 0;
-  return slice.map((s, i) => ({ n: i + 1, at: s.at - t0, kind: s.kind, text: s.text, ...(s.detail ? { detail: s.detail } : {}) }));
+  return slice.map((s, i) => ({ n: i + 1, at: s.at - t0, ...(s.clock ? { clock: s.clock } : {}), kind: s.kind, text: s.text, ...(s.detail ? { detail: s.detail } : {}) }));
 }
 
 /* ───────── Describing the game in plain words (without anyone's name) ───────── */

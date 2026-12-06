@@ -87,3 +87,41 @@ describe('Dashboard numbers', () => {
     expect(summarize(store, '24h', NOW).counts.reportsNew).toBe(0);
   });
 });
+
+describe('Guests and game time on the dashboard', () => {
+  it('count a guest as a device that never signed in, and a signed-in device as no guest', () => {
+    const store = new MemoryStore();
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-guest1', data: { signedIn: false } }));
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-guest2', session: 'session-bbbb', data: { signedIn: false } }));
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-user01', session: 'session-cccc', data: { signedIn: true } }));
+    // A device that played as a guest first and signed in later is no longer a guest.
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-later1', session: 'session-dddd', ts: NOW - 5 * HOUR, data: { signedIn: false } }));
+    store.addEvent(ev({ type: 'game_start', visitor: 'visitor-later1', session: 'session-dddd', data: { signedIn: true, mode: 'local' } }));
+    const s = summarize(store, '24h', NOW);
+    expect(s.guests).toEqual({ total: 2, inRange: 2 });
+  });
+
+  it('only count guests seen in the range as active, but all of them in the total', () => {
+    const store = new MemoryStore();
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-old001', ts: NOW - 20 * DAY, data: { signedIn: false } }));
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-new001', session: 'session-bbbb', data: { signedIn: false } }));
+    expect(summarize(store, '7d', NOW).guests).toEqual({ total: 2, inRange: 1 });
+  });
+
+  it('average the length of finished games', () => {
+    const store = new MemoryStore();
+    store.addEvent(ev({ type: 'game_over', data: { turns: 40, seconds: 600 } }));
+    store.addEvent(ev({ type: 'game_over', data: { turns: 40, seconds: 900 } }));
+    store.addEvent(ev({ type: 'game_over', data: { turns: 40 } })); // an older game with no time
+    expect(summarize(store, '24h', NOW).avgSecondsPerGame).toBe(750);
+  });
+
+  it('keep the signed-in flag and the seconds an event carries, and the clock a report step carries', () => {
+    const e = validateEvent({ type: 'game_over', visitor: 'abcd-1234', session: 'efgh-5678', data: { signedIn: true, seconds: 321, other: 'x' } });
+    expect(e?.data).toEqual({ signedIn: true, seconds: 321 });
+    const r = validateReport({ issue: 'It froze', steps: [{ n: 1, at: 0, kind: 'action', text: 'Pressed Throw', clock: '12:05' }, { n: 2, at: 5, kind: 'result', text: 'x', clock: 'nonsense' }], env: { gameTime: '12:05' } });
+    expect(r?.steps[0].clock).toBe('12:05');
+    expect(r?.steps[1].clock).toBeUndefined();
+    expect(r?.env).toEqual({ gameTime: '12:05' });
+  });
+});

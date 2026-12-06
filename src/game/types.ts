@@ -84,6 +84,8 @@ export interface GameState {
    * at the centre, both count). Missing in older saves: treat as 0.
    */
   pivotEntries?: number[];
+  /** When the game started (milliseconds). The game clock counts from here. Missing in older saves. */
+  startedAt?: number;
   finishedAt: string | null;
   /** The seat that finished first (placings[0]). Null until the game is over. */
   winner: number | null;

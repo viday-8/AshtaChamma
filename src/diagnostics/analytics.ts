@@ -1,3 +1,4 @@
+import { getSession } from '../admin/session';
 import { API_BASE } from '../net/apiBase';
 import type { AppEvent, EventType, EventValue } from '../net/telemetryTypes';
 
@@ -79,7 +80,7 @@ function flush(): void {
 /** Records one thing that happened. Sent in small batches a moment later. */
 export function track(type: EventType, data: Record<string, EventValue> = {}): void {
   if (!canSend()) return;
-  queue.push({ type, visitor: visitorId(), session: sessionId(), data });
+  queue.push({ type, visitor: visitorId(), session: sessionId(), data: { signedIn: getSession() !== null, ...data } });
   if (queue.length > 200) queue = queue.slice(-100);
   if (!timer) timer = setTimeout(flush, 1500);
 }

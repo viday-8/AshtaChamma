@@ -51,12 +51,17 @@ function looksLikeGameState(value: unknown): value is GameState {
 }
 
 export function saveGame(state: GameState): void {
-  write(SAVE_KEY, state);
+  // The save time lets a game that is picked up later count only the time it was open (see loadGame).
+  write(SAVE_KEY, { ...state, savedAt: Date.now() });
 }
 
 export function loadGame(): GameState | null {
   const value = read<unknown>(SAVE_KEY);
-  return looksLikeGameState(value) && value.phase !== 'GAME_OVER' ? value : null;
+  if (!looksLikeGameState(value) || value.phase === 'GAME_OVER') return null;
+  // Time away does not count on the game clock: move the start forward by the time the game sat saved.
+  const { savedAt, ...game } = value as GameState & { savedAt?: number };
+  if (game.startedAt !== undefined && typeof savedAt === 'number') game.startedAt += Math.max(0, Date.now() - savedAt);
+  return game;
 }
 
 export function clearGame(): void {
@@ -70,6 +75,8 @@ export interface HistoryEntry {
   seatNames: string[];
   captures: number[];
   turns: number;
+  /** How long the game took, in seconds. Missing for older games. */
+  seconds?: number;
   mode: 'local' | 'online';
 }
 

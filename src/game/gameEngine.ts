@@ -52,6 +52,7 @@ export function createGame(config: GameConfig): GameState {
     captures: config.seats.map(() => 0),
     pivotEntries: config.seats.map(() => 0),
     stats: emptyStats(config.seats.length),
+    startedAt: Date.now(),
     finishedAt: null,
     winner: null,
     placings: [],

@@ -55,7 +55,7 @@ export interface RematchView {
 
 export type ServerMessage =
   | { type: 'welcome'; roomId: string; seat: number; token: string }
-  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView }
+  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView; serverNow?: number }
   | { type: 'error'; message: string }
   | { type: 'chat'; seat: number; name: string; text: string }
   | { type: 'reaction'; id: number; seat: number; name: string; reaction: Reaction };

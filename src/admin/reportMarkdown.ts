@@ -11,7 +11,7 @@ export function reportToMarkdown(report: StoredReport): string {
   lines.push('## Last steps (oldest first)', '');
   if (report.steps.length === 0) lines.push('_No steps were recorded._', '');
   for (const s of report.steps) {
-    lines.push(`${s.n}. [+${(s.at / 1000).toFixed(1)}s] **${s.kind}**: ${s.text}`);
+    lines.push(`${s.n}. [${s.clock ? `game ${s.clock}, ` : ''}+${(s.at / 1000).toFixed(1)}s] **${s.kind}**: ${s.text}`);
     if (s.detail) lines.push(`   - ${s.detail.replace(/\n/g, ' ')}`);
   }
   if (report.steps.length) lines.push('');

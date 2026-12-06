@@ -1,4 +1,5 @@
 import { AVATAR_MAX_CHARS, DISPLAY_NAME_MAX, type Account, type HistoryItem, type ProfilePatch } from '../../src/net/accountTypes';
+import type { PlayerSummary } from '../../src/net/telemetryTypes';
 
 /* ───────── Checking what a player sends ───────── */
 
@@ -73,6 +74,8 @@ export function validateHistoryItem(raw: unknown): HistoryItem | null {
   if (h.mode !== 'local' && h.mode !== 'online') return null;
   const turns = Number(h.turns);
   if (!Number.isFinite(turns) || turns < 0 || turns > 100_000) return null;
+  const seconds = Number(h.seconds);
+  const hasSeconds = h.seconds !== undefined && Number.isFinite(seconds) && seconds >= 0 && seconds <= 86_400;
   return {
     id,
     finishedAt,
@@ -80,6 +83,7 @@ export function validateHistoryItem(raw: unknown): HistoryItem | null {
     seatNames: h.seatNames.slice(0, 8).map((n) => text(n, 40)),
     captures: h.captures.slice(0, 8).map((n) => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(999, Number(n))) : 0)),
     turns,
+    ...(hasSeconds ? { seconds: Math.round(seconds) } : {}),
     mode: h.mode,
   };
 }
@@ -109,6 +113,8 @@ export interface AccountStore {
   remove(id: string): void;
   addHistory(id: string, item: HistoryItem): void;
   history(id: string): HistoryItem[];
+  /** Every player account (not the admin). */
+  users(): Row[];
 }
 
 export class MemoryAccounts implements AccountStore {
@@ -142,6 +148,9 @@ export class MemoryAccounts implements AccountStore {
   }
   history(id: string) {
     return this.hist.get(id) ?? [];
+  }
+  users() {
+    return [...this.rows.values()].filter((r) => r.role === 'user');
   }
 }
 
@@ -241,6 +250,37 @@ export function deleteAccount(store: AccountStore, id: string): boolean {
   return true;
 }
 
+/* ───────── What the admin sees about players ───────── */
+
+/** Registered players with how many games they played and for how long. Newest accounts first. */
+export function playerList(store: AccountStore): PlayerSummary[] {
+  return store.users().map((row) => {
+    const games = store.history(row.id);
+    const last = games.reduce((t, g) => Math.max(t, Date.parse(g.finishedAt) || 0), 0);
+    return {
+      id: row.id,
+      displayName: row.displayName,
+      loginName: row.username ?? row.loginName,
+      method: row.username ? ('username' as const) : ('google' as const),
+      createdAt: row.createdAt,
+      gamesPlayed: games.length,
+      totalSeconds: games.reduce((n, g) => n + (g.seconds ?? 0), 0),
+      lastPlayedAt: last || null,
+    };
+  });
+}
+
+/** How many players registered, by how they sign in, and how many are new since `since`. */
+export function registrationStats(store: AccountStore, since: number): { total: number; google: number; username: number; newInRange: number } {
+  const users = store.users();
+  return {
+    total: users.length,
+    google: users.filter((u) => !u.username).length,
+    username: users.filter((u) => !!u.username).length,
+    newInRange: users.filter((u) => u.createdAt >= since).length,
+  };
+}
+
 /* ───────── The Durable Object ───────── */
 
 class SqlAccounts implements AccountStore {
@@ -303,6 +343,12 @@ class SqlAccounts implements AccountStore {
     this.sql.exec('INSERT OR IGNORE INTO history (account_id, entry_id, ts, body) VALUES (?, ?, ?, ?)', id, item.id, Date.parse(item.finishedAt) || Date.now(), JSON.stringify(item));
     this.sql.exec(`DELETE FROM history WHERE account_id = ? AND entry_id NOT IN (SELECT entry_id FROM history WHERE account_id = ? ORDER BY ts DESC LIMIT ${MAX_HISTORY})`, id, id);
   }
+  users() {
+    return this.sql
+      .exec("SELECT * FROM accounts WHERE role = 'user' ORDER BY created_at DESC")
+      .toArray()
+      .map((r) => this.toRow(r));
+  }
   history(id: string) {
     return this.sql
       .exec('SELECT body FROM history WHERE account_id = ? ORDER BY ts DESC', id)
@@ -337,6 +383,9 @@ export class Accounts {
       const found = credentialsFor(this.store, body?.username);
       return found ? Response.json(found) : Response.json({ error: 'No such account.' }, { status: 404 });
     }
+    if (op === 'stats') return Response.json(registrationStats(this.store, Number(body?.since) || 0));
+    if (op === 'players') return Response.json(playerList(this.store));
+    if (op === 'playerHistory' && typeof body?.id === 'string') return Response.json(this.store.history(body.id));
     if (op === 'admin' && typeof body?.username === 'string') return Response.json(ensureAdmin(this.store, body.username.slice(0, 80), now));
 
     const account = id ? getAccount(this.store, id) : null;
