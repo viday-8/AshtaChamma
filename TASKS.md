@@ -436,3 +436,39 @@ Setup for Google sign-in (one time, done by the owner):
   Google from the admin profile lets the same Google email open the admin account later.
 - `server/.dev.vars` on this computer holds only the salted password hash for local testing. For the live site
   run `npm run admin:setup` and answer y.
+
+#### [~] 5.6 One sign-in page for everyone
+- Sign in / Create an account is one page: Google, or a username and password. The admin signs in on the same
+  form (no separate admin login). Creating an account asks for a display name, a username (3 to 20 letters,
+  numbers, dots or underscores), a password (8 or more characters) and an optional email. The Google button is
+  always shown; until the Google client id is set it says "not set up yet".
+- On the live site: deploy with the root `wrangler.toml` (it now has the TELEMETRY and ACCOUNTS objects), run
+  `npm run admin:setup` (answer y) so the login secrets exist, and set `GOOGLE_CLIENT_ID` for Google.
+- **Manual test:** Create an account with a username, log out, sign in again; wrong password is refused; sign in
+  as the admin on the same form and open Analytics.
+
+#### [~] 5.7 Report in the game, voice input, platform logo
+- Report a problem is a flag icon in the game's top bar (between Home and the live line), only while playing. It
+  asks "Tell us briefly what happened", has a microphone to speak in English (browsers with speech recognition),
+  and sends the last 20 steps without showing them. It is no longer in the home menus. The crash screen keeps
+  its own Report button. Suggest an idea stays in the account menu and the game menu.
+- The VGames platform logo is on the About screen under "Chintapikkala Aata" and, very small, at the bottom right
+  of the home screen only.
+- **Manual test:** in a game tap the flag, tap the microphone and say a sentence in English: it appears in the
+  box. Send. Check the logo on About and on Home.
+
+#### [~] 5.8 Corner layout on every phone; Throw replaces React in pass and play
+- The four-corner layout (clockwise from the bottom-right: bottom home, left home, top home, right home; right-hand
+  boxes right-aligned, left-hand boxes left-aligned) now also applies to shorter phones (480px tall and up), with
+  tighter spacing. Phones on their side keep the old side layout.
+- Pass and play: there is no React button. Throw sits in that spot on the box of the player whose turn it is
+  (the row is always reserved, so boxes never change size). Online play is unchanged (React on your own box,
+  Throw beside your home).
+- **Manual test:** on a 360x640 phone start a 4-player pass-and-play game: boxes in the four corners as above;
+  Throw appears on the current player's box and moves to the next player's box after each turn.
+
+#### [~] 5.9 React pop-up in normal and fullscreen mode
+- The React panel is now centred by its own full-screen container, and opens inside the fullscreen element when
+  the game is fullscreen (before, it opened in the page body, which fullscreen hides).
+- **Manual test (online game, on the tablet and the phone):** tap React in the normal screen: the panel shows in
+  the middle; tap outside it: it closes. Go fullscreen, tap React: the panel shows. Send an emoji from each.

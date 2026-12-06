@@ -134,7 +134,7 @@ function viewTurnsOf(state: GameState, mode: 'local' | 'online', mySeat: number 
  * Phones and tablets tall enough: the four player boxes sit in the four corners, above and below the board
  * (see the corner layout in index.css). Very short screens keep the names beside the board.
  */
-const CORNER_QUERY = '(max-width: 899px) and (min-height: 740px), (min-width: 900px) and (orientation: portrait)';
+const CORNER_QUERY = '(max-width: 899px) and (min-height: 480px), (min-width: 900px) and (orientation: portrait)';
 function useCornerLayout(): boolean {
   const supported = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
   const [match, setMatch] = useState(() => (supported ? window.matchMedia(CORNER_QUERY).matches : false));
@@ -804,7 +804,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     const mine = mode === 'online' ? cfg.seat === mySeat : cfg.kind === 'human';
     // A player's reactions button shows on their own card (online), or on every card (one device).
     // The React button is on your own name, whatever the turn. Online: only your own card. On one device: every human's name (bots have none).
-    const reactionsHere = mode === 'online' ? cfg.seat === mySeat : cfg.kind === 'human';
+    const reactionsHere = mode === 'online' && cfg.seat === mySeat;
     const isAttackTarget = !!armed && armed.from !== cfg.seat;
     const showSequence = isCurrent && state.turnThrows.length > 0;
     const tag = isCurrent && mine && state.phase === 'AWAIT_THROW' && state.rolling && state.turnThrows.length > 0
@@ -859,6 +859,17 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           {isCurrent && canMoveNow && (
             <span key={state.version} className="move-timer" style={{ animationDuration: `${moveSeconds}s` }} aria-hidden="true" />
           )}
+          {/* Pass and play: the row where React would be holds Throw, for the player whose turn it is */}
+          {mode === 'local' && (
+            <div className="card-action">
+              {showThrowDock && isCurrent && (
+                <button type="button" className="throw-button card-throw" onClick={throwNow}>
+                  <span key={state.version} className="throw-timer" aria-hidden="true" />
+                  {t('Throw')}
+                </button>
+              )}
+            </div>
+          )}
           {reactionsHere && (
             <ReactionTray
               armed={armed?.from === cfg.seat ? armed.kind : null}
@@ -899,8 +910,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           </div>
         )}
 
-        {/* The Throw button, beside this player's home semicircle, only on their turn to throw */}
-        {showThrowDock && isCurrent && (
+        {/* Online: the Throw button sits beside this player's home semicircle, only on their turn to throw */}
+        {mode === 'online' && showThrowDock && isCurrent && (
           <button type="button" className={`throw-button home-throw pos-${side}`} onClick={throwNow}>
             <span key={state.version} className="throw-timer" aria-hidden="true" />
             {t('Throw')}
@@ -916,7 +927,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   };
 
   return (
-    <main ref={screenRef} className={`game-screen${leaving ? ' is-leaving' : ''}${mode === 'online' ? ' has-chat' : ''}`}>
+    <main ref={screenRef} className={`game-screen is-${mode}${state?.config.teamMode ? ' has-teams' : ''}${leaving ? ' is-leaving' : ''}${mode === 'online' ? ' has-chat' : ''}`}>
       <div className="stage" ref={stageRef}>
       <section ref={boardRef} className="board-wrap" aria-label={t('Board')} style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
           <Board
@@ -1033,6 +1044,13 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         <span className="icon-svg"><HomeIcon /></span>
       </button>
 
+      {/* Report a problem: only while playing, always one tap away in the top bar */}
+      <button type="button" className="icon-round game-report" aria-label={t('Report a problem')} title={t('Report a problem')} onClick={() => openFeedback('report')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
+        </svg>
+      </button>
+
       <button
         type="button"
         className="icon-round game-fullscreen"
@@ -1095,7 +1113,6 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             ))}
           </ol>
           <div className="button-row">
-            <button type="button" onClick={() => openFeedback('report')}>{t('Report a problem')}</button>
             <button type="button" onClick={() => openFeedback('suggestion')}>{t('Suggest an idea')}</button>
           </div>
           <div className="button-row">

@@ -39,7 +39,6 @@ export function buildReport(issue: string): BugReport {
 export type SendResult = { ok: true } | { ok: false; error: string };
 
 async function post(path: string, body: unknown): Promise<SendResult> {
-  if (!API_BASE) return { ok: false, error: 'This build has no server address, so the message cannot be sent.' };
   try {
     const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (res.ok) return { ok: true };

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { SUGGESTION_CATEGORIES, type SuggestionCategory } from '../net/telemetryTypes';
 import { buildReport, sendReport, sendSuggestion } from '../diagnostics/report';
 import { t } from '../i18n';
+import { useSpeechInput } from './speech';
 
 /* ───────── Report a problem / Suggest an idea: one small dialog, opened from any menu ───────── */
 
@@ -45,8 +46,8 @@ function FeedbackDialog({ kind, onClose }: { kind: FeedbackKind; onClose: () => 
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState<string | null>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
-  // What a report will contain is worked out when the dialog opens, so the person can read it.
-  const [preview] = useState(() => (kind === 'report' ? buildReport('') : null));
+  // Voice: what is said is added to the end of the text.
+  const voice = useSpeechInput((said) => setText((cur) => `${cur}${cur && !/\s$/.test(cur) ? ' ' : ''}${said}`.slice(0, kind === 'report' ? 2000 : 1500)));
 
   useEffect(() => {
     boxRef.current?.focus();
@@ -89,7 +90,7 @@ function FeedbackDialog({ kind, onClose }: { kind: FeedbackKind; onClose: () => 
           <>
             <p className="muted small">
               {kind === 'report'
-                ? t('Tell us what went wrong. The last 20 steps of the game are sent with it, so we can see exactly what happened.')
+                ? t('Tell us briefly what happened.')
                 : t('What would make the game better? Every idea is read.')}
             </p>
             {kind === 'suggestion' && (
@@ -101,6 +102,7 @@ function FeedbackDialog({ kind, onClose }: { kind: FeedbackKind; onClose: () => 
                 ))}
               </div>
             )}
+            <div className="feedback-input">
             <textarea
               ref={boxRef}
               className="feedback-text"
@@ -111,23 +113,31 @@ function FeedbackDialog({ kind, onClose }: { kind: FeedbackKind; onClose: () => 
               placeholder={kind === 'report' ? t('What went wrong?') : t('Your idea')}
               onChange={(e) => setText(e.target.value)}
             />
-            {preview && (
-              <details className="feedback-preview">
-                <summary>{t('What will be sent ({n} steps)', { n: preview.steps.length })}</summary>
-                {preview.steps.length === 0 ? (
-                  <p className="muted small">{t('No steps yet.')}</p>
-                ) : (
-                  <ol>
-                    {preview.steps.map((s) => (
-                      <li key={s.n}>
-                        <strong>{s.kind}</strong> {s.text}
-                        {s.detail && <small>{s.detail}</small>}
-                      </li>
-                    ))}
-                  </ol>
-                )}
-                <p className="muted small">{t('No names or chat are included. Players are shown as Seat 1, Seat 2…')}</p>
-              </details>
+            {voice.supported && (
+              <button
+                type="button"
+                className={`feedback-mic${voice.listening ? ' is-listening' : ''}`}
+                aria-pressed={voice.listening}
+                aria-label={voice.listening ? t('Stop listening') : t('Speak instead of typing')}
+                title={voice.listening ? t('Stop listening') : t('Speak instead of typing')}
+                onClick={voice.toggle}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                </svg>
+              </button>
+            )}
+            </div>
+            {voice.supported && (
+              <p className="muted small" role="status">
+                {voice.listening ? t('Listening… speak in English.') : t('Tap the microphone to speak in English. Your browser turns it into text.')}
+              </p>
+            )}
+            {voice.error && (
+              <p role="alert" className="error-text">
+                {t(voice.error)}
+              </p>
             )}
             {error && (
               <p role="alert" className="error-text">

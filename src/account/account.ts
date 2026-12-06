@@ -61,6 +61,31 @@ export async function deleteMyAccount(): Promise<{ ok: true } | { ok: false; err
   return { ok: true };
 }
 
+/* ───────── Username and password (players and the admin use the same form) ───────── */
+
+type AuthOutcome = { ok: true; account: Account } | { ok: false; error: string };
+
+async function authRequest(path: string, body: unknown): Promise<AuthOutcome> {
+  try {
+    const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const data = (await res.json().catch(() => null)) as (AuthResult & { error?: string }) | null;
+    if (!res.ok || !data?.token) return { ok: false, error: data?.error ?? 'Could not sign in. Please try again.' };
+    setAccount(data.account);
+    saveSession({ token: data.token, user: data.account.id, expiresAt: data.expiresAt, role: data.account.role });
+    return { ok: true, account: data.account };
+  } catch {
+    return { ok: false, error: 'Could not reach the server. Check your connection and try again.' };
+  }
+}
+
+export function signInWithPassword(username: string, password: string): Promise<AuthOutcome> {
+  return authRequest('/api/auth/login', { username, password });
+}
+
+export function createAccount(input: { username: string; password: string; displayName: string; contactEmail: string }): Promise<AuthOutcome> {
+  return authRequest('/api/auth/register', input);
+}
+
 /* ───────── Guest: the choice to use the game without signing in ───────── */
 
 const GUEST_KEY = 'chintapikkala.guest';
@@ -88,7 +113,6 @@ let configCache: Promise<string | null> | null = null;
 
 /** The Google client id, if the server has Google sign-in set up; otherwise null. */
 export function googleClientId(): Promise<string | null> {
-  if (!API_BASE) return Promise.resolve(null);
   configCache ??= fetch(`${API_BASE}/api/auth/config`)
     .then((r) => (r.ok ? (r.json() as Promise<{ googleClientId: string | null }>) : { googleClientId: null }))
     .then((c) => c.googleClientId)
@@ -149,13 +173,13 @@ export function readGoogleReturn(): GoogleReturn | null {
   return { idToken, nonce: flow.nonce, mode: flow.mode };
 }
 
-export async function finishGoogle(ret: GoogleReturn): Promise<{ ok: true; mode: 'login' | 'link' } | { ok: false; error: string }> {
+export async function finishGoogle(ret: GoogleReturn): Promise<{ ok: true; mode: 'login' | 'link'; isNew: boolean } | { ok: false; error: string }> {
   try {
     if (ret.mode === 'link') {
       const r = await authFetch<Account>('/api/me/link-google', { body: { idToken: ret.idToken, nonce: ret.nonce } });
       if (!r.ok) return r;
       setAccount(r.data);
-      return { ok: true, mode: 'link' };
+      return { ok: true, mode: 'link', isNew: false };
     }
     const res = await fetch(`${API_BASE}/api/auth/google`, {
       method: 'POST',
@@ -166,7 +190,7 @@ export async function finishGoogle(ret: GoogleReturn): Promise<{ ok: true; mode:
     if (!res.ok || !body?.token) return { ok: false, error: body?.error ?? 'Google sign-in did not work. Please try again.' };
     setAccount(body.account);
     saveSession({ token: body.token, user: body.account.id, expiresAt: body.expiresAt, role: body.account.role });
-    return { ok: true, mode: 'login' };
+    return { ok: true, mode: 'login', isNew: body.account.displayName === 'Player' };
   } catch {
     return { ok: false, error: 'Could not reach the server. Check your connection and try again.' };
   }

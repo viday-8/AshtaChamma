@@ -3,6 +3,7 @@ import { useSession } from '../../admin/session';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
 import { AccountMenu } from '../AccountMenu';
+import platformLogo from '../../assets/platform-logo.png';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Board, type BoardSeat } from '../Board';
 
@@ -172,6 +173,8 @@ export function HomeScreen(props: {
           )}
         </div>
       </section>
+
+      <img className="home-platform-logo" src={platformLogo} alt="VGames" />
 
       <nav className="home-choices" aria-label="More choices">
         <button type="button" className="choice" onClick={props.onOnline}>

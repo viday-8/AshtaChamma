@@ -1,5 +1,5 @@
 import { adminFromRequest, issueUserToken, sessionFromRequest, signToken, toBase64Url } from './adminAuth';
-import { MemoryAccounts, cleanDisplayName, deleteAccount, ensureAdmin, getAccount, linkGoogle, signInWithGoogle, updateProfile, validateHistoryItem, validatePatch } from './accounts';
+import { MemoryAccounts, cleanDisplayName, cleanUsername, credentialsFor, passwordProblem, registerUser, deleteAccount, ensureAdmin, getAccount, linkGoogle, signInWithGoogle, updateProfile, validateHistoryItem, validatePatch } from './accounts';
 import { verifyGoogleIdToken } from './google';
 
 const SECRET = 'a-test-secret-for-tokens';
@@ -132,5 +132,47 @@ describe('Accounts', () => {
     expect(store.history(a.id)).toHaveLength(1);
     expect(store.history(b.id)).toHaveLength(0);
     expect(validateHistoryItem({ id: 'x', mode: 'weird' })).toBeNull();
+  });
+});
+
+describe('Username and password accounts', () => {
+  it('make an account with a lower-case username; the display name defaults to it', () => {
+    const store = new MemoryAccounts();
+    const made = registerUser(store, { username: '  Asha.R_1 ', passwordHash: 'pbkdf2$1$aa$bb', displayName: '', contactEmail: '' }, 5);
+    expect(made.ok).toBe(true);
+    if (!made.ok) return;
+    expect(made.account).toMatchObject({ role: 'user', loginName: 'asha.r_1', displayName: 'asha.r_1', googleEmail: null, contactEmail: null });
+  });
+
+  it('keep the typed display name and a valid contact email', () => {
+    const store = new MemoryAccounts();
+    const made = registerUser(store, { username: 'ravi99', passwordHash: 'h', displayName: ' Ravi  K ', contactEmail: 'Ravi@Mail.com' }, 5);
+    expect(made.ok && made.account).toMatchObject({ displayName: 'Ravi K', contactEmail: 'ravi@mail.com' });
+  });
+
+  it('refuse a username that is taken (in any capitals), too short, or has odd characters', () => {
+    const store = new MemoryAccounts();
+    expect(registerUser(store, { username: 'asha', passwordHash: 'h', displayName: '', contactEmail: '' }, 1).ok).toBe(true);
+    expect(registerUser(store, { username: 'ASHA', passwordHash: 'h', displayName: '', contactEmail: '' }, 1).ok).toBe(false);
+    expect(cleanUsername('ab')).toBeNull();
+    expect(cleanUsername('has space')).toBeNull();
+    expect(cleanUsername('a'.repeat(21))).toBeNull();
+    expect(registerUser(store, { username: 'good_one', passwordHash: 'h', displayName: '', contactEmail: 'nope' }, 1).ok).toBe(false);
+  });
+
+  it('give back the stored hash for the right username only', () => {
+    const store = new MemoryAccounts();
+    registerUser(store, { username: 'asha', passwordHash: 'the-hash', displayName: '', contactEmail: '' }, 1);
+    signInWithGoogle(store, 'g@example.com', 1);
+    expect(credentialsFor(store, 'Asha')?.passwordHash).toBe('the-hash');
+    expect(credentialsFor(store, 'nobody')).toBeNull();
+    // A Google-only account has no password, so no username sign-in.
+    expect(credentialsFor(store, 'google')).toBeNull();
+  });
+
+  it('need a password of at least 8 characters', () => {
+    expect(passwordProblem('short')).toBeTruthy();
+    expect(passwordProblem('long enough 1')).toBeNull();
+    expect(passwordProblem(undefined)).toBeTruthy();
   });
 });

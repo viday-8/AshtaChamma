@@ -53,7 +53,7 @@ export function deviceKind(width: number = typeof window === 'undefined' ? 1280 
 
 function canSend(): boolean {
   // Tests and builds with no server address send nothing.
-  return enabled && !!API_BASE && import.meta.env.MODE !== 'test';
+  return enabled && import.meta.env.MODE !== 'test';
 }
 
 function flush(): void {

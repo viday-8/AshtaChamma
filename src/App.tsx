@@ -25,7 +25,7 @@ import { FeedbackHost } from './ui/FeedbackDialog';
 import { onGoTo } from './ui/appNav';
 import { AdminDashboard } from './admin/AdminScreens';
 import { ProfileScreen, SignInScreen, WelcomeGate } from './account/AccountScreens';
-import { chosenDisplayName, chosenGuest, finishGoogle, googleClientId, readGoogleReturn, syncLocalHistory, useAccount } from './account/account';
+import { chosenDisplayName, chosenGuest, finishGoogle, readGoogleReturn, syncLocalHistory, useAccount } from './account/account';
 import { useSession } from './admin/session';
 import { getAdminSession, getSession } from './admin/session';
 import { setAnalyticsEnabled, startSession, track } from './diagnostics/analytics';
@@ -102,14 +102,12 @@ export default function App() {
   const account = useAccount();
   const [gate, setGate] = useState(false);
   const [signInNote, setSignInNote] = useState<string | null>(null);
+  // Asked once, when the game opens. Logging out later does not bring the question back.
   useEffect(() => {
     if (session || chosenGuest() || import.meta.env.MODE === 'test') return;
-    let alive = true;
-    void googleClientId().then((id) => alive && id && setGate(true));
-    return () => {
-      alive = false;
-    };
-  }, [session]);
+    setGate(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (session) setGate(false);
   }, [session]);
@@ -120,7 +118,7 @@ export default function App() {
     if (!ret) return;
     void finishGoogle(ret).then((r) => {
       if (!r.ok) setSignInNote(r.error);
-      else navigate({ name: r.mode === 'link' ? 'profile' : 'home' });
+      else navigate({ name: r.mode === 'link' || r.isNew ? 'profile' : 'home' });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -301,7 +299,15 @@ export default function App() {
       {page}
       {!hasOwnBar && <ScreenBar onHome={home} />}
       <FeedbackHost />
-      {gate && <WelcomeGate onGuest={() => setGate(false)} />}
+      {gate && (
+        <WelcomeGate
+          onGuest={() => setGate(false)}
+          onSignIn={() => {
+            setGate(false);
+            navigate({ name: 'login' });
+          }}
+        />
+      )}
       {signInNote && (
         <div className="signin-toast" role="alert">
           {signInNote}
@@ -428,7 +434,7 @@ export default function App() {
     case 'settings':
       return <SettingsScreen onBack={home} devItems={devItems} />;
     case 'login':
-      return <SignInScreen onBack={home} onAdminDone={() => navigate({ name: 'admin' })} />;
+      return <SignInScreen onBack={home} onDone={(a) => navigate({ name: a.displayName === 'Player' ? 'profile' : 'home' })} />;
     case 'admin':
       return <AdminDashboard onBack={home} />;
     case 'profile':

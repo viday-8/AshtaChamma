@@ -6,6 +6,23 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}$/;
 const AVATAR = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 export const MAX_HISTORY = 200;
 
+const USERNAME = /^[a-z0-9_.]{3,20}$/;
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+
+/** A username: 3 to 20 letters, numbers, dots or underscores. Kept in lower case, so "Asha" and "asha" are one name. */
+export function cleanUsername(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const name = raw.trim().toLowerCase();
+  return USERNAME.test(name) ? name : null;
+}
+
+export function passwordProblem(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length < PASSWORD_MIN) return `Choose a password of at least ${PASSWORD_MIN} characters.`;
+  if (raw.length > PASSWORD_MAX) return 'That password is too long.';
+  return null;
+}
+
 /** A display name: letters, numbers and ordinary punctuation, one line, at most 24 characters. */
 export function cleanDisplayName(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -72,6 +89,9 @@ export function validateHistoryItem(raw: unknown): HistoryItem | null {
 interface Row {
   id: string;
   role: 'admin' | 'user';
+  /** The name this account signs in with, if it has a password (lower case). */
+  username: string | null;
+  passwordHash: string | null;
   email: string | null;
   contactEmail: string | null;
   displayName: string;
@@ -83,6 +103,7 @@ interface Row {
 export interface AccountStore {
   byId(id: string): Row | null;
   byEmail(email: string): Row | null;
+  byUsername(username: string): Row | null;
   insert(row: Row): void;
   update(id: string, patch: Partial<Omit<Row, 'id' | 'role' | 'createdAt'>>): void;
   remove(id: string): void;
@@ -98,6 +119,9 @@ export class MemoryAccounts implements AccountStore {
   }
   byEmail(email: string) {
     return [...this.rows.values()].find((r) => r.email === email) ?? null;
+  }
+  byUsername(username: string) {
+    return [...this.rows.values()].find((r) => r.username === username) ?? null;
   }
   insert(row: Row) {
     this.rows.set(row.id, row);
@@ -129,7 +153,7 @@ export function toAccount(row: Row): Account {
     avatar: row.avatar,
     contactEmail: row.contactEmail,
     googleEmail: row.email,
-    loginName: row.loginName,
+    loginName: row.username ?? row.loginName,
     createdAt: row.createdAt,
   };
 }
@@ -145,9 +169,36 @@ function newId(): string {
 export function signInWithGoogle(store: AccountStore, email: string, now: number): Account {
   const found = store.byEmail(email);
   if (found) return toAccount(found);
-  const row: Row = { id: newId(), role: 'user', email, contactEmail: null, displayName: 'Player', avatar: null, loginName: 'Google', createdAt: now };
+  const row: Row = { id: newId(), role: 'user', username: null, passwordHash: null, email, contactEmail: null, displayName: 'Player', avatar: null, loginName: 'Google', createdAt: now };
   store.insert(row);
   return toAccount(row);
+}
+
+/** Creates an account with a username and password (the password arrives already hashed). */
+export function registerUser(
+  store: AccountStore,
+  input: { username: unknown; passwordHash: string; displayName: unknown; contactEmail: unknown },
+  now: number,
+): { ok: true; account: Account } | { ok: false; error: string } {
+  const username = cleanUsername(input.username);
+  if (!username) return { ok: false, error: 'A username is 3 to 20 letters, numbers, dots or underscores.' };
+  if (store.byUsername(username)) return { ok: false, error: 'That username is taken. Try another one.' };
+  const displayName = cleanDisplayName(input.displayName) ?? username;
+  let contactEmail: string | null = null;
+  if (typeof input.contactEmail === 'string' && input.contactEmail.trim()) {
+    contactEmail = cleanEmail(input.contactEmail);
+    if (!contactEmail) return { ok: false, error: 'That email address does not look right.' };
+  }
+  const row: Row = { id: newId(), role: 'user', username, passwordHash: input.passwordHash, email: null, contactEmail, displayName, avatar: null, loginName: username, createdAt: now };
+  store.insert(row);
+  return { ok: true, account: toAccount(row) };
+}
+
+/** What the Worker needs to check a username and password: the account and its stored password hash. */
+export function credentialsFor(store: AccountStore, username: unknown): { account: Account; passwordHash: string } | null {
+  const name = cleanUsername(username);
+  const row = name ? store.byUsername(name) : null;
+  return row && row.passwordHash ? { account: toAccount(row), passwordHash: row.passwordHash } : null;
 }
 
 /** Makes sure the admin has an account record, for the profile (the password stays in the server secrets). */
@@ -157,7 +208,7 @@ export function ensureAdmin(store: AccountStore, username: string, now: number):
     if (found.loginName !== username) store.update('admin', { loginName: username });
     return toAccount(store.byId('admin')!);
   }
-  const row: Row = { id: 'admin', role: 'admin', email: null, contactEmail: null, displayName: username, avatar: null, loginName: username, createdAt: now };
+  const row: Row = { id: 'admin', role: 'admin', username: null, passwordHash: null, email: null, contactEmail: null, displayName: username, avatar: null, loginName: username, createdAt: now };
   store.insert(row);
   return toAccount(row);
 }
@@ -195,6 +246,15 @@ export function deleteAccount(store: AccountStore, id: string): boolean {
 class SqlAccounts implements AccountStore {
   constructor(private readonly sql: SqlStorage) {
     sql.exec(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT UNIQUE, contact_email TEXT, display_name TEXT NOT NULL, avatar TEXT, login_name TEXT NOT NULL, created_at INTEGER NOT NULL)`);
+    // Accounts made before usernames existed get the two new columns.
+    for (const column of ['username TEXT', 'password_hash TEXT']) {
+      try {
+        sql.exec(`ALTER TABLE accounts ADD COLUMN ${column}`);
+      } catch {
+        // Already there.
+      }
+    }
+    sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS accounts_username ON accounts (username)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS history (account_id TEXT NOT NULL, entry_id TEXT NOT NULL, ts INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (account_id, entry_id))`);
   }
 
@@ -202,6 +262,8 @@ class SqlAccounts implements AccountStore {
     return {
       id: r.id as string,
       role: r.role as Row['role'],
+      username: (r.username as string | null) ?? null,
+      passwordHash: (r.password_hash as string | null) ?? null,
       email: (r.email as string | null) ?? null,
       contactEmail: (r.contact_email as string | null) ?? null,
       displayName: r.display_name as string,
@@ -219,8 +281,12 @@ class SqlAccounts implements AccountStore {
     const r = this.sql.exec('SELECT * FROM accounts WHERE email = ?', email).toArray()[0];
     return r ? this.toRow(r) : null;
   }
+  byUsername(username: string) {
+    const r = this.sql.exec('SELECT * FROM accounts WHERE username = ?', username).toArray()[0];
+    return r ? this.toRow(r) : null;
+  }
   insert(row: Row) {
-    this.sql.exec('INSERT INTO accounts (id, role, email, contact_email, display_name, avatar, login_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', row.id, row.role, row.email, row.contactEmail, row.displayName, row.avatar, row.loginName, row.createdAt);
+    this.sql.exec('INSERT INTO accounts (id, role, email, contact_email, display_name, avatar, login_name, created_at, username, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', row.id, row.role, row.email, row.contactEmail, row.displayName, row.avatar, row.loginName, row.createdAt, row.username, row.passwordHash);
   }
   update(id: string, patch: Partial<Row>) {
     const cols: Record<string, string> = { email: 'email', contactEmail: 'contact_email', displayName: 'display_name', avatar: 'avatar', loginName: 'login_name' };
@@ -263,6 +329,14 @@ export class Accounts {
     const id = typeof body?.id === 'string' ? body.id : '';
 
     if (op === 'google' && typeof body?.email === 'string') return Response.json(signInWithGoogle(this.store, body.email, now));
+    if (op === 'register' && typeof body?.passwordHash === 'string') {
+      const made = registerUser(this.store, { username: body.username, passwordHash: body.passwordHash, displayName: body.displayName, contactEmail: body.contactEmail }, now);
+      return made.ok ? Response.json(made.account, { status: 201 }) : Response.json({ error: made.error }, { status: 409 });
+    }
+    if (op === 'credentials') {
+      const found = credentialsFor(this.store, body?.username);
+      return found ? Response.json(found) : Response.json({ error: 'No such account.' }, { status: 404 });
+    }
     if (op === 'admin' && typeof body?.username === 'string') return Response.json(ensureAdmin(this.store, body.username.slice(0, 80), now));
 
     const account = id ? getAccount(this.store, id) : null;

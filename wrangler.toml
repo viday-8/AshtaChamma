@@ -22,6 +22,16 @@ class_name = "GameRoom"
 name = "PRESENCE"
 class_name = "Presence"
 
+# Usage events, bug reports and suggestions for the admin dashboard.
+[[durable_objects.bindings]]
+name = "TELEMETRY"
+class_name = "Telemetry"
+
+# Player accounts and their game history.
+[[durable_objects.bindings]]
+name = "ACCOUNTS"
+class_name = "Accounts"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["GameRoom"]
@@ -29,3 +39,19 @@ new_sqlite_classes = ["GameRoom"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Presence"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Telemetry"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["Accounts"]
+
+# Sign in with Google needs your Google OAuth client id (it is public, not a secret).
+# Uncomment and fill in, or set GOOGLE_CLIENT_ID in the Cloudflare dashboard (Settings > Variables).
+# [vars]
+# GOOGLE_CLIENT_ID = "1234567890-abcdef.apps.googleusercontent.com"
+
+# The login uses three secrets, set once with `npm run admin:setup` (never kept in this file):
+#   ADMIN_USERNAME, ADMIN_PASSWORD_HASH, ADMIN_TOKEN_SECRET

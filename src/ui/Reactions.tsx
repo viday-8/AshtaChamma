@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { ATTACKS, EMOJI_REACTIONS, PHRASES, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
 import { THROW_VALUES } from '../game/seedEngine';
@@ -19,6 +19,12 @@ export function ReactionTray({
   direct?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // In fullscreen only the fullscreen element is drawn, so the panel must open inside it, not in the page body.
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    document.addEventListener('fullscreenchange', redraw);
+    return () => document.removeEventListener('fullscreenchange', redraw);
+  }, []);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -36,8 +42,8 @@ export function ReactionTray({
       {open &&
         createPortal(
           <>
-            <div className="reaction-scrim" onClick={() => setOpen(false)} />
-            <div className="reaction-panel" role="group" aria-label="Reactions">
+            <div className="reaction-scrim" onClick={() => setOpen(false)}>
+            <div className="reaction-panel" role="group" aria-label="Reactions" onClick={(e) => e.stopPropagation()}>
           <div className="reaction-row">
             {EMOJI_REACTIONS.map((emoji) => (
               <button key={emoji} type="button" className="reaction-emoji" aria-label={`Send ${emoji}`} onClick={() => { onSend({ kind: 'emoji', emoji }); setOpen(false); }}>
@@ -75,8 +81,9 @@ export function ReactionTray({
           </div>
           <p className="reaction-hint">{direct ? t('Attacks fly straight at your opponent.') : t("Attacks fly at another player's name: pick one, then tap the player.")}</p>
         </div>
+            </div>
                 </>,
-          document.body,
+          document.fullscreenElement ?? document.body,
         )}
     </div>
   );

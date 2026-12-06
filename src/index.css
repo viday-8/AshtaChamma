@@ -7002,7 +7002,7 @@ main.screen.guide .guide-nav {
   }
 }
 
-@media (max-width: 899px) and (min-height: 740px), (min-width: 900px) and (orientation: portrait) {
+@media (max-width: 899px) and (min-height: 480px), (min-width: 900px) and (orientation: portrait) {
   .game-screen {
     --card-gap: 30px;
   }
@@ -7083,7 +7083,7 @@ main.screen.guide .guide-nav {
 }
 
 /* Corner layout: the members row is compact, and the gap and Throw button a little tighter on shorter tall phones */
-@media (max-width: 899px) and (min-height: 740px), (min-width: 900px) and (orientation: portrait) {
+@media (max-width: 899px) and (min-height: 480px), (min-width: 900px) and (orientation: portrait) {
   .game-screen {
     --card-gap: 26px;
   }
@@ -7117,6 +7117,24 @@ main.screen.guide .guide-nav {
 
 /* ───────── The same four-corner arrangement on every screen size ───────── */
 /* Phones and tablets: the board leaves room above and below for the four player boxes */
+@media (max-width: 899px) and (min-height: 480px) and (max-height: 739px) {
+  .game-screen {
+    --card-gap: 18px;
+  }
+
+  .game-screen .stage {
+    --top: 178px;
+    --bottom: 142px;
+    --s: min(100vw - 12px, var(--app-h) - 178px - 142px - 8px);
+  }
+
+  /* A team's box also lists its members, so it needs a little more room above the board */
+  .game-screen.has-teams .stage {
+    --top: 204px;
+    --s: min(100vw - 12px, var(--app-h) - 204px - 142px - 8px);
+  }
+}
+
 @media (max-width: 899px) and (min-height: 740px), (min-width: 900px) and (orientation: portrait) {
   .game-screen .stage {
     --top: 196px;
@@ -7409,8 +7427,8 @@ main.screen.guide .guide-nav {
   }
 }
 
-/* Short phones have no free space beside the homes: the Throw button stays at the bottom centre */
-@media (max-width: 899px) and (max-height: 739px) {
+/* Very short screens (a phone on its side) have no free space beside the homes: the Throw button stays at the bottom centre */
+@media (max-width: 899px) and (max-height: 479px) {
   .home-throw,
   .home-throw.pos-top,
   .home-throw.pos-bottom,
@@ -7426,19 +7444,6 @@ main.screen.guide .guide-nav {
     min-width: 150px;
     min-height: 48px;
     z-index: 30;
-  }
-}
-
-/* Short phones in portrait: the button sits in the bottom-left corner, clear of the reaction badges */
-@media (max-width: 899px) and (max-height: 739px) and (orientation: portrait) {
-  .home-throw,
-  .home-throw.pos-top,
-  .home-throw.pos-bottom,
-  .home-throw.pos-left,
-  .home-throw.pos-right {
-    left: 12px;
-    transform: none;
-    min-width: 130px;
   }
 }
 
@@ -8856,4 +8861,226 @@ html[data-theme] .throw-button {
 .welcome-card {
   box-sizing: border-box;
   width: min(400px, calc(100vw - 24px));
+}
+
+.signin-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0.8rem;
+}
+
+.signin-tabs button {
+  min-height: 40px;
+  border-radius: 999px;
+}
+
+.signin-tabs button.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1d1812;
+  font-weight: 800;
+}
+
+.signin-or {
+  margin: 0.8rem 0 0.4rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.signin-guest {
+  display: block;
+  margin: 0.8rem auto 0;
+}
+
+.online-card .signin-tabs button:not(.is-on) {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--glass-line);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.online-card .google-btn,
+.welcome-card .google-btn {
+  background: #fff;
+  color: #1f1f1f;
+  border-color: #dadce0;
+}
+
+/* ───────── Report icon in the game's top bar; feedback voice input ───────── */
+.game-report {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  left: 68px;
+  z-index: 30;
+  color: var(--accent);
+}
+
+.game-report svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 899px) {
+  .game-report {
+    left: calc(max(12px, env(safe-area-inset-left, 0px)) + 52px);
+  }
+}
+
+/* The live line sits between the two groups of buttons: Home and Report on the left, Fullscreen and Menu on the right */
+.game-screen .live-feed {
+  left: 120px;
+  right: 120px;
+}
+
+.feedback-input {
+  position: relative;
+}
+
+.feedback-input .feedback-text {
+  padding-right: 3.2rem;
+}
+
+.feedback-mic {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.feedback-mic.is-listening {
+  background: #d8362a;
+  border-color: #d8362a;
+  color: #fff;
+  animation: mic-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes mic-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(216, 54, 42, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(216, 54, 42, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feedback-mic.is-listening {
+    animation: none;
+  }
+}
+
+/* The platform logo: very small and quiet */
+.home-platform-logo {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  width: 62px;
+  height: auto;
+  opacity: 0.85;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.about-platform-logo {
+  display: block;
+  width: 110px;
+  height: auto;
+  margin: 1.2rem auto 0;
+  opacity: 0.95;
+}
+
+/* Narrow phones: the four top buttons are a little smaller, so the live line keeps a useful width */
+@media (max-width: 420px) {
+  .game-screen .game-home,
+  .game-screen .game-report,
+  .game-screen .game-fullscreen,
+  .game-screen .menu-button {
+    width: 38px;
+    height: 38px;
+  }
+
+  .game-screen .game-report {
+    left: calc(max(12px, env(safe-area-inset-left, 0px)) + 44px);
+  }
+
+  .game-screen .game-fullscreen {
+    right: calc(max(12px, env(safe-area-inset-right, 0px)) + 44px);
+  }
+
+  .game-screen .live-feed {
+    left: 100px;
+    right: 100px;
+  }
+}
+
+/* ───────── Pass and play: no React button; Throw takes its place on the box of the player whose turn it is ───────── */
+.game-screen .seat-info .card-action {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 36px; /* the row is always there, so a box never changes size when Throw appears */
+}
+
+.game-screen .seat-info.pos-bottom .card-action,
+.game-screen .seat-info.pos-right .card-action {
+  justify-content: flex-end;
+}
+
+.game-screen .seat-info.pos-left .card-action,
+.game-screen .seat-info.pos-top .card-action {
+  justify-content: flex-start;
+}
+
+.game-screen .card-throw {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0.3rem 1.3rem;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 14px rgba(242, 193, 78, 0.45);
+  animation: throw-pop 360ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+
+/* ───────── The reactions panel: its own full-screen container centres it (works in the page and in fullscreen) ───────── */
+.reaction-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  background: rgba(8, 6, 4, 0.45);
+}
+
+.reaction-scrim .reaction-panel {
+  position: relative;
+  inset: auto;
+  top: auto;
+  bottom: auto;
+  left: auto;
+  right: auto;
+  transform: none;
+  width: min(320px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  z-index: auto;
 }

@@ -69,23 +69,6 @@ export function useAdminSession(): AdminSession | null {
   return s && s.role !== 'user' ? s : null;
 }
 
-export async function adminLogin(username: string, password: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!API_BASE) return { ok: false, error: 'This build has no server address, so login is not available.' };
-  try {
-    const res = await fetch(`${API_BASE}/api/admin/login`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
-    const body = (await res.json().catch(() => null)) as { token?: string; user?: string; expiresAt?: number; error?: string } | null;
-    if (!res.ok || !body?.token || !body.user || !body.expiresAt) return { ok: false, error: body?.error ?? 'Could not log in. Please try again.' };
-    saveSession({ token: body.token, user: body.user, expiresAt: body.expiresAt, role: 'admin' });
-    return { ok: true };
-  } catch {
-    return { ok: false, error: 'Could not reach the server. Check your connection and try again.' };
-  }
-}
-
 export function signOut(): void {
   saveSession(null);
 }

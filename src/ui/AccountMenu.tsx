@@ -64,7 +64,6 @@ export function AccountMenu() {
           ) : (
             <button type="button" onClick={run(() => goTo('login'))}>{t('Sign in')}</button>
           )}
-          <button type="button" onClick={run(() => openFeedback('report'))}>{t('Report a problem')}</button>
           <button type="button" onClick={run(() => openFeedback('suggestion'))}>{t('Suggest an idea')}</button>
         </nav>
       )}

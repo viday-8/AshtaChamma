@@ -1,5 +1,6 @@
 import { CELL, GRID, MARGIN, VIEW } from '../boardGeometry';
 
+import platformLogo from '../../assets/platform-logo.png';
 /**
  * A light, blurred board behind the credits. Plain lines only: the full game board has chalk filters,
  * which are too heavy to blur behind scrolling text.
@@ -52,6 +53,7 @@ export function AboutScreen({ onHome }: { onHome: () => void }) {
 
           <p className="about-thanks">Thanks for playing.</p>
           <p className="about-end">Chintapikkala Aata</p>
+          <img className="about-platform-logo" src={platformLogo} alt="VGames" />
         </div>
       </div>
 

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { adminLogin, signOut, useSession } from '../admin/session';
+import { signOut, useSession } from '../admin/session';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { t } from '../i18n';
-import { chooseGuest, chosenDisplayName, deleteMyAccount, googleClientId, pictureToAvatar, saveProfile, startGoogle, useAccount } from './account';
+import type { Account } from '../net/accountTypes';
+import { chooseGuest, chosenDisplayName, createAccount, deleteMyAccount, pictureToAvatar, saveProfile, signInWithPassword, startGoogle, useAccount } from './account';
 
 /* ───────── Small pieces ───────── */
 
@@ -29,24 +30,16 @@ function GoogleMark() {
   );
 }
 
-/** "Continue with Google": asks Google for the email only. Hidden when the server has no Google set up. */
+/** "Continue with Google": asks Google for the email only. If the server has no Google set up yet, it says so. */
 export function GoogleButton({ mode, label }: { mode: 'login' | 'link'; label?: string }) {
-  const [available, setAvailable] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void googleClientId().then((id) => alive && setAvailable(!!id));
-    return () => {
-      alive = false;
-    };
-  }, []);
-  if (!available) return null;
   return (
     <>
       <button
         type="button"
         className="google-btn"
         onClick={async () => {
+          setError(null);
           const r = await startGoogle(mode);
           if (r && !r.ok) setError(r.error);
         }}
@@ -64,16 +57,19 @@ export function GoogleButton({ mode, label }: { mode: 'login' | 'link'; label?: 
 
 /* ───────── The first question: sign in, or carry on as a guest ───────── */
 
-export function WelcomeGate({ onGuest }: { onGuest: () => void }) {
+export function WelcomeGate({ onGuest, onSignIn }: { onGuest: () => void; onSignIn: () => void }) {
   return (
     <div className="overlay welcome-overlay" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
       <div className="overlay-card welcome-card">
         <h2 id="welcome-title">{t('Welcome')}</h2>
         <p className="muted">{t('Sign in to keep your game history. Only your email is kept, nothing else from Google.')}</p>
         <GoogleButton mode="login" />
+        <button type="button" className="welcome-guest" onClick={onSignIn}>
+          {t('Sign in or create an account')}
+        </button>
         <button
           type="button"
-          className="welcome-guest"
+          className="linkish"
           onClick={() => {
             chooseGuest();
             onGuest();
@@ -87,22 +83,30 @@ export function WelcomeGate({ onGuest }: { onGuest: () => void }) {
   );
 }
 
-/* ───────── Sign in ───────── */
+/* ───────── Sign in / Create an account (one page, for everyone) ───────── */
 
-export function SignInScreen({ onBack, onAdminDone }: { onBack: () => void; onAdminDone: () => void }) {
+export function SignInScreen({ onBack, onDone }: { onBack: () => void; onDone: (account: Account) => void }) {
+  const [tab, setTab] = useState<'signin' | 'create'>('signin');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const creating = tab === 'create';
+
+  const ready = !!username.trim() && !!password && (!creating || password.length >= 8);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || !username.trim() || !password) return;
+    if (busy || !ready) return;
     setBusy(true);
     setError(null);
-    const result = await adminLogin(username.trim(), password);
+    const result = creating
+      ? await createAccount({ username: username.trim(), password, displayName: displayName.trim(), contactEmail: email.trim() })
+      : await signInWithPassword(username.trim(), password);
     setBusy(false);
-    if (result.ok) onAdminDone();
+    if (result.ok) onDone(result.account);
     else setError(result.error);
   };
 
@@ -112,12 +116,42 @@ export function SignInScreen({ onBack, onAdminDone }: { onBack: () => void; onAd
         <button type="button" className="online-back" onClick={onBack} aria-label={t('Back')}>
           ‹ {t('Back')}
         </button>
-        <h1 id="login-title">{t('Sign in')}</h1>
-        <p className="online-lede">{t('Sign in to keep your game history. Only your email is kept, nothing else from Google.')}</p>
-        <GoogleButton mode="login" />
+        <h1 id="login-title">{creating ? t('Create an account') : t('Sign in')}</h1>
+
+        <div className="signin-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={!creating} className={!creating ? 'is-on' : ''} onClick={() => { setTab('signin'); setError(null); }}>
+            {t('Sign in')}
+          </button>
+          <button type="button" role="tab" aria-selected={creating} className={creating ? 'is-on' : ''} onClick={() => { setTab('create'); setError(null); }}>
+            {t('Create an account')}
+          </button>
+        </div>
+
+        <GoogleButton mode="login" label={creating ? t('Sign up with Google') : t('Continue with Google')} />
+        <p className="signin-or">{t('or with a username')}</p>
+
+        <form className="online-form" onSubmit={submit}>
+          {creating && (
+            <input className="online-name-input" aria-label={t('Display name')} placeholder={t('Display name')} value={displayName} maxLength={24} autoComplete="nickname" onChange={(e) => setDisplayName(e.target.value)} />
+          )}
+          <input className="online-name-input" aria-label={t('Username')} placeholder={t('Username')} value={username} maxLength={80} autoComplete="username" autoCapitalize="none" onChange={(e) => setUsername(e.target.value)} />
+          <input className="online-name-input" type="password" aria-label={t('Password')} placeholder={creating ? t('Password (at least 8 characters)') : t('Password')} value={password} autoComplete={creating ? 'new-password' : 'current-password'} onChange={(e) => setPassword(e.target.value)} />
+          {creating && (
+            <input className="online-name-input" type="email" inputMode="email" aria-label={t('Email (optional)')} placeholder={t('Email (optional)')} value={email} maxLength={120} autoComplete="email" onChange={(e) => setEmail(e.target.value)} />
+          )}
+          <button type="submit" className="online-primary" disabled={busy || !ready}>
+            {busy ? (creating ? t('Creating…') : t('Logging in…')) : creating ? t('Create account') : t('Sign in')}
+          </button>
+          {error && (
+            <p role="alert" className="online-error">
+              {error}
+            </p>
+          )}
+        </form>
+
         <button
           type="button"
-          className="welcome-guest"
+          className="linkish signin-guest"
           onClick={() => {
             chooseGuest();
             onBack();
@@ -125,22 +159,6 @@ export function SignInScreen({ onBack, onAdminDone }: { onBack: () => void; onAd
         >
           {t('Continue as guest')}
         </button>
-
-        <details className="admin-signin">
-          <summary>{t('Admin login')}</summary>
-          <form className="online-form" onSubmit={submit}>
-            <input className="online-name-input" aria-label={t('Username')} placeholder={t('Username')} value={username} autoComplete="username" autoCapitalize="none" onChange={(e) => setUsername(e.target.value)} />
-            <input className="online-name-input" type="password" aria-label={t('Password')} placeholder={t('Password')} value={password} autoComplete="current-password" onChange={(e) => setPassword(e.target.value)} />
-            <button type="submit" className="online-primary" disabled={busy || !username.trim() || !password}>
-              {busy ? t('Logging in…') : t('Log in')}
-            </button>
-            {error && (
-              <p role="alert" className="online-error">
-                {error}
-              </p>
-            )}
-          </form>
-        </details>
       </section>
     </main>
   );

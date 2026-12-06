@@ -2,6 +2,8 @@ import type { CreateRoomResponse } from '../../src/net/protocol';
 import type { RoomCreateRequest } from './roomCore';
 import { LoginThrottle, TOKEN_LIFETIME_MS, adminFromRequest, issueUserToken, login, sessionFromRequest, signToken, type AdminEnv } from './adminAuth';
 import { googleConfigured, verifyGoogleIdToken, type GoogleEnv } from './google';
+import { PASSWORD_MAX, cleanUsername, passwordProblem } from './accounts';
+import { hashPassword, verifyPassword } from './adminAuth';
 import type { Account, AuthResult } from '../../src/net/accountTypes';
 
 export { GameRoom } from './GameRoom';
@@ -138,6 +140,58 @@ export default {
 
     if (url.pathname === '/api/auth/config' && request.method === 'GET') {
       return json({ googleClientId: googleConfigured(env) ? env.GOOGLE_CLIENT_ID : null });
+    }
+
+    // Create an account with a username and password.
+    if (url.pathname === '/api/auth/register' && request.method === 'POST') {
+      if (!authAllowed(ip, Date.now())) return json({ error: 'Too many tries. Please wait a while.' }, 429);
+      if (!env.ADMIN_TOKEN_SECRET) return json({ error: 'Sign-in is not set up on this server yet.' }, 503);
+      const body = (await request.json().catch(() => null)) as { username?: unknown; password?: unknown; displayName?: unknown; contactEmail?: unknown } | null;
+      const username = cleanUsername(body?.username);
+      if (!username) return json({ error: 'A username is 3 to 20 letters, numbers, dots or underscores.' }, 400);
+      const problem = passwordProblem(body?.password);
+      if (problem) return json({ error: problem }, 400);
+      // The admin's username is reserved.
+      if (env.ADMIN_USERNAME && username === env.ADMIN_USERNAME.trim().toLowerCase()) return json({ error: 'That username is taken. Try another one.' }, 409);
+      const passwordHash = await hashPassword(String(body?.password).slice(0, PASSWORD_MAX));
+      const made = await callAccounts({ op: 'register', username, passwordHash, displayName: body?.displayName, contactEmail: body?.contactEmail });
+      if (made.status !== 201) return json(made.data, made.status);
+      const account = made.data as Account;
+      const issued = await tokenFor(account);
+      if (!issued) return json({ error: 'Sign-in is not set up on this server yet.' }, 503);
+      const result: AuthResult = { ...issued, account };
+      return json(result, 201);
+    }
+
+    // Sign in with a username and password: the same form for players and for the admin.
+    if (url.pathname === '/api/auth/login' && request.method === 'POST') {
+      if (throttle.locked(ip)) return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
+      if (!env.ADMIN_TOKEN_SECRET) return json({ error: 'Sign-in is not set up on this server yet.' }, 503);
+      const body = (await request.json().catch(() => null)) as { username?: unknown; password?: unknown } | null;
+      const username = typeof body?.username === 'string' ? body.username.trim().slice(0, 80) : '';
+      const password = typeof body?.password === 'string' ? body.password.slice(0, PASSWORD_MAX) : '';
+      if (!username || !password) return json({ error: 'Enter your username and password.' }, 400);
+      const wrong = () => {
+        throttle.fail(ip);
+        return json({ error: 'That username or password is not right.' }, 401);
+      };
+      // The admin signs in here too.
+      if (env.ADMIN_USERNAME && username.toLowerCase() === env.ADMIN_USERNAME.trim().toLowerCase()) {
+        const admin = await login(env, username, password);
+        if (!admin.ok) return admin.error.includes('not set up') ? json({ error: admin.error }, 503) : wrong();
+        throttle.clear(ip);
+        const account = (await callAccounts({ op: 'admin', username: admin.user })).data as Account;
+        return json({ token: admin.token, expiresAt: admin.expiresAt, account } satisfies AuthResult);
+      }
+      const found = await callAccounts({ op: 'credentials', username });
+      const creds = found.status === 200 ? (found.data as { account: Account; passwordHash: string }) : null;
+      // Do the password work even when the name is unknown, so the time taken does not give it away.
+      const good = await verifyPassword(password, creds?.passwordHash ?? 'pbkdf2$100000$00000000000000000000000000000000$00');
+      if (!creds || !good) return wrong();
+      throttle.clear(ip);
+      const issued = await tokenFor(creds.account);
+      if (!issued) return json({ error: 'Sign-in is not set up on this server yet.' }, 503);
+      return json({ ...issued, account: creds.account } satisfies AuthResult);
     }
 
     if (url.pathname === '/api/auth/google' && request.method === 'POST') {
