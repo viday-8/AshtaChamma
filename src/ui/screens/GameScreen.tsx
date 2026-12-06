@@ -8,16 +8,18 @@ import type { GameTransport, RoomUpdate } from '../../net/transport';
 import { applyFeedbackSettings, play as playSound } from '../sound';
 import { t } from '../../i18n';
 import { openFeedback } from '../FeedbackDialog';
+import { GameSettingsSheet } from '../GameSettingsSheet';
+import { MenuItem } from '../MenuItems';
 import { track } from '../../diagnostics/analytics';
 import { recordFinishedGame } from '../../account/account';
 import { formatClock, gameElapsedMs, gameSeconds } from '../../game/gameClock';
 import { anonymiseLine, describeGame, describeOptions, describeSituation, recordStep, setClockProvider, setSnapshotProvider } from '../../diagnostics/stepLog';
 import { setReportContext } from '../../diagnostics/report';
 import { useGameSounds } from '../useGameSounds';
-import { legalOptions } from '../../game/movementEngine';
+import { coinsYetToDraw, legalOptions } from '../../game/movementEngine';
 import { chooseBotAction, chooseBotThrow } from '../../game/botEngine';
 import { actionForMove } from '../../game/movementEngine';
-import { FINISHED_INDEX, LAST_TRACK_INDEX } from '../../game/pathConfig';
+
 import { throwKind, rollSeeds } from '../../game/seedEngine';
 import { ThrowField } from '../ThrowField';
 import { OnlineChat } from '../OnlineChat';
@@ -87,6 +89,12 @@ const WALK_HOME_STEP_MS = 80;
 const STEP_MS = 140;
 /** Time a player has to throw once the Throw button appears. After this, the game throws for them. */
 export const THROW_TIMEOUT_MS = 15000;
+/** The waiting timer (throw and move) only starts after this much quiet time. */
+export const TIMER_GRACE_MS = 5000;
+/** Most throw numbers shown beside a home at once; a longer run shows "+N" for the earlier ones. */
+const MAX_SEQUENCE_SHOWN = 6;
+/** The strip beside a left or right home is short, so it shows fewer. */
+const MAX_SEQUENCE_SHOWN_SIDE = 3;
 /** Time from a throw until the seeds have landed, bounced and reached the tray. */
 const SETTLE_MS = 2400;
 
@@ -161,6 +169,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const screenRef = useRef<HTMLElement>(null);
   /** How far this device's clock is from the server's (online), in milliseconds. */
   const clockOffset = useRef(0);
+  const [showSettings, setShowSettings] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(() => loadSettings().sound !== false);
   /** A question waiting for the player's answer in the game's own dialog (see ConfirmDialog). */
   const [askConfirm, setAskConfirm] = useState<'home' | 'new' | null>(null);
@@ -324,7 +334,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     if (!moved) return;
     const before = prev.find((p) => p.id === moved.id)!;
     const start = before.pathIndex < 0 ? 0 : before.pathIndex;
-    const end = moved.pathIndex >= FINISHED_INDEX ? LAST_TRACK_INDEX : moved.pathIndex;
+    // A coin going into the centre walks every box on the way, including the one just before the centre.
+    const end = moved.pathIndex;
     if (settings.animate && !prefersReducedMotion() && end > start) {
       setAnim({ coinId: moved.id, index: start, target: end });
     } else {
@@ -446,7 +457,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const canMoveNow = moveSeconds > 0 && humanToThrow && !!state && state.phase === 'AWAIT_MOVE' && anim === null && kill === null && !holding && handoverReady && askConfirm === null;
   useEffect(() => {
     if (!canMoveNow) return;
-    const t = setTimeout(() => moveRef.current(), moveSeconds * 1000);
+    const t = setTimeout(() => moveRef.current(), TIMER_GRACE_MS + moveSeconds * 1000);
     return () => clearTimeout(t);
     // Restarts for each new decision (each new state version), not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -465,11 +476,21 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   useEffect(() => {
     if (!canThrowNow) return;
-    const t = setTimeout(() => throwRef.current(), THROW_TIMEOUT_MS);
+    const t = setTimeout(() => throwRef.current(), TIMER_GRACE_MS + THROW_TIMEOUT_MS);
     return () => clearTimeout(t);
     // Restart the timer for each new decision (each new state version), not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canThrowNow, state?.version]);
+
+  // A tap anywhere outside the open menu closes it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.menu-wrap')) setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [menuOpen]);
 
   // Keyboard: Space throws when it is this player's turn to throw; Escape closes the menu.
   useEffect(() => {
@@ -747,6 +768,13 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     setMenuOpen(false);
     setAskConfirm('home');
   };
+  const toggleSound = () => {
+    const next = { ...loadSettings(), sound: !soundOn };
+    saveSettings(next);
+    applyFeedbackSettings(next);
+    setSoundOn(next.sound);
+    if (next.sound) playSound('tap');
+  };
   const confirmHome = () => {
     setAskConfirm(null);
     if (mode === 'local') clearGame();
@@ -830,6 +858,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     const reactionsHere = mode === 'online' && cfg.seat === mySeat;
     const isAttackTarget = !!armed && armed.from !== cfg.seat;
     const showSequence = isCurrent && state.turnThrows.length > 0;
+    const shownMax = side === 'left' || side === 'right' ? MAX_SEQUENCE_SHOWN_SIDE : MAX_SEQUENCE_SHOWN;
     const tag = isCurrent && mine && state.phase === 'AWAIT_THROW' && state.rolling && state.turnThrows.length > 0
       ? (state.killThrow ? 'Kill throw' : 'Bonus throw')
       : isCurrent && mine && state.phase === 'AWAIT_THROW' && state.killThrow
@@ -880,18 +909,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
             <span>{t('Centre')} {c.finished} · {t('Kills')} {state.captures[cfg.seat]}</span>
           </p>
           {isCurrent && canMoveNow && (
-            <span key={state.version} className="move-timer" style={{ animationDuration: `${moveSeconds}s` }} aria-hidden="true" />
-          )}
-          {/* Pass and play: the row where React would be holds Throw, for the player whose turn it is */}
-          {mode === 'local' && (
-            <div className="card-action">
-              {showThrowDock && isCurrent && (
-                <button type="button" className="throw-button card-throw" onClick={throwNow}>
-                  <span key={state.version} className="throw-timer" aria-hidden="true" />
-                  {t('Throw')}
-                </button>
-              )}
-            </div>
+            <span key={state.version} className="move-timer" style={{ animation: `timer-show 1ms linear ${TIMER_GRACE_MS}ms forwards, move-countdown ${moveSeconds}s linear ${TIMER_GRACE_MS}ms forwards` }} aria-hidden="true" />
           )}
           {reactionsHere && (
             <ReactionTray
@@ -910,10 +928,15 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
         {/* The throw numbers, beside the home semicircle; the bonus or kill tag sits under them */}
         {(showSequence || tag) && (
-          <div className={`seat-seq pos-${side}`} style={{ '--seat': color } as React.CSSProperties}>
+          <div className={`seat-seq pos-${side}`} style={{ '--seat': color, '--n': Math.min(state.turnThrows.length, shownMax) + (state.turnThrows.length > shownMax ? 1 : 0) || 1 } as React.CSSProperties}>
             {showSequence && (
               <div className="sequence" aria-label={t('Throws: {list}', { list: state.turnThrows.join(', ') })}>
-                {state.turnThrows.map((v, i) => {
+                {/* A very long run shows only the latest numbers, with how many came before */}
+                {state.turnThrows.length > shownMax && (
+                  <span className="seq-more">+{state.turnThrows.length - shownMax}</span>
+                )}
+                {state.turnThrows.slice(-shownMax).map((v, j) => {
+                  const i = j + Math.max(0, state.turnThrows.length - shownMax);
                   const usage = usedThrows(state.turnThrows, state.pending);
                   const used = usage[i];
                   // The active number is the first one still waiting (numbers can be used in any order).
@@ -933,12 +956,34 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           </div>
         )}
 
+        {/* Pass and play: Throw sits beside the home of the player whose turn it is, turned to face them
+            (the device lies between the players, so each sees it the right way up) */}
+        {mode === 'local' && showThrowDock && isCurrent && (
+          <button type="button" className={`throw-button local-throw pos-${side}`} onClick={throwNow}>
+            <span key={state.version} className="throw-timer" aria-hidden="true" />
+            {t('Throw')}
+          </button>
+        )}
+
         {/* Online: the Throw button sits beside this player's home semicircle, only on their turn to throw */}
         {mode === 'online' && showThrowDock && isCurrent && (
           <button type="button" className={`throw-button home-throw pos-${side}`} onClick={throwNow}>
             <span key={state.version} className="throw-timer" aria-hidden="true" />
             {t('Throw')}
           </button>
+        )}
+
+        {/* Red dot on the home semicircle: some of this player's coins have never come out of home yet. It goes
+            away once every coin has been drawn at least once (a killed coin that goes home again still counts). */}
+        {/* Red dot beside the home semicircle (outside the board): some of this player's coins have never come out of
+            home yet. It goes away once every coin has been drawn at least once; a killed coin does not bring it back. */}
+        {coinsYetToDraw(state, cfg.seat) > 0 && (
+          <span
+            className={`draw-dot pos-${side}`}
+            role="img"
+            title={t('{n} coins have not come out of home yet', { n: coinsYetToDraw(state, cfg.seat) })}
+            aria-label={t('{n} coins have not come out of home yet', { n: coinsYetToDraw(state, cfg.seat) })}
+          />
         )}
 
         {/* Gold star on the home semicircle: this player has a kill pass (a capture), so the pivot is open */}
@@ -1073,10 +1118,18 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
         </div>
       )}
 
-      {/* Report a problem: only while playing, always one tap away in the top bar */}
-      <button type="button" className="icon-round game-report" aria-label={t('Report a problem')} title={t('Report a problem')} onClick={() => openFeedback('report')}>
+      {/* Sound on or off: one tap, always in the top bar */}
+      <button
+        type="button"
+        className="icon-round game-sound"
+        aria-label={soundOn ? t('Turn sound off') : t('Turn sound on')}
+        title={soundOn ? t('Turn sound off') : t('Turn sound on')}
+        aria-pressed={soundOn}
+        onClick={toggleSound}
+      >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
+          <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" />
+          {soundOn ? <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /> : <path d="M15.5 9.5l5 5m0-5l-5 5" />}
         </svg>
       </button>
 
@@ -1110,24 +1163,27 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen((o) => !o)}
         >
-          <span aria-hidden="true">⋮</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="5" r="1.9" />
+            <circle cx="12" cy="12" r="1.9" />
+            <circle cx="12" cy="19" r="1.9" />
+          </svg>
         </button>
         <aside className="drawer" aria-label={t('Game menu')}>
           <h2>{t('Menu')}</h2>
-          <button
-            type="button"
-            className="drawer-toggle"
-            aria-pressed={soundOn}
-            onClick={() => {
-              const next = { ...loadSettings(), sound: !soundOn };
-              saveSettings(next);
-              applyFeedbackSettings(next);
-              setSoundOn(next.sound);
-              if (next.sound) playSound('tap');
-            }}
-          >
-            {t('Sound')}: {soundOn ? t('On') : t('Off')}
-          </button>
+          <nav className="menu-list" aria-label={t('Game menu')}>
+            <MenuItem icon="report" label={t('Report a problem')} onClick={() => { setMenuOpen(false); openFeedback('report'); }} />
+            <MenuItem icon="suggest" label={t('Suggest an idea')} onClick={() => { setMenuOpen(false); openFeedback('suggestion'); }} />
+            <MenuItem icon="settings" label={t('Settings')} onClick={() => { setMenuOpen(false); setShowSettings(true); }} />
+            <MenuItem icon="log" label={t('Game log')} expanded={logOpen} onClick={() => setLogOpen((o) => !o)} />
+          </nav>
+          {logOpen && (
+            <ol className="log" aria-live="polite">
+              {state.log.slice(-40).map((entry, i) => (
+                <li key={`${state.log.length}-${i}`}>{entry.text}</li>
+              ))}
+            </ol>
+          )}
           {devItems}
           {error && <p role="alert" className="error-text">{error}</p>}
           {mode === 'online' && waiting.length > 0 && inviteLink && (
@@ -1135,29 +1191,6 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
               Invite link: <a href={inviteLink}>{inviteLink}</a>
             </p>
           )}
-          <h2>{t('Log')}</h2>
-          <ol className="log" aria-live="polite">
-            {state.log.slice(-40).map((entry, i) => (
-              <li key={`${state.log.length}-${i}`}>{entry.text}</li>
-            ))}
-          </ol>
-          <div className="button-row">
-            <button type="button" onClick={() => openFeedback('suggestion')}>{t('Suggest an idea')}</button>
-          </div>
-          <div className="button-row">
-            <button type="button" onClick={goHome}>{t('Home')}</button>
-            {mode === 'local' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setAskConfirm('new');
-                }}
-              >
-                {t('New game')}
-              </button>
-            )}
-          </div>
         </aside>
       </div>
 
@@ -1246,6 +1279,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
           onHome={onHome}
         />
       )}
+      {showSettings && <GameSettingsSheet onClose={() => setShowSettings(false)} onChanged={(next) => setSoundOn(next.sound !== false)} />}
       {replaying && <Replay frames={frames} seats={seats} colors={SEAT_COLORS} onClose={() => setReplaying(false)} />}
       {/* Keep the last log line available for screen readers without a visible notice. */}
       <span className="sr-only" aria-live="polite">{lastLog?.text ?? ''}</span>

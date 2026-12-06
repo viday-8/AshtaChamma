@@ -51,14 +51,20 @@ describe('Pass and play', () => {
     expect(screen.queryByText('React')).toBeNull();
   });
 
-  it('puts Throw on the box of the player whose turn it is, in the row where React would be, and nowhere else', async () => {
+  it('puts Throw beside the home of the player whose turn it is, and nowhere else', async () => {
     show(3, 'local');
     // The button arrives a moment after the turn begins.
     const throws = await screen.findAllByRole('button', { name: 'Throw' }, { timeout: 3000 });
     expect(throws).toHaveLength(1);
-    const card = throws[0].closest('[data-seat-card]');
-    expect(card).not.toBeNull();
-    expect(card?.getAttribute('data-seat-card')).toBe('0'); // Player 1 starts
-    expect(throws[0].closest('.card-action')).not.toBeNull();
+    expect(throws[0].classList.contains('local-throw')).toBe(true);
+    // It sits by the home of Player 1, the first to play: that player's side of the table
+    const side = [...throws[0].classList].find((c) => c.startsWith('pos-'));
+    expect(side).toBe('pos-bottom');
+    expect(throws[0].closest('.seat-info')).toBeNull();
+  });
+
+  it('shows a red dot on every player until all their coins have come out once', () => {
+    show(3, 'local');
+    expect(document.querySelectorAll('.draw-dot')).toHaveLength(3);
   });
 });

@@ -42,6 +42,18 @@ function open(kind: 'report' | 'suggestion') {
   act(() => openFeedback(kind));
 }
 
+describe('Report a problem in fullscreen', () => {
+  it('opens inside the fullscreen element, so it can be seen', () => {
+    const fullscreen = document.createElement('main');
+    document.body.appendChild(fullscreen);
+    Object.defineProperty(document, 'fullscreenElement', { value: fullscreen, configurable: true });
+    open('report');
+    expect(fullscreen.contains(screen.getByRole('dialog'))).toBe(true);
+    Object.defineProperty(document, 'fullscreenElement', { value: null, configurable: true });
+    fullscreen.remove();
+  });
+});
+
 describe('Report a problem', () => {
   it('asks for a short note and does not show what will be sent', () => {
     open('report');

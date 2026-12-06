@@ -1,17 +1,60 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Avatar } from '../account/AccountScreens';
 import { useAccount } from '../account/account';
 import { signOut, useSession } from '../admin/session';
 import { t } from '../i18n';
 import { goTo } from './appNav';
 import { openFeedback } from './FeedbackDialog';
+import { MenuItem } from './MenuItems';
+import { useExclusiveMenu } from './menuBus';
+
+/** The account entries, each with its icon: Sign in, or Profile and Analytics (admin only); then Suggest an idea. */
+export function AccountMenuItems({ onPick }: { onPick: () => void }) {
+  const session = useSession();
+  const account = useAccount();
+  const isAdmin = session ? session.role !== 'user' : false;
+  const run = (fn: () => void) => () => {
+    onPick();
+    fn();
+  };
+  return (
+    <>
+      {session ? (
+        <>
+          <p className="account-who">{account?.displayName ?? '…'}</p>
+          <MenuItem icon="profile" label={t('Profile')} onClick={run(() => goTo('profile'))} />
+          {isAdmin && <MenuItem icon="analytics" label={t('Analytics')} onClick={run(() => goTo('admin'))} />}
+        </>
+      ) : (
+        <MenuItem icon="signin" label={t('Sign in')} onClick={run(() => goTo('login'))} />
+      )}
+      <MenuItem icon="suggest" label={t('Suggest an idea')} onClick={run(() => openFeedback('suggestion'))} />
+    </>
+  );
+}
+
+/** Log out: shown only when signed in, and always the last entry of a menu. */
+export function LogoutItem({ onPick }: { onPick: () => void }) {
+  const session = useSession();
+  if (!session) return null;
+  return (
+    <MenuItem
+      icon="logout"
+      label={t('Log out')}
+      danger
+      onClick={() => {
+        onPick();
+        signOut();
+      }}
+    />
+  );
+}
 
 /**
- * The person icon (or the signed-in player's own picture) with Sign in / Profile / Analytics / Log out,
- * and Report a problem and Suggest an idea.
+ * The person icon (or the signed-in player's own picture) with its menu. Opening it closes any other menu.
  */
 export function AccountMenu() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useExclusiveMenu('account');
   const session = useSession();
   const account = useAccount();
   const ref = useRef<HTMLDivElement>(null);
@@ -30,17 +73,11 @@ export function AccountMenu() {
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, setOpen]);
 
-  const run = (fn: () => void) => () => {
-    setOpen(false);
-    fn();
-  };
-
-  const isAdmin = session ? session.role !== 'user' : false;
   return (
     <div className="home-menu-wrap account-wrap" ref={ref}>
-      <button type="button" className="icon-round account-btn" aria-label={t('Account and feedback')} title={account?.displayName ?? t('Account and feedback')} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="icon-round account-btn" aria-label={t('Account and feedback')} title={account?.displayName ?? t('Account and feedback')} aria-expanded={open} onClick={() => setOpen(!open)}>
         {session && account ? (
           <Avatar src={account.avatar} name={account.displayName} size={38} />
         ) : (
@@ -54,17 +91,8 @@ export function AccountMenu() {
       </button>
       {open && (
         <nav className="home-menu account-menu" aria-label={t('Account and feedback')}>
-          {session ? (
-            <>
-              <p className="account-who">{account?.displayName ?? '…'}</p>
-              <button type="button" onClick={run(() => goTo('profile'))}>{t('Profile')}</button>
-              {isAdmin && <button type="button" onClick={run(() => goTo('admin'))}>{t('Analytics')}</button>}
-              <button type="button" onClick={run(signOut)}>{t('Log out')}</button>
-            </>
-          ) : (
-            <button type="button" onClick={run(() => goTo('login'))}>{t('Sign in')}</button>
-          )}
-          <button type="button" onClick={run(() => openFeedback('suggestion'))}>{t('Suggest an idea')}</button>
+          <AccountMenuItems onPick={() => setOpen(false)} />
+          <LogoutItem onPick={() => setOpen(false)} />
         </nav>
       )}
     </div>

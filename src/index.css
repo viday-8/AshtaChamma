@@ -7147,9 +7147,9 @@ main.screen.guide .guide-nav {
 @media (min-width: 600px) and (min-height: 900px) and (orientation: portrait) {
   .game-screen .stage {
     --card-gap: 18px;
-    --top: 190px;
-    --bottom: 148px;
-    --s: min(100vw - 24px, var(--app-h) - 190px - 148px - 8px);
+    --top: 206px;
+    --bottom: 158px;
+    --s: min(100vw - 24px, var(--app-h) - 206px - 158px - 8px);
   }
 }
 
@@ -8909,7 +8909,7 @@ html[data-theme] .throw-button {
 }
 
 /* ───────── Report icon in the game's top bar; feedback voice input ───────── */
-.game-report {
+.game-sound {
   position: fixed;
   top: max(12px, env(safe-area-inset-top, 0px));
   left: 68px;
@@ -8917,7 +8917,7 @@ html[data-theme] .throw-button {
   color: var(--accent);
 }
 
-.game-report svg {
+.game-sound svg {
   width: 20px;
   height: 20px;
   fill: none;
@@ -8928,7 +8928,7 @@ html[data-theme] .throw-button {
 }
 
 @media (max-width: 899px) {
-  .game-report {
+  .game-sound {
     left: calc(max(12px, env(safe-area-inset-left, 0px)) + 52px);
   }
 }
@@ -9006,14 +9006,14 @@ html[data-theme] .throw-button {
 /* Narrow phones: the four top buttons are a little smaller, so the live line keeps a useful width */
 @media (max-width: 420px) {
   .game-screen .game-home,
-  .game-screen .game-report,
+  .game-screen .game-sound,
   .game-screen .game-fullscreen,
   .game-screen .menu-button {
     width: 38px;
     height: 38px;
   }
 
-  .game-screen .game-report {
+  .game-screen .game-sound {
     left: calc(max(12px, env(safe-area-inset-left, 0px)) + 44px);
   }
 
@@ -9196,4 +9196,799 @@ html[data-theme] .throw-button {
 .total-visits b {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
+}
+
+
+/* ───────── Throw button: sized to the screen, and steady when pressed ───────── */
+.game-screen {
+  /* The Throw button grows with the screen (phone, tablet, desktop), within sensible limits */
+  --throw-h: clamp(38px, 5vmin, 54px);
+  --card-inset: clamp(14px, 4vw, 36px);
+}
+
+.game-screen .card-throw {
+  min-height: var(--throw-h);
+  padding: 0 clamp(1.1rem, 4.2vmin, 2.4rem);
+  font-size: clamp(0.95rem, 2.9vmin, 1.3rem);
+}
+
+.game-screen .seat-info .card-action {
+  min-height: calc(var(--throw-h) + 2px);
+}
+
+.home-throw {
+  min-height: var(--throw-h, 38px);
+  font-size: clamp(1rem, 2.9vmin, 1.3rem);
+}
+
+/* A press must not move the button. (The general button rule shifts and shrinks a pressed button with a
+   transform, which also threw the centred button sideways.) Pressing is shown by a slight dimming. */
+.throw-button,
+.home-throw,
+.card-throw {
+  transition: background 160ms ease, border-color 160ms ease, filter 120ms ease;
+}
+
+.throw-button:active:not(:disabled),
+.home-throw:active:not(:disabled),
+.card-throw:active:not(:disabled),
+.throw-button:hover:not(:disabled) {
+  transform: none;
+}
+
+.throw-button:active:not(:disabled),
+.home-throw:active:not(:disabled),
+.card-throw:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+/* Phones and tablets: the online Throw button sits at the bottom centre, centred by its margins (no transform),
+   and its size follows the screen */
+@media (max-width: 899px) {
+  .home-throw,
+  .home-throw.pos-top,
+  .home-throw.pos-bottom,
+  .home-throw.pos-left,
+  .home-throw.pos-right {
+    left: 0;
+    right: 0;
+    margin: 0 auto;
+    transform: none;
+    width: clamp(140px, 40vmin, 240px);
+    min-width: 0;
+    max-width: none;
+    height: clamp(50px, 7.2vmin, 72px);
+    min-height: 0;
+    max-height: none;
+    font-size: clamp(1.05rem, 3.2vmin, 1.5rem);
+  }
+}
+
+/* ───────── The player boxes: room at the sides, and clearer spacing inside ───────── */
+@media (max-width: 899px) and (min-height: 480px), (min-width: 900px) and (orientation: portrait) {
+  .game-screen .seat-info {
+    gap: clamp(7px, 1.2vmin, 10px);
+    max-width: calc(50vw - var(--card-inset) - 6px);
+  }
+
+  .game-screen .seat-info.pos-bottom,
+  .game-screen .seat-info.pos-right {
+    left: auto;
+    right: max(var(--card-inset), env(safe-area-inset-right, 0px));
+  }
+
+  .game-screen .seat-info.pos-left,
+  .game-screen .seat-info.pos-top {
+    right: auto;
+    left: max(var(--card-inset), env(safe-area-inset-left, 0px));
+  }
+
+  .game-screen .seat-info .home-stats {
+    gap: 3px;
+  }
+}
+
+/* The boxes are a little taller now, so the board keeps a little more clear space above and below */
+@media (max-width: 899px) and (min-height: 480px) and (max-height: 739px) {
+  .game-screen .stage {
+    --top: 190px;
+    --bottom: 152px;
+    --s: min(100vw - 12px, var(--app-h) - 190px - 152px - 8px);
+  }
+
+  .game-screen.has-teams .stage {
+    --top: 216px;
+    --s: min(100vw - 12px, var(--app-h) - 216px - 152px - 8px);
+  }
+}
+
+/* Tablets in portrait: a team's box lists its members, so it needs more room above and below the board */
+@media (min-width: 600px) and (min-height: 900px) and (orientation: portrait) {
+  .game-screen .stage {
+    --bottom: 170px;
+    --s: min(100vw - 24px, var(--app-h) - var(--top) - var(--bottom) - 8px);
+  }
+
+  .game-screen.has-teams .stage {
+    --top: 236px;
+    --bottom: 222px;
+    --s: min(100vw - 24px, var(--app-h) - var(--top) - var(--bottom) - 8px);
+  }
+}
+
+
+/* ───────── Tablets: the board is as big as its space says, and the boxes keep clear of the buttons ───────── */
+/* The general board rule caps the board at 920px wide, but the game places it by the full size, which pushed it off centre */
+.game-screen .stage .board-wrap {
+  max-width: none;
+}
+
+/* A box at the top of the screen keeps its Throw row above its name (away from the board), so the name and counts
+   stay next to the board and the empty row falls towards the top bar */
+.game-screen .seat-info.pos-top .card-action,
+.game-screen .seat-info.pos-right .card-action {
+  order: -1;
+}
+
+@media (min-width: 600px) and (min-height: 900px) and (orientation: portrait) {
+  .game-screen .stage {
+    --top: 228px;
+    --s: min(100vw - 24px, var(--app-h) - var(--top) - var(--bottom) - 8px);
+  }
+
+  .game-screen.has-teams .stage {
+    --top: 262px;
+  }
+}
+
+
+/* ───────── Pass and play: Throw beside the home, turned to face the player; red dot for coins yet to come out ───────── */
+.game-screen {
+  --lt-w: clamp(96px, 27vmin, 156px);
+}
+
+.local-throw {
+  position: absolute;
+  z-index: 6;
+  width: var(--lt-w);
+  height: var(--throw-h);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: clamp(0.95rem, 2.8vmin, 1.25rem);
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), 0 0 14px rgba(242, 193, 78, 0.45);
+  /* Centred on its spot with the separate translate property, then turned: neither fights the press style */
+  translate: -50% -50%;
+  animation: throw-pop 360ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+/* Bottom player: right of the home, upright. Top player: right of the home, upside down (they sit across the table). */
+.local-throw.pos-bottom,
+.local-throw.pos-top {
+  left: calc(50% + var(--s) * 0.066 + 30px + var(--lt-w) / 2);
+}
+
+.local-throw.pos-bottom {
+  top: calc(var(--bt) + var(--s) * 0.926);
+  rotate: 0deg;
+}
+
+.local-throw.pos-top {
+  top: calc(var(--bt) + var(--s) * 0.074);
+  rotate: 180deg;
+}
+
+/* Side players: below their home (in the strip beside the board), turned to face them */
+.local-throw.pos-left,
+.local-throw.pos-right {
+  top: calc(var(--bt) + var(--s) * 0.5 + var(--s) * 0.066 + 16px + var(--lt-w) / 2);
+}
+
+.local-throw.pos-left {
+  left: calc(50% - var(--s) / 2 + var(--s) * 0.064);
+  rotate: 90deg;
+}
+
+.local-throw.pos-right {
+  left: calc(50% + var(--s) / 2 - var(--s) * 0.064);
+  rotate: -90deg;
+}
+
+/* The red dot: next to the gold kill-pass star, on the home of a player who still has coins that never came out */
+.draw-dot {
+  position: absolute;
+  z-index: 5;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff4a3d;
+  box-shadow: 0 0 0 1.5px rgba(20, 8, 6, 0.85), 0 0 8px rgba(255, 74, 61, 0.95);
+  transform: translate(-50%, -50%);
+  animation: draw-dot-pulse 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.draw-dot.pos-top {
+  left: calc(50% + var(--s) * 0.066 + 12px);
+  top: calc(var(--bt) + var(--s) * 0.074 + 15px);
+}
+
+.draw-dot.pos-bottom {
+  left: calc(50% + var(--s) * 0.066 + 12px);
+  top: calc(var(--bt) + var(--s) * 0.926 - 15px);
+}
+
+.draw-dot.pos-left {
+  left: calc(50% - var(--s) / 2 + var(--s) * 0.064);
+  top: calc(var(--bt) + var(--s) * 0.5 - var(--s) * 0.066 - 12px);
+}
+
+.draw-dot.pos-right {
+  left: calc(50% + var(--s) / 2 - var(--s) * 0.064);
+  top: calc(var(--bt) + var(--s) * 0.5 - var(--s) * 0.066 - 12px);
+}
+
+@keyframes draw-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draw-dot {
+    animation: none;
+  }
+}
+
+/* ───────── Player names start close to the board; pass-and-play boxes are shorter, so the board gets more room ───────── */
+@media (max-width: 899px) and (min-height: 480px), (min-width: 900px) and (orientation: portrait) {
+  .game-screen,
+  .game-screen .stage {
+    --card-gap: 14px;
+  }
+
+  .game-screen.is-local .stage {
+    --top: 168px;
+    --bottom: 150px;
+    --s: min(100vw - 12px, var(--app-h) - var(--top) - var(--bottom) - 8px);
+  }
+
+  .game-screen.is-local.has-teams .stage {
+    --top: 200px;
+    --bottom: 184px;
+  }
+}
+
+@media (max-width: 899px) and (min-height: 480px) and (max-height: 739px) {
+  .game-screen.is-local .stage {
+    --top: 150px;
+    --bottom: 116px;
+    --s: min(100vw - 12px, var(--app-h) - var(--top) - var(--bottom) - 8px);
+  }
+
+  .game-screen.is-local.has-teams .stage {
+    --top: 184px;
+    --bottom: 150px;
+  }
+}
+
+@media (min-width: 600px) and (min-height: 900px) and (orientation: portrait) {
+  .game-screen.is-local .stage {
+    --top: 176px;
+    --bottom: 150px;
+    --s: min(100vw - 24px, var(--app-h) - var(--top) - var(--bottom) - 8px);
+  }
+
+  .game-screen.is-local.has-teams .stage {
+    --top: 214px;
+    --bottom: 190px;
+  }
+}
+
+
+/* ───────── Phones: tidy home bar; game icons without circles; the menu; throw numbers kept on screen ───────── */
+.account-desktop {
+  display: contents;
+}
+
+@media (max-width: 899px) {
+  .account-desktop {
+    display: none;
+  }
+}
+
+/* In the game the icons are just icons: no circle (which turned into an oval on narrow phones). Each is still a
+   40px square to tap. */
+.game-screen .game-home,
+.game-screen .game-sound,
+.game-screen .game-fullscreen,
+.game-screen .menu-button,
+.game-screen .hint-bulb {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, 0.9));
+}
+
+.game-screen .game-home:hover:not(:disabled),
+.game-screen .game-sound:hover:not(:disabled),
+.game-screen .game-fullscreen:hover:not(:disabled),
+.game-screen .menu-button:hover:not(:disabled),
+.game-screen .hint-bulb:hover:not(:disabled) {
+  background: transparent;
+  color: #fff3c4;
+}
+
+.game-screen .game-home .icon-svg,
+.game-screen .game-sound svg,
+.game-screen .game-fullscreen svg,
+.game-screen .menu-button svg {
+  width: 26px;
+  height: 26px;
+}
+
+.game-screen .game-home .icon-svg {
+  display: grid;
+}
+
+.game-screen .game-sound svg,
+.game-screen .game-fullscreen svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.game-screen .game-sound svg path:first-child {
+  fill: currentColor;
+  stroke-width: 1.2;
+}
+
+.game-screen .menu-button svg {
+  fill: currentColor;
+}
+
+.game-screen .hint-bulb {
+  animation: bulb-glow-icon 1.8s ease-in-out infinite;
+}
+
+@keyframes bulb-glow-icon {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 3px rgba(242, 193, 78, 0.5));
+  }
+  50% {
+    filter: drop-shadow(0 0 9px rgba(255, 226, 140, 1));
+  }
+}
+
+/* Sound icon sits where the report icon was (left, next to Home) */
+.game-sound {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top, 0px));
+  left: 68px;
+  z-index: 30;
+}
+
+@media (max-width: 899px) {
+  .game-sound {
+    left: calc(max(12px, env(safe-area-inset-left, 0px)) + 46px);
+  }
+}
+
+/* The game menu opens on a tap (not on hover), and closes on a tap outside it */
+.menu-wrap:hover .drawer,
+.menu-wrap:focus-within .drawer {
+  transform: translateX(calc(100% + 28px));
+}
+
+.menu-wrap.open .drawer,
+.menu-wrap.open:hover .drawer,
+.menu-wrap.open:focus-within .drawer {
+  transform: none;
+}
+
+.drawer-actions {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.2rem 0 0.8rem;
+}
+
+/* Throw numbers: they shrink to fit the room beside the home, and never run off the screen or over the board */
+.seat-seq {
+  max-width: calc(50vw - var(--s) * 0.066 - 24px);
+}
+
+.seat-seq .sequence {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 0 0.2em;
+  line-height: 1.15;
+  white-space: nowrap;
+  font-size: clamp(0.6rem, calc((50vw - var(--s) * 0.066 - 24px) / (var(--n, 1) * 2.5)), 1.15rem);
+}
+
+/* Side homes: the numbers stack upwards in the strip beside the board, the tag is turned upright to fit it */
+.seat-seq.pos-left,
+.seat-seq.pos-right {
+  max-width: none;
+}
+
+.seat-seq.pos-left .sequence,
+.seat-seq.pos-right .sequence {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0;
+  font-size: clamp(0.62rem, calc(var(--s) * 0.24 / (var(--n, 1) * 1.5)), 1.1rem);
+}
+
+.seat-seq.pos-left .seq-sep,
+.seat-seq.pos-right .seq-sep {
+  display: none;
+}
+
+.seat-seq.pos-left .bonus-tag,
+.seat-seq.pos-right .bonus-tag {
+  writing-mode: vertical-rl;
+  padding: 0.5rem 0.18rem;
+  font-size: 0.62rem;
+  line-height: 1;
+}
+
+/* The red dot sits in the player's box, next to the name */
+.home-name .draw-dot {
+  position: static;
+  display: inline-block;
+  transform: none;
+  margin-left: 0.4rem;
+  vertical-align: middle;
+}
+
+/* Password box with its eye */
+.password-field {
+  position: relative;
+}
+
+.password-field .online-name-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding-right: 3rem;
+}
+
+.password-eye {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+
+.password-eye:hover:not(:disabled),
+.password-eye[aria-pressed='true'] {
+  background: transparent;
+  color: var(--accent);
+}
+
+.password-eye:active:not(:disabled) {
+  transform: translateY(-50%);
+}
+
+.seq-more {
+  margin-right: 0.3em;
+  opacity: 0.7;
+  font-weight: 700;
+}
+
+/* Top and bottom homes: the numbers and the tag sit inside the strip beside the home (between the board's edge and the
+   screen's), anchored to its outer edge, so they never reach into the grid */
+.seat-seq.pos-top {
+  top: calc(var(--bt) + var(--s) * 0.012);
+  transform: translate(-100%, 0);
+}
+
+.seat-seq.pos-bottom {
+  top: calc(var(--bt) + var(--s) * 0.988);
+  transform: translate(-100%, -100%);
+}
+
+.seat-seq.pos-top .bonus-tag,
+.seat-seq.pos-bottom .bonus-tag {
+  padding: 0.08rem 0.5rem;
+  font-size: 0.68rem;
+  line-height: 1.3;
+}
+
+.seat-seq.pos-top,
+.seat-seq.pos-bottom {
+  gap: 1px;
+}
+
+.seat-seq.pos-top {
+  top: calc(var(--bt) + var(--s) * 0.004);
+}
+
+.seat-seq.pos-bottom {
+  top: calc(var(--bt) + var(--s) * 0.996);
+}
+
+.seat-seq.pos-left .bonus-tag,
+.seat-seq.pos-right .bonus-tag {
+  padding: 0.3rem 0.15rem;
+  font-size: 0.56rem;
+}
+
+.seat-seq.pos-left .sequence,
+.seat-seq.pos-right .sequence {
+  line-height: 1.05;
+}
+
+.seat-seq.pos-left .seq,
+.seat-seq.pos-right .seq,
+.seat-seq.pos-left .seq-more,
+.seat-seq.pos-right .seq-more {
+  display: block;
+  line-height: 1.05;
+  padding: 0;
+  margin: 0;
+}
+
+/* Gold power numbers are drawn 1.55 times larger, so the fit above allows for that */
+.seat-seq.pos-left .sequence,
+.seat-seq.pos-right .sequence {
+  font-size: clamp(0.58rem, calc(var(--s) * 0.24 / (var(--n, 1) * 1.8)), 0.95rem);
+}
+
+/* Very narrow phones (about 320px): the strip beside the homes is too small for the tag as well as the numbers, so the
+   tag is left out (the gold numbers already show a bonus throw) */
+@media (max-width: 340px) {
+  .seat-seq .bonus-tag {
+    display: none;
+  }
+}
+
+
+/* ───────── Menus: every entry has an icon; Log out sits last; messages tell what happened ───────── */
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.8rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+  justify-content: flex-start;
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.menu-item:active:not(:disabled) {
+  transform: none;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.menu-item .menu-icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.menu-item.is-danger {
+  margin-top: 0.3rem;
+  border-top: 1px solid var(--glass-line);
+  border-radius: 0 0 10px 10px;
+  color: #ff9d92;
+}
+
+.menu-item.is-danger .menu-icon {
+  color: #ff9d92;
+}
+
+.toast-stack {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  transform: translateX(-50%);
+  z-index: 2147483100;
+  display: grid;
+  gap: 0.4rem;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.6rem 1rem;
+  border-radius: 999px;
+  background: rgba(20, 16, 12, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--text);
+  font-weight: 650;
+  font-size: 0.92rem;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+  animation: toast-in 220ms ease-out both;
+}
+
+.toast-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.toast-ok {
+  border-color: rgba(46, 158, 91, 0.7);
+}
+
+.toast-ok .toast-mark {
+  background: #2e9e5b;
+  color: #fff;
+}
+
+.toast-error {
+  border-color: rgba(216, 54, 42, 0.8);
+}
+
+.toast-error .toast-mark {
+  background: #d8362a;
+  color: #fff;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+
+/* ───────── Game menu rows; settings sheet; the red dot beside the home (not on the board) ───────── */
+.menu-list {
+  display: grid;
+  gap: 2px;
+  margin: 0.2rem 0 0.6rem;
+}
+
+.drawer .menu-item {
+  padding-inline: 0.4rem;
+}
+
+.game-settings-overlay {
+  z-index: 96;
+}
+
+.game-settings-card {
+  width: min(420px, 100%);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.game-settings-card h2 {
+  margin: 0;
+}
+
+/* The red dot sits in the strip beside the home, the mirror of the gold kill-pass dot, clear of the grid */
+.draw-dot.pos-top {
+  left: calc(50% - var(--s) * 0.066 - 12px);
+  top: calc(var(--bt) + var(--s) * 0.074);
+}
+
+.draw-dot.pos-bottom {
+  left: calc(50% - var(--s) * 0.066 - 12px);
+  top: calc(var(--bt) + var(--s) * 0.926);
+}
+
+.draw-dot.pos-left,
+.draw-dot.pos-right {
+  top: calc(var(--bt) + var(--s) * 0.5 + var(--s) * 0.066 + 9px);
+}
+
+/* The throw numbers beside the top and bottom homes make room for the dot */
+.seat-seq.pos-top,
+.seat-seq.pos-bottom {
+  left: calc(50% - var(--s) * 0.066 - 26px);
+  max-width: calc(50vw - var(--s) * 0.066 - 38px);
+}
+
+.seat-seq.pos-top .sequence,
+.seat-seq.pos-bottom .sequence {
+  font-size: clamp(0.6rem, calc((50vw - var(--s) * 0.066 - 38px) / (var(--n, 1) * 2.5)), 1.15rem);
+}
+
+/* The game menu panel is solid, so nothing behind it shows through; an opened log scrolls inside it */
+.drawer {
+  background: rgba(16, 12, 9, 0.97);
+}
+
+.drawer ol.log {
+  max-height: 38vh;
+  overflow-y: auto;
+  margin: 0.2rem 0 0.8rem;
+  padding-left: 1.2rem;
+  font-size: 0.82rem;
+}
+
+.menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+
+/* The waiting timers start after 5 seconds: the bar is hidden at first, then appears and drains */
+@keyframes timer-show {
+  to {
+    opacity: 0.55;
+  }
+}
+
+.throw-timer {
+  opacity: 0;
+  animation: timer-show 1ms linear 5s forwards, throw-countdown 15s linear 5s forwards;
+}
+
+.game-screen .seat-info .move-timer {
+  opacity: 0;
+  animation: none;
 }

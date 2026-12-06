@@ -83,6 +83,40 @@ export function WelcomeGate({ onGuest, onSignIn }: { onGuest: () => void; onSign
   );
 }
 
+/** A password box with an eye button to show or hide what is typed. */
+function PasswordField(props: { value: string; onChange: (v: string) => void; placeholder: string; label: string; autoComplete: string }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="password-field">
+      <input
+        className="online-name-input"
+        type={shown ? 'text' : 'password'}
+        aria-label={props.label}
+        placeholder={props.placeholder}
+        value={props.value}
+        autoComplete={props.autoComplete}
+        autoCapitalize="none"
+        spellCheck={false}
+        onChange={(e) => props.onChange(e.target.value)}
+      />
+      <button
+        type="button"
+        className="password-eye"
+        aria-label={shown ? t('Hide password') : t('Show password')}
+        title={shown ? t('Hide password') : t('Show password')}
+        aria-pressed={shown}
+        onClick={() => setShown((v) => !v)}
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+          {shown && <path d="M4 4l16 16" />}
+        </svg>
+      </button>
+    </div>
+  );
+}
+
 /* ───────── Sign in / Create an account (one page, for everyone) ───────── */
 
 export function SignInScreen({ onBack, onDone }: { onBack: () => void; onDone: (account: Account) => void }) {
@@ -135,7 +169,7 @@ export function SignInScreen({ onBack, onDone }: { onBack: () => void; onDone: (
             <input className="online-name-input" aria-label={t('Display name')} placeholder={t('Display name')} value={displayName} maxLength={24} autoComplete="nickname" onChange={(e) => setDisplayName(e.target.value)} />
           )}
           <input className="online-name-input" aria-label={t('Username')} placeholder={t('Username')} value={username} maxLength={80} autoComplete="username" autoCapitalize="none" onChange={(e) => setUsername(e.target.value)} />
-          <input className="online-name-input" type="password" aria-label={t('Password')} placeholder={creating ? t('Password (at least 8 characters)') : t('Password')} value={password} autoComplete={creating ? 'new-password' : 'current-password'} onChange={(e) => setPassword(e.target.value)} />
+          <PasswordField label={t('Password')} placeholder={creating ? t('Password (at least 8 characters)') : t('Password')} value={password} autoComplete={creating ? 'new-password' : 'current-password'} onChange={setPassword} />
           {creating && (
             <input className="online-name-input" type="email" inputMode="email" aria-label={t('Email (optional)')} placeholder={t('Email (optional)')} value={email} maxLength={120} autoComplete="email" onChange={(e) => setEmail(e.target.value)} />
           )}

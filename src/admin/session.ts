@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { API_BASE } from '../net/apiBase';
+import { t } from '../i18n';
+import { notify } from '../ui/toastBus';
 
 /**
  * Who is signed in on this device: a player (signed in with Google) or the admin. Only a signed
@@ -71,6 +73,7 @@ export function useAdminSession(): AdminSession | null {
 
 export function signOut(): void {
   saveSession(null);
+  notify(t('You are signed out.'), 'info');
 }
 
 /** Older name, kept so the admin screens read the same. */
@@ -88,6 +91,7 @@ export async function authFetch<T>(path: string, init: { method?: string; body?:
     });
     if (res.status === 401) {
       saveSession(null);
+      notify(t('Please sign in again.'), 'error');
       return { ok: false, error: 'Please sign in again.' };
     }
     const data = (await res.json().catch(() => null)) as T | { error?: string } | null;

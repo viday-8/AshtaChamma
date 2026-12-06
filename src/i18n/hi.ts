@@ -183,4 +183,12 @@ export const HI: Record<string, string> = {
   'Delete account': 'खाता हटाएँ',
   'That picture could not be used. Try another one.': 'वह तस्वीर इस्तेमाल नहीं हो सकी। दूसरी आज़माएँ।',
   'Saved to your account.': 'आपके खाते में सहेजा गया।',
+  'You are signed out.': 'आप साइन आउट हो गए हैं।',
+  'Please sign in again.': 'कृपया फिर से साइन इन करें।',
+  'Signed in as {name}.': '{name} के रूप में साइन इन हुए।',
+  'Signed in with Google.': 'Google से साइन इन हुए।',
+  'Google linked to your account.': 'Google आपके खाते से जुड़ गया।',
+  'Your account was deleted.': 'आपका खाता हटा दिया गया।',
+  'Game log': 'खेल लॉग',
+  'Done': 'हो गया',
 };

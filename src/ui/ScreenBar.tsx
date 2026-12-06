@@ -1,7 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 
 import { t } from '../i18n';
 import { AccountMenu } from './AccountMenu';
+import { MenuItem } from './MenuItems';
+import { useExclusiveMenu } from './menuBus';
 /** The home icon (a small house). */
 export function HomeIcon() {
   return (
@@ -18,7 +20,7 @@ export function HomeIcon() {
  * with Home and the developer tools.
  */
 export function ScreenBar({ onHome, dev }: { onHome: () => void; dev?: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useExclusiveMenu('screen');
   return (
     <div className="screen-bar">
       <button type="button" className="icon-round home-btn" aria-label={t('Home')} title={t('Home')} onClick={onHome}>
@@ -32,13 +34,13 @@ export function ScreenBar({ onHome, dev }: { onHome: () => void; dev?: ReactNode
           className="icon-round"
           aria-label={t('Menu')}
           aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => setOpen(!open)}
         >
           <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>
         </button>
         {open && (
           <nav className="home-menu" aria-label={t('More')}>
-            <button type="button" onClick={() => { setOpen(false); onHome(); }}>{t('Home')}</button>
+            <MenuItem icon="home" label={t('Home')} onClick={() => { setOpen(false); onHome(); }} />
             {dev}
           </nav>
         )}

@@ -23,6 +23,7 @@ import { applyAccessibility } from './ui/accessibility';
 import { setLanguage, useLanguage } from './i18n';
 import { API_BASE } from './net/apiBase';
 import { FeedbackHost } from './ui/FeedbackDialog';
+import { ToastHost } from './ui/ToastHost';
 import { onGoTo } from './ui/appNav';
 import { AdminDashboard } from './admin/AdminScreens';
 import { ProfileScreen, SignInScreen, WelcomeGate } from './account/AccountScreens';
@@ -301,6 +302,7 @@ export default function App() {
       {page}
       {!hasOwnBar && <ScreenBar onHome={home} />}
       <FeedbackHost />
+      <ToastHost />
       {gate && (
         <WelcomeGate
           onGuest={() => setGate(false)}

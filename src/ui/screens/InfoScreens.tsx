@@ -3,7 +3,9 @@ import { useSession } from '../../admin/session';
 import { formatClock } from '../../game/gameClock';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
-import { AccountMenu } from '../AccountMenu';
+import { AccountMenu, AccountMenuItems, LogoutItem } from '../AccountMenu';
+import { MenuItem } from '../MenuItems';
+import { useExclusiveMenu } from '../menuBus';
 import platformLogo from '../../assets/platform-logo.png';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Board, type BoardSeat } from '../Board';
@@ -20,6 +22,9 @@ import { HOME_SIDES } from '../../game/boardConfig';
 
 /* ── Home-screen icons (inline, no dependency) ── */
 export const Icon = {
+  rules: (
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h8.5a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3V4.5zM5 17a3 3 0 0 1 3-3h8.5M9 8.5h4.5" /></svg>
+  ),
   online: (
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" /><circle cx="18" cy="6" r="2.6" /><circle cx="18" cy="18" r="2.6" /><path d="M8.3 10.8 15.8 7.2M8.3 13.2l7.5 3.6" /></svg>
   ),
@@ -95,7 +100,24 @@ export function HomeScreen(props: {
   /** Developer tools, shown inside the menu (development builds only). */
   devItems?: React.ReactNode;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpenRaw] = useExclusiveMenu('home');
+  const setMenuOpen = (open: boolean | ((o: boolean) => boolean)) => setMenuOpenRaw(typeof open === 'function' ? open(menuOpen) : open);
+  // Tapping anywhere outside the open menu (or pressing Escape) closes it.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.home-menu-wrap')) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
   const go = (fn: () => void) => () => {
     setMenuOpen(false);
     fn();
@@ -129,13 +151,16 @@ export function HomeScreen(props: {
           <span className="icon-svg">{Icon.history}</span>
         </button>
         <button type="button" className="icon-round" aria-label="Rules" title="Rules" onClick={props.onRules}>
-          <span className="icon-glyph icon-glyph-word">Rules</span>
+          <span className="icon-svg">{Icon.rules}</span>
         </button>
         {/* Desktop and tablet: the rest of the buttons sit in the bar, as normal buttons */}
         <button type="button" className="text-btn desktop-only" onClick={props.onGuide}>How to play</button>
         <button type="button" className="text-btn desktop-only" onClick={props.onPreview}>Board and routes</button>
         <button type="button" className="text-btn desktop-only" onClick={props.onAbout}>About</button>
-        <AccountMenu />
+        {/* The account menu has its own icon on wide screens; on phones its entries are in the burger menu */}
+        <span className="desktop-only account-desktop">
+          <AccountMenu />
+        </span>
         {/* Phones: the rest goes in the menu */}
         <div className="home-menu-wrap mobile-only">
           <button
@@ -150,8 +175,10 @@ export function HomeScreen(props: {
           </button>
           {menuOpen && (
             <nav id="home-menu" className="home-menu" aria-label="More">
-              <button type="button" onClick={go(props.onPreview)}>Board and routes</button>
-              <button type="button" onClick={go(props.onAbout)}>About</button>
+              <AccountMenuItems onPick={() => setMenuOpen(false)} />
+              <MenuItem icon="board" label="Board and routes" onClick={go(props.onPreview)} />
+              <MenuItem icon="about" label="About" onClick={go(props.onAbout)} />
+              <LogoutItem onPick={() => setMenuOpen(false)} />
             </nav>
           )}
         </div>

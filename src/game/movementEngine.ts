@@ -137,6 +137,11 @@ export function allCoinsDrawnOnce(state: GameState, seat: number): boolean {
   return mine.length > 0 && mine.every((c) => c.everDrawn === true);
 }
 
+/** How many of this seat's coins have never been drawn out of home. While it is above zero, power numbers must draw. */
+export function coinsYetToDraw(state: GameState, seat: number): number {
+  return coinsOfSeat(state, seat).filter((c) => c.everDrawn !== true).length;
+}
+
 /**
  * True when the power number must draw a home coin automatically (no choice). That holds until
  * all seven coins have been drawn once. After that, a power number is the player's choice.

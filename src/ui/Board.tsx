@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { HOME_SIDE_TURNS, SAFE_CELL_IDS, isSafeCell, type HomeSide } from '../game/boardConfig';
-import { FINISHED_INDEX, LAST_TRACK_INDEX, routeForSide } from '../game/pathConfig';
+import { BEFORE_CENTRE_INDEX, FINISHED_INDEX, routeForSide } from '../game/pathConfig';
+import { cellToId, idToCell, rotateCell } from '../game/coords';
 import { SEAT_COLORS } from '../game/playerConfig';
 import type { Coin } from '../game/types';
 import {
@@ -147,8 +148,12 @@ function coinNumber(id: string): number {
 
 /** Cell ID where a coin sits for a given track index, or null for home or the centre. */
 export function cellIdAt(seats: BoardSeat[], seat: number, index: number): string | null {
-  if (index < 0 || index > LAST_TRACK_INDEX) return null;
-  return routeForSide(sideOf(seats, seat))[index];
+  if (index < 0 || index > BEFORE_CENTRE_INDEX) return null;
+  const side = sideOf(seats, seat);
+  // The box just before the centre is counted as a step but is not on the route list: it is D3 turned to this
+  // player's side. A coin never stops there, but it walks through it on its way in.
+  if (index === BEFORE_CENTRE_INDEX) return cellToId(rotateCell(idToCell('D3'), HOME_SIDE_TURNS[side]));
+  return routeForSide(side)[index];
 }
 
 /** Offsets for coins sharing a safe cell, so each one stays visible. */

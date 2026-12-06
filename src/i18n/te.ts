@@ -183,4 +183,12 @@ export const TE: Record<string, string> = {
   'Delete account': 'ఖాతాను తొలగించండి',
   'That picture could not be used. Try another one.': 'ఆ చిత్రాన్ని ఉపయోగించలేము. మరొకటి ప్రయత్నించండి.',
   'Saved to your account.': 'మీ ఖాతాలో సేవ్ చేయబడింది.',
+  'You are signed out.': 'మీరు సైన్ అవుట్ అయ్యారు.',
+  'Please sign in again.': 'దయచేసి మళ్లీ సైన్ ఇన్ చేయండి.',
+  'Signed in as {name}.': '{name} గా సైన్ ఇన్ అయ్యారు.',
+  'Signed in with Google.': 'Google తో సైన్ ఇన్ అయ్యారు.',
+  'Google linked to your account.': 'Google మీ ఖాతాకు లింక్ అయింది.',
+  'Your account was deleted.': 'మీ ఖాతా తొలగించబడింది.',
+  'Game log': 'ఆట లాగ్',
+  'Done': 'పూర్తయింది',
 };

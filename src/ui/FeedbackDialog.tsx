@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { SUGGESTION_CATEGORIES, type SuggestionCategory } from '../net/telemetryTypes';
 import { buildReport, sendReport, sendSuggestion } from '../diagnostics/report';
 import { t } from '../i18n';
@@ -30,7 +31,13 @@ export function FeedbackHost() {
     },
     () => open,
   );
-  return kind ? <FeedbackDialog kind={kind} onClose={close} /> : null;
+  // In fullscreen only the fullscreen element is drawn, so the dialog opens inside it (and follows the game in and out).
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    document.addEventListener('fullscreenchange', redraw);
+    return () => document.removeEventListener('fullscreenchange', redraw);
+  }, []);
+  return kind ? createPortal(<FeedbackDialog kind={kind} onClose={close} />, document.fullscreenElement ?? document.body) : null;
 }
 
 const CATEGORY_LABELS: Record<SuggestionCategory, string> = {

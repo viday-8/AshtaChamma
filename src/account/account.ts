@@ -3,6 +3,8 @@ import { authFetch, getSession, saveSession, useSession } from '../admin/session
 import { API_BASE } from '../net/apiBase';
 import { AVATAR_MAX_CHARS, type Account, type AuthResult, type HistoryItem, type ProfilePatch } from '../net/accountTypes';
 import { loadHistory, type HistoryEntry } from '../persist/store';
+import { t } from '../i18n';
+import { notify } from '../ui/toastBus';
 
 /* ───────── The signed-in person's account, kept in memory while the app runs ───────── */
 
@@ -58,6 +60,7 @@ export async function deleteMyAccount(): Promise<{ ok: true } | { ok: false; err
   if (!r.data.ok) return { ok: false, error: 'This account cannot be deleted here.' };
   saveSession(null);
   setAccount(null);
+  notify(t('Your account was deleted.'), 'info');
   return { ok: true };
 }
 
@@ -72,6 +75,7 @@ async function authRequest(path: string, body: unknown): Promise<AuthOutcome> {
     if (!res.ok || !data?.token) return { ok: false, error: data?.error ?? 'Could not sign in. Please try again.' };
     setAccount(data.account);
     saveSession({ token: data.token, user: data.account.id, expiresAt: data.expiresAt, role: data.account.role });
+    notify(t('Signed in as {name}.', { name: data.account.displayName }));
     return { ok: true, account: data.account };
   } catch {
     return { ok: false, error: 'Could not reach the server. Check your connection and try again.' };
@@ -179,6 +183,7 @@ export async function finishGoogle(ret: GoogleReturn): Promise<{ ok: true; mode:
       const r = await authFetch<Account>('/api/me/link-google', { body: { idToken: ret.idToken, nonce: ret.nonce } });
       if (!r.ok) return r;
       setAccount(r.data);
+      notify(t('Google linked to your account.'));
       return { ok: true, mode: 'link', isNew: false };
     }
     const res = await fetch(`${API_BASE}/api/auth/google`, {
@@ -190,6 +195,7 @@ export async function finishGoogle(ret: GoogleReturn): Promise<{ ok: true; mode:
     if (!res.ok || !body?.token) return { ok: false, error: body?.error ?? 'Google sign-in did not work. Please try again.' };
     setAccount(body.account);
     saveSession({ token: body.token, user: body.account.id, expiresAt: body.expiresAt, role: body.account.role });
+    notify(t('Signed in with Google.'));
     return { ok: true, mode: 'login', isNew: body.account.displayName === 'Player' };
   } catch {
     return { ok: false, error: 'Could not reach the server. Check your connection and try again.' };

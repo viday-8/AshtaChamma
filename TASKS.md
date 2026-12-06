@@ -502,3 +502,69 @@ Setup for Google sign-in (one time, done by the owner):
 - The home screen shows "Total visits" (every visit ever counted).
 - **Manual test:** open the game and refresh five times: Analytics shows one visit. Open it in a private window:
   two visits, two people. Pick yesterday, today, and a span of dates: the numbers follow.
+
+#### [~] 6.4 Throw button steady and sized to the screen; roomier player boxes
+- The online Throw button no longer slides sideways when pressed (the general button press style moved it; it is
+  now centred without a transform and a press only dims it).
+- The Throw button's size follows the screen: about 144x50 on a small phone, 157x50 on a large phone, up to 240x55
+  on a tablet; the pass-and-play Throw (on the player's box) grows from 87x38 to 138x42 the same way.
+- Player boxes keep more room from the screen edges (22 to 41px at the sides on phones and tablets) and a little
+  more space between their name, counts and Throw.
+- **Manual test (online, on the phone):** press and hold Throw: it stays where it is, then the seeds fly. Check the
+  boxes have clear space at the left, right and bottom and nothing overlaps.
+
+#### [~] 6.5 Tablet layout and pop-ups in fullscreen
+- Tablet (portrait): the board is centred at its full size (an old 920px cap had pushed it off centre), and the
+  top player's box keeps clear of the Home and Report buttons, with its name and counts next to the board.
+- The Report dialog now opens inside the fullscreen area, like the React panel and the leave-game question, so
+  pop-ups show in fullscreen.
+- **Manual test (tablet, fullscreen on):** open Report, the Home question and (online) React: each shows.
+
+#### [~] 6.6 Pass and play: Throw beside each home, turned to face the player; red "yet to draw" dot
+- In pass and play, Throw sits just beside the home semicircle of the player whose turn it is, turned to face
+  them: upright for the bottom player, upside down for the top player, turned left for the left player and right
+  for the right player (the device lies between the players). The player boxes are shorter again and start
+  close to the board.
+- Rule (unchanged, now visible): until every one of a player's 7 coins has come out of home at least once, a power
+  number draws coins by itself and cannot move a running coin. A **red dot** by the player's home shows that some
+  coins have never come out; it disappears once every coin has been drawn (one by one or together). A coin that
+  is killed and goes home again does not bring the dot back. After that the player chooses: draw, or move.
+- **Manual test:** start a 4-player pass-and-play game: each player's Throw appears by their own home, facing
+  them. Red dots show at all four homes; a player's dot goes when their 7th coin has come out.
+
+#### [~] 6.7 Phone clean-up: menus, icons, throw numbers, password eye
+- Home (phone): Rules is an icon. The burger menu holds Sign in (or Profile / Analytics for the admin / Log out),
+  Suggest an idea, Board and routes and About; the separate person icon is only on wide screens. Tapping outside
+  closes the menu.
+- Game: the top icons (Home, Sound, Fullscreen, three dots, the idea bulb) are plain icons with no circle, each a
+  40px square tap area. The Report flag became a Sound on/off icon. The three-dots menu holds Report a problem,
+  Suggest an idea and the Log (Home, New game and Sound are gone from it), opens on a tap and closes on a tap
+  outside.
+- Throw numbers shrink to fit beside the home, show "+N" for earlier ones in a very long run, and stay on screen and
+  off the board. The red "yet to draw" dot now sits next to the player's name in their box.
+- Sign in and Create account password boxes have a show/hide eye.
+- **Manual test (phone):** open the burger menu on Home and the three-dots menu in a game: tap outside to close.
+  Toggle the sound icon. Type a password and tap the eye.
+
+#### [~] 6.8 Menus with icons, messages, game settings, red dot beside the home
+- Every menu entry has an icon and a name. Log out is always the last entry. Only one menu is open at a time (opening
+  the person menu closes the burger menu, and the other way round).
+- A short message tells what happened: "Signed in as ...", "Signed in with Google", "You are signed out", "Google
+  linked", "Your account was deleted".
+- The three-dots menu in a game: Report a problem, Suggest an idea, Settings (theme, game sounds, vibration, changed
+  right there) and Game log (shown only when tapped).
+- The red "yet to draw" dot is back beside each home (the mirror of the gold dot), outside the grid; none is in a
+  player box.
+- **Manual test:** sign in and out and watch the messages; open the person menu then the burger menu (only one
+  stays open); in a game open Settings, change the theme, close; open Game log.
+
+#### [~] 6.9 Centre walk, no-move check, and the 5-second timer
+- A coin going into the centre now walks every box on the way, including the box just before the centre, instead of
+  stopping at C3 and jumping. The route and the counting are unchanged (the confirmed route: E3, E4, E5, D5, C5, C4,
+  C3, D3, then the centre).
+- Numbers bigger than any coin can use (one coin or several, power or normal) are cancelled by themselves with
+  "no move"; tests cover several coins near the centre.
+- The waiting timers (auto-throw, and the optional move timer) now start after 5 seconds: the bar appears after 5
+  seconds of waiting and then runs down.
+- **Manual test:** bring a coin into the centre and watch it pass D3. Leave the Throw button alone: nothing happens
+  for 5 seconds, then the bar appears and runs down.
