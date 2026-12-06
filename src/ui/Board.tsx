@@ -315,7 +315,7 @@ export function Board({
     <svg
       viewBox={`0 0 ${VIEW} ${VIEW}`}
       role="img"
-      aria-label="Chintapikkala Aata board"
+      aria-label="Ashta Chamma board"
       className="board board-coins"
       preserveAspectRatio="xMidYMid meet"
     >

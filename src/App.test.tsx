@@ -5,8 +5,8 @@ import { ErrorBoundary } from './ui/ErrorBoundary';
 describe('Phase 0 shell', () => {
   it('shows the English and Telugu title', () => {
     render(<App />);
-    expect(screen.getByRole('heading', { name: /Chintapikkala Aata/ })).toBeInTheDocument();
-    expect(screen.getByText('చింతపిక్కల ఆట')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Ashta Chamma/ })).toBeInTheDocument();
+    expect(screen.getByText('అష్టాచెమ్మా')).toBeInTheDocument();
   });
 });
 

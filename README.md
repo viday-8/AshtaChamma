@@ -1,4 +1,4 @@
-# Chintapikkala Aata
+# Ashta Chamma
 
 A digital version of the traditional Telugu board game. See `Chintapikkala_Aata_PRD.md` for the rules
 and `TASKS.md` for the test plan.

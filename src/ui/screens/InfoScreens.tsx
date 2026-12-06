@@ -187,8 +187,8 @@ export function HomeScreen(props: {
       <section className="hero-glass home-banner" onPointerMove={onMove} onPointerLeave={onLeave} aria-labelledby="home-title">
         <div className="hero-sheen" aria-hidden="true" />
         <h1 id="home-title" className="hero-title">
-          Chintapikkala Aata
-          <span className="telugu" lang="te">చింతపిక్కల ఆట</span>
+          Ashta Chamma
+          <span className="telugu" lang="te">అష్టాచెమ్మా</span>
         </h1>
         <p className="hero-lead">{t('Seven seeds, a chalk board and a throw that decides everything.')}</p>
         {props.totalVisits !== null && (

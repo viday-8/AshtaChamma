@@ -31,8 +31,8 @@ export function AboutScreen({ onHome }: { onHome: () => void }) {
         <div className="about-credits" onAnimationEnd={(e) => { if (e.target === e.currentTarget) onHome(); }}>
           <p className="about-kicker">About</p>
           <h1 className="about-title">
-            Chintapikkala Aata
-            <span className="telugu" lang="te">చింతపిక్కల ఆట</span>
+            Ashta Chamma
+            <span className="telugu" lang="te">అష్టాచెమ్మా</span>
           </h1>
           <p className="about-line">Seven seeds, a chalk board, and a throw that decides everything.</p>
 
@@ -41,7 +41,7 @@ export function AboutScreen({ onHome }: { onHome: () => void }) {
 
           <h2 className="about-heading">Origin of the game</h2>
           <p className="about-text">
-            Chintapikkala Aata is a traditional game of the Telugu-speaking regions of India, played with tamarind seeds
+            Ashta Chamma is a traditional game of the Telugu-speaking regions of India, played with tamarind seeds
             on a board drawn in chalk. For generations, children and families have played it in village courtyards and homes.
           </p>
 
@@ -52,7 +52,7 @@ export function AboutScreen({ onHome }: { onHome: () => void }) {
           </p>
 
           <p className="about-thanks">Thanks for playing.</p>
-          <p className="about-end">Chintapikkala Aata</p>
+          <p className="about-end">Ashta Chamma</p>
           <img className="about-platform-logo" src={platformLogo} alt="VGames" />
         </div>
       </div>

@@ -1,0 +1,6 @@
+# Deployed LAST, under the OLD Worker name, once the data has moved to the new Worker.
+# It has no Durable Objects, so it only sends visitors to the new address:
+#   npx wrangler deploy --config server/redirect.wrangler.toml --var NEW_ORIGIN:https://ashtachamma.<your-subdomain>.workers.dev
+name = "chintapikkala-aata-api"
+main = "src/redirect.ts"
+compatibility_date = "2025-01-01"

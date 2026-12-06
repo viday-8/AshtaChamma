@@ -46,7 +46,7 @@ export function drawShareCard(lines: ShareLines): HTMLCanvasElement | null {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#c9b98f';
   ctx.font = '600 44px system-ui, sans-serif';
-  ctx.fillText('CHINTAPIKKALA AATA', W / 2, 140);
+  ctx.fillText('ASHTA CHAMMA', W / 2, 140);
 
   ctx.fillStyle = '#f2c14e';
   ctx.font = '800 110px system-ui, sans-serif';
@@ -109,10 +109,10 @@ export async function shareResult(lines: ShareLines): Promise<'shared' | 'saved'
   if (!canvas) return 'failed';
   const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) return 'failed';
-  const file = new File([blob], 'chintapikkala-aata-result.png', { type: 'image/png' });
+  const file = new File([blob], 'ashta-chamma-result.png', { type: 'image/png' });
   try {
     if (typeof navigator !== 'undefined' && navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: lines.title, text: `${lines.title} Chintapikkala Aata` });
+      await navigator.share({ files: [file], title: lines.title, text: `${lines.title} Ashta Chamma` });
       return 'shared';
     }
   } catch {

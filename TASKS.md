@@ -568,3 +568,9 @@ Setup for Google sign-in (one time, done by the owner):
   seconds of waiting and then runs down.
 - **Manual test:** bring a coin into the centre and watch it pass D3. Leave the Throw button alone: nothing happens
   for 5 seconds, then the bar appears and runs down.
+
+#### [~] 7.0 Rename to Ashta Chamma
+- The game is now called **Ashta Chamma** (Telugu: అష్టాచెమ్మా) in the tab title, Home, About, board label and share
+  image. The Cloudflare Worker is named `ashtachamma` in both `wrangler.toml` files (no "-api": one Worker serves the
+  game and `/api/*`). Saved-data keys (`chintapikkala.*`) are kept so players do not lose saved games or sign-in.
+- **Manual test:** open the app: the tab, Home and About show Ashta Chamma; share a result and check the image title.
