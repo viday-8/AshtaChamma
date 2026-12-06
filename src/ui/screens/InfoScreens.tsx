@@ -79,6 +79,8 @@ function DriftSeed({ s }: { s: (typeof DRIFT_SEEDS)[number] }) {
 export function HomeScreen(props: {
   /** Players in play right now, on every device and mode. Null when the server cannot be reached. */
   liveTotal: number | null;
+  /** Every visit the game has had, or null when the server cannot say. */
+  totalVisits: number | null;
   canContinue: boolean;
   onStart: () => void;
   onContinue: () => void;
@@ -162,6 +164,11 @@ export function HomeScreen(props: {
           <span className="telugu" lang="te">చింతపిక్కల ఆట</span>
         </h1>
         <p className="hero-lead">{t('Seven seeds, a chalk board and a throw that decides everything.')}</p>
+        {props.totalVisits !== null && (
+          <p className="total-visits" aria-label={t('Total visits')}>
+            {t('Total visits')}: <b>{props.totalVisits.toLocaleString()}</b>
+          </p>
+        )}
         <LiveCount count={props.liveTotal} text={(n) => t(n === 1 ? '{n} player in play now' : '{n} players in play now', { n })} />
         <div className="banner-start">
           <button type="button" className="btn-primary start-big" onClick={props.onStart}>

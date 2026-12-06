@@ -13,6 +13,7 @@ import { createGame } from './game/gameEngine';
 import type { GameConfig } from './game/types';
 import { LocalGameTransport, recallRoomToken, WebSocketTransport, type GameTransport } from './net/transport';
 import { usePresenceCounts } from './net/presence';
+import { useVisitTotals } from './net/visits';
 import { clearGame, loadGame, loadSettings, rememberNames, saveSettings, type Settings } from './persist/store';
 import type { SetupRequest } from './game/playerConfig';
 import type { OnlineSetup } from './net/protocol';
@@ -90,6 +91,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   /** Live player counts from the room server (null when it cannot be reached). */
   const live = usePresenceCounts(API_BASE);
+  const visitTotals = useVisitTotals();
   /** Developer tool: throws during render, to check the error screen. */
   const [devCrash, setDevCrash] = useState(false);
   const [gameLeaving, setGameLeaving] = useState(false);
@@ -336,6 +338,7 @@ export default function App() {
           onAbout={() => navigate({ name: 'about' })}
           onSettings={() => navigate({ name: 'settings' })}
           liveTotal={live ? live.total : null}
+          totalVisits={visitTotals ? visitTotals.visits : null}
         />
       );
     case 'setup':

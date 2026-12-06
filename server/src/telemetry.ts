@@ -99,6 +99,13 @@ export interface TelemetryStore {
   addSuggestion(s: SuggestionInput, ts: number): number;
   suggestions(): StoredSuggestion[];
   setStatus(kind: 'report' | 'suggestion', id: number, status: ItemStatus): boolean;
+  /** Has this visit (session) already been counted? */
+  hasSession(session: string): boolean;
+  /** Has this device (visitor) ever been seen? */
+  hasVisitor(visitor: string): boolean;
+  /** Running totals that outlive the 90 days events are kept for. */
+  bump(key: 'visits' | 'people'): void;
+  counter(key: 'visits' | 'people'): number;
   /** Every visitor ever seen: whether they ever signed in, and when they were last seen. */
   visitors(): { visitor: string; signed: boolean; last: number }[];
   /** Removes events older than `ts`. */
@@ -148,6 +155,19 @@ export class MemoryStore implements TelemetryStore {
     item.status = status;
     return true;
   }
+  private counters: Record<string, number> = {};
+  hasSession(session: string): boolean {
+    return this.events.some((e) => e.type === 'session_start' && e.session === session);
+  }
+  hasVisitor(visitor: string): boolean {
+    return this.events.some((e) => e.visitor === visitor);
+  }
+  bump(key: 'visits' | 'people'): void {
+    this.counters[key] = (this.counters[key] ?? 0) + 1;
+  }
+  counter(key: 'visits' | 'people'): number {
+    return this.counters[key] ?? 0;
+  }
   visitors(): { visitor: string; signed: boolean; last: number }[] {
     const seen = new Map<string, { visitor: string; signed: boolean; last: number }>();
     for (const e of this.events) {
@@ -175,20 +195,37 @@ function bump(map: Record<string, number>, key: unknown): void {
   map[k] = (map[k] ?? 0) + 1;
 }
 
-/** Counts by hour of day, by mode, by device and so on, for the dashboard. */
+/** A named range ending now, or any span the admin chose (start and end in milliseconds). */
+export type SummaryWindow = SummaryRange | { from: number; to: number };
+
+const MAX_SPAN = 92 * DAY;
+
+/** Counts visits, games and errors in a window of time, hour by hour or day by day, for the dashboard. */
 export function summarize(
   store: TelemetryStore,
-  range: SummaryRange,
+  window: SummaryWindow,
   now: number,
   tzOffsetMinutes = 0,
   live: Summary['live'] = null,
 ): Summary {
-  const from = now - RANGE_MS[range];
-  const bucketMs = BUCKET_MS[range];
-  const events = store.eventsSince(from);
-  const firstBucket = Math.floor(from / bucketMs) * bucketMs;
+  let from: number;
+  let to: number;
+  if (typeof window === 'string') {
+    to = now;
+    from = now - RANGE_MS[window];
+  } else {
+    to = Math.min(window.to, now + DAY);
+    from = Math.max(window.from, to - MAX_SPAN);
+    if (!(from < to)) from = to - HOUR;
+  }
+  // A day or two shows hour by hour; anything longer shows day by day (days start at the viewer's midnight).
+  const bucketMs = to - from <= 48 * HOUR ? HOUR : DAY;
+  const tzMs = tzOffsetMinutes * 60_000;
+  const localFirst = Math.floor((from - tzMs) / bucketMs) * bucketMs;
+  const events = store.eventsSince(from).filter((e) => e.ts <= to);
   const series: Summary['series'] = [];
-  for (let t = firstBucket; t <= now; t += bucketMs) series.push({ t, sessions: 0, games: 0, errors: 0 });
+  for (let t = localFirst; t + tzMs < to; t += bucketMs) series.push({ t: t + tzMs, sessions: 0, games: 0, errors: 0 });
+  if (series.length === 0) series.push({ t: localFirst + tzMs, sessions: 0, games: 0, errors: 0 });
 
   const visitors = new Set<string>();
   const sessions = new Set<string>();
@@ -208,12 +245,15 @@ export function summarize(
 
   for (const e of events) {
     visitors.add(e.visitor);
-    const bucket = series[Math.min(series.length - 1, Math.max(0, Math.floor((e.ts - firstBucket) / bucketMs)))];
+    const index = Math.min(series.length - 1, Math.max(0, Math.floor((e.ts - tzMs - localFirst) / bucketMs)));
+    const bucket = series[index];
     const d = e.data ?? {};
     if (e.type === 'session_start') {
+      // A visit is counted once, however many times the page was refreshed.
+      if (sessions.has(e.session)) continue;
       sessions.add(e.session);
       bucket.sessions += 1;
-      const local = new Date(e.ts - tzOffsetMinutes * 60_000);
+      const local = new Date(e.ts - tzMs);
       hours[local.getUTCHours()] += 1;
       bump(byDevice, d.device);
       bump(byLanguage, d.lang);
@@ -251,9 +291,9 @@ export function summarize(
   for (const v of visitors) if ((first.get(v) ?? from) >= from) newVisitors += 1;
 
   return {
-    range,
+    range: typeof window === 'string' ? window : 'custom',
     from,
-    to: now,
+    to,
     bucketMs,
     totals: {
       visitors: visitors.size,
@@ -277,7 +317,7 @@ export function summarize(
     avgTurnsPerGame: turnGames ? Math.round((turns / turnGames) * 10) / 10 : null,
     avgSecondsPerGame: secondGames ? Math.round(seconds / secondGames) : null,
     registered: { total: 0, google: 0, username: 0, newInRange: 0 },
-    guests: { total: guests.length, inRange: guests.filter((v) => v.last >= from).length },
+    guests: { total: guests.length, inRange: guests.filter((v) => v.last >= from && v.last <= to).length },
     live,
     counts: {
       reportsNew: store.reports().filter((r) => r.status === 'new').length,
@@ -305,6 +345,8 @@ class SqlStore implements TelemetryStore {
     }
     sql.exec(`CREATE INDEX IF NOT EXISTS events_ts ON events (ts)`);
     sql.exec(`CREATE INDEX IF NOT EXISTS events_visitor ON events (visitor)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)`);
+    sql.exec(`CREATE INDEX IF NOT EXISTS events_session ON events (session)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL)`);
   }
@@ -336,6 +378,32 @@ class SqlStore implements TelemetryStore {
       }
     }
     return out;
+  }
+
+  hasSession(session: string): boolean {
+    return this.sql.exec("SELECT 1 AS x FROM events WHERE type = 'session_start' AND session = ? LIMIT 1", session).toArray().length > 0;
+  }
+
+  hasVisitor(visitor: string): boolean {
+    return this.sql.exec('SELECT 1 AS x FROM events WHERE visitor = ? LIMIT 1', visitor).toArray().length > 0;
+  }
+
+  bump(key: 'visits' | 'people'): void {
+    // Make sure the counter starts from what is already known, then add one.
+    const now = this.counter(key);
+    this.sql.exec('INSERT INTO counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = ?', key, now + 1, now + 1);
+  }
+
+  counter(key: 'visits' | 'people'): number {
+    const row = this.sql.exec('SELECT value FROM counters WHERE name = ?', key).toArray()[0];
+    if (row) return row.value as number;
+    // First time: start from the visits and devices already in the events.
+    const known =
+      key === 'visits'
+        ? (this.sql.exec("SELECT COUNT(DISTINCT session) AS n FROM events WHERE type = 'session_start'").one().n as number)
+        : (this.sql.exec('SELECT COUNT(DISTINCT visitor) AS n FROM events').one().n as number);
+    this.sql.exec('INSERT OR IGNORE INTO counters (name, value) VALUES (?, ?)', key, known);
+    return known;
   }
 
   visitors(): { visitor: string; signed: boolean; last: number }[] {
@@ -408,7 +476,12 @@ export class Telemetry {
       for (const raw of list) {
         const e = validateEvent(raw);
         if (!e || !this.allow(e.visitor, now)) continue;
+        // A visit counts once: a refreshed page sends the same visit again, and that is ignored.
+        if (e.type === 'session_start' && this.store.hasSession(e.session)) continue;
+        const newDevice = !this.store.hasVisitor(e.visitor);
         this.store.addEvent({ ...e, ts: now });
+        if (e.type === 'session_start') this.store.bump('visits');
+        if (newDevice) this.store.bump('people');
         kept += 1;
       }
       if (now - this.lastPrune > HOUR) {
@@ -431,11 +504,20 @@ export class Telemetry {
     }
 
     if (url.pathname === '/summary' && request.method === 'POST') {
-      const input = body as { range?: string; tz?: number; live?: Summary['live'] } | null;
-      const range: SummaryRange = input?.range === '24h' || input?.range === '30d' ? input.range : '7d';
+      const input = body as { range?: string; from?: number; to?: number; tz?: number; live?: Summary['live'] } | null;
       const tz = Number.isFinite(input?.tz) ? Math.max(-840, Math.min(840, input!.tz as number)) : 0;
-      return Response.json(summarize(this.store, range, now, tz, input?.live ?? null));
+      // A chosen span of time, or one of the named ranges.
+      const window: SummaryWindow =
+        Number.isFinite(input?.from) && Number.isFinite(input?.to)
+          ? { from: input!.from as number, to: input!.to as number }
+          : input?.range === '24h' || input?.range === '30d'
+            ? input.range
+            : '7d';
+      return Response.json(summarize(this.store, window, now, tz, input?.live ?? null));
     }
+
+    // The totals the home screen shows to everyone.
+    if (url.pathname === '/visits') return Response.json({ visits: this.store.counter('visits'), people: this.store.counter('people') });
 
     if (url.pathname === '/reports') return Response.json(this.store.reports());
     if (url.pathname === '/suggestions') return Response.json(this.store.suggestions());

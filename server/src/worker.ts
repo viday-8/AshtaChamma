@@ -107,6 +107,9 @@ export default {
       return text.length > MAX_BODY_BYTES ? null : text;
     };
 
+    // How many visits the game has had in total: shown to everyone on the home screen.
+    if (url.pathname === '/api/visits' && request.method === 'GET') return toTelemetry('/visits');
+
     // Usage events from the app: anonymous, small, and they never block the game.
     if (url.pathname === '/api/events' && request.method === 'POST') {
       const text = await readBody();
@@ -266,16 +269,16 @@ export default {
       if (!admin) return json({ error: 'Please log in again.' }, 401);
       if (url.pathname === '/api/admin/me') return json({ user: admin });
       if (url.pathname === '/api/admin/summary' && request.method === 'POST') {
-        const input = (await request.json().catch(() => ({}))) as { range?: string; tz?: number };
+        const input = (await request.json().catch(() => ({}))) as { range?: string; from?: number; to?: number; tz?: number };
         const counts = await env.PRESENCE.get(env.PRESENCE.idFromName('global'))
           .fetch('https://presence/counts')
           .then((r) => r.json())
           .catch(() => null);
-        const res = await telemetry.fetch('https://telemetry/summary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ range: input.range, tz: input.tz, live: counts }) });
+        const res = await telemetry.fetch('https://telemetry/summary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ range: input.range, from: input.from, to: input.to, tz: input.tz, live: counts }) });
         const summary = (await res.json().catch(() => null)) as { from?: number; registered?: unknown } | null;
         if (!res.ok || !summary) return json({ error: 'Could not load the numbers.' }, 500);
         // Registered players come from the accounts, not from the usage events.
-        summary.registered = (await callAccounts({ op: 'stats', since: summary.from ?? 0 })).data;
+        summary.registered = (await callAccounts({ op: 'stats', since: summary.from ?? 0, until: (summary as { to?: number }).to ?? Date.now() })).data;
         return json(summary);
       }
       if (url.pathname === '/api/admin/players') {

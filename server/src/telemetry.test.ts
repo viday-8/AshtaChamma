@@ -125,3 +125,60 @@ describe('Guests and game time on the dashboard', () => {
     expect(r?.env).toEqual({ gameTime: '12:05' });
   });
 });
+
+describe('Visits are counted once, and the window can be any day or span', () => {
+  it('count a visit once even if its start was stored twice (an old refresh)', () => {
+    const store = new MemoryStore();
+    store.addEvent(ev({ type: 'session_start', data: { device: 'phone' } }));
+    store.addEvent(ev({ type: 'session_start', data: { device: 'phone' } })); // same session again
+    store.addEvent(ev({ type: 'session_start', data: { device: 'phone' } }));
+    const s = summarize(store, '24h', NOW);
+    expect(s.totals.sessions).toBe(1);
+    expect(s.series.reduce((n, b) => n + b.sessions, 0)).toBe(1);
+    expect(s.hours.reduce((n, h) => n + h, 0)).toBe(1);
+    expect(s.byDevice).toEqual({ phone: 1 });
+  });
+
+  it('tell a session that was already counted, a device already seen, and keep running totals', () => {
+    const store = new MemoryStore();
+    store.addEvent(ev({ type: 'session_start' }));
+    expect(store.hasSession('session-aaaa')).toBe(true);
+    expect(store.hasSession('session-zzzz')).toBe(false);
+    expect(store.hasVisitor('visitor-aaaa')).toBe(true);
+    store.bump('visits');
+    store.bump('visits');
+    store.bump('people');
+    expect([store.counter('visits'), store.counter('people')]).toEqual([2, 1]);
+  });
+
+  it('show exactly the span that was asked for: one day, hour by hour, with the visits on the right hours', () => {
+    const store = new MemoryStore();
+    const dayStart = Date.UTC(2026, 11, 3, 0, 0, 0);
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-day3a1', session: 'session-day3a1', ts: dayStart + 9 * HOUR + 5 * 60_000 }));
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-day3b1', session: 'session-day3b1', ts: dayStart + 9 * HOUR + 40 * 60_000 }));
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-day3c1', session: 'session-day3c1', ts: dayStart + 15 * HOUR }));
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-day4d1', session: 'session-day4d1', ts: dayStart + DAY + 2 * HOUR })); // the next day: outside
+    const s = summarize(store, { from: dayStart, to: dayStart + DAY }, NOW, 0);
+    expect(s.range).toBe('custom');
+    expect(s.bucketMs).toBe(HOUR);
+    expect(s.series).toHaveLength(24);
+    expect(s.series[9].sessions).toBe(2);
+    expect(s.series[15].sessions).toBe(1);
+    expect(s.totals.sessions).toBe(3);
+    expect(s.hours[9]).toBe(2);
+  });
+
+  it('show a longer span day by day, with days starting at the viewer\'s midnight', () => {
+    const store = new MemoryStore();
+    // India is 5h30 ahead of UTC (the browser reports -330). 20:00 UTC on 3 Dec is 01:30 on 4 Dec there.
+    const ts = Date.UTC(2026, 11, 3, 20, 0, 0);
+    store.addEvent(ev({ type: 'session_start', visitor: 'visitor-ist001', session: 'session-ist001', ts }));
+    const fromLocalMidnight = Date.UTC(2026, 11, 3, 18, 30, 0); // 4 Dec 00:00 in India
+    const s = summarize(store, { from: fromLocalMidnight - 3 * DAY, to: fromLocalMidnight + 2 * DAY }, NOW, -330);
+    expect(s.bucketMs).toBe(DAY);
+    expect(s.series).toHaveLength(5);
+    const hit = s.series.findIndex((b) => b.sessions === 1);
+    expect(hit).toBe(3); // the 4th day of the span is 4 Dec in India
+    expect(s.series[hit].t).toBe(fromLocalMidnight);
+  });
+});

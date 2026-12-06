@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ItemStatus, PlayerSummary, StoredReport, StoredSuggestion, Summary, SummaryRange } from '../net/telemetryTypes';
+import type { ItemStatus, PlayerSummary, StoredReport, StoredSuggestion, Summary } from '../net/telemetryTypes';
+import { dayText, windowFor, type Preset } from './dateRange';
 import type { HistoryItem } from '../net/accountTypes';
 import { formatClock } from '../game/gameClock';
 import { adminFetch, useAdminSession } from './session';
@@ -10,15 +11,24 @@ import { t } from '../i18n';
 /* ───────── The analytics dashboard ───────── */
 
 type Tab = 'overview' | 'players' | 'errors' | 'reports' | 'suggestions';
-const RANGES: SummaryRange[] = ['24h', '7d', '30d'];
-const RANGE_LABEL: Record<SummaryRange, string> = { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days' };
+const PRESETS: { id: Preset; label: string }[] = [
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
+  { id: '24h', label: 'Last 24 hours' },
+  { id: '7d', label: 'Last 7 days' },
+  { id: '30d', label: 'Last 30 days' },
+  { id: 'custom', label: 'Pick dates' },
+];
 const REFRESH_MS = 30_000;
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
-function timeLabel(ts: number, range: SummaryRange): string {
+/** An hour as "14:00" (with the date when the window is longer than a day), or a day as "6/12". */
+function timeLabel(ts: number, bucketMs: number, withDate: boolean): string {
   const d = new Date(ts);
-  return range === '24h' ? `${pad2(d.getHours())}:00` : range === '7d' ? `${d.getDate()}/${d.getMonth() + 1} ${pad2(d.getHours())}h` : `${d.getDate()}/${d.getMonth() + 1}`;
+  const day = `${d.getDate()}/${d.getMonth() + 1}`;
+  if (bucketMs >= 24 * 3_600_000) return day;
+  return withDate ? `${day} ${pad2(d.getHours())}:00` : `${pad2(d.getHours())}:00`;
 }
 
 function entries(map: Record<string, number>): { label: string; value: number }[] {
@@ -66,7 +76,8 @@ function Card({ title, children, wide }: { title: string; children: React.ReactN
 export function AdminDashboard({ onBack }: { onBack: () => void }) {
   const admin = useAdminSession();
   const [tab, setTab] = useState<Tab>('overview');
-  const [range, setRange] = useState<SummaryRange>('7d');
+  const [preset, setPreset] = useState<Preset>('7d');
+  const [custom, setCustom] = useState({ from: '', to: '' });
   const [summary, setSummary] = useState<Summary | null>(null);
   const [players, setPlayers] = useState<PlayerSummary[]>([]);
   const [reports, setReports] = useState<StoredReport[]>([]);
@@ -76,7 +87,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
 
   const load = useCallback(async () => {
     const [s, r, g, pl] = await Promise.all([
-      adminFetch<Summary>('/api/admin/summary', { body: { range, tz: new Date().getTimezoneOffset() } }),
+      adminFetch<Summary>('/api/admin/summary', { body: { ...(windowFor(preset, custom, Date.now()) ?? windowFor('7d', custom, Date.now())), tz: new Date().getTimezoneOffset() } }),
       adminFetch<StoredReport[]>('/api/admin/reports'),
       adminFetch<StoredSuggestion[]>('/api/admin/suggestions'),
       adminFetch<PlayerSummary[]>('/api/admin/players'),
@@ -88,7 +99,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
     const failed = [s, r, g].find((x) => !x.ok);
     setError(failed && !failed.ok ? failed.error : null);
     if (s.ok) setLoadedAt(Date.now());
-  }, [range]);
+  }, [preset, custom]);
 
   useEffect(() => {
     void load();
@@ -136,9 +147,9 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
           ))}
         </div>
         <div className="adm-ranges" role="group" aria-label={t('Time range')}>
-          {RANGES.map((r) => (
-            <button key={r} type="button" aria-pressed={range === r} className={range === r ? 'is-on' : ''} onClick={() => setRange(r)}>
-              {t(RANGE_LABEL[r])}
+          {PRESETS.map((r) => (
+            <button key={r.id} type="button" aria-pressed={preset === r.id} className={preset === r.id ? 'is-on' : ''} onClick={() => setPreset(r.id)}>
+              {t(r.label)}
             </button>
           ))}
           <button type="button" className="adm-refresh" onClick={() => void load()} aria-label={t('Refresh')} title={loadedAt ? new Date(loadedAt).toLocaleTimeString() : ''}>
@@ -147,6 +158,25 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
         </div>
       </div>
 
+      {preset === 'custom' && (
+        <div className="adm-dates">
+          <label>
+            {t('From')}
+            <input type="date" value={custom.from} max={dayText(Date.now())} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} />
+          </label>
+          <label>
+            {t('To')}
+            <input type="date" value={custom.to} min={custom.from || undefined} max={dayText(Date.now())} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} />
+          </label>
+          <small className="muted">{custom.from ? t('Leave "To" empty to see just one day.') : t('Choose a date to see that day, or a From and To for a span of days.')}</small>
+        </div>
+      )}
+      {summary && (
+        <p className="adm-window muted small">
+          {new Date(summary.from).toLocaleString()} → {new Date(summary.to).toLocaleString()} · {summary.bucketMs >= 24 * 3_600_000 ? t('day by day') : t('hour by hour')}
+        </p>
+      )}
+
       {error && (
         <p role="alert" className="error-text">
           {error}
@@ -154,7 +184,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
       )}
       {!summary && !error && <p className="muted">{t('Loading…')}</p>}
 
-      {summary && tab === 'overview' && <Overview summary={summary} range={range} onPlayers={() => setTab('players')} />}
+      {summary && tab === 'overview' && <Overview summary={summary} onPlayers={() => setTab('players')} />}
       {tab === 'players' && <Players players={players} guests={summary?.guests.total ?? null} />}
       {summary && tab === 'errors' && <Errors summary={summary} />}
       {tab === 'reports' && <Reports reports={reports} onStatus={(id, s) => void setStatus('report', id, s)} />}
@@ -163,8 +193,9 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
   );
 }
 
-function Overview({ summary, range, onPlayers }: { summary: Summary; range: SummaryRange; onPlayers: () => void }) {
-  const labels = summary.series.map((b) => timeLabel(b.t, range));
+function Overview({ summary, onPlayers }: { summary: Summary; onPlayers: () => void }) {
+  const withDate = summary.to - summary.from > 26 * 3_600_000;
+  const labels = summary.series.map((b) => timeLabel(b.t, summary.bucketMs, withDate));
   const busiest = summary.hours.indexOf(Math.max(...summary.hours));
   const finishedRate = summary.totals.games ? Math.round((summary.totals.gamesFinished / summary.totals.games) * 100) : null;
   return (
@@ -178,8 +209,8 @@ function Overview({ summary, range, onPlayers }: { summary: Summary; range: Summ
         />
         <Kpi label={t('Guests')} value={summary.guests.total} hint={t('{n} active in this range', { n: summary.guests.inRange })} />
         <Kpi label={t('Avg game time')} value={summary.avgSecondsPerGame === null ? '—' : formatClock(summary.avgSecondsPerGame * 1000)} />
-        <Kpi label={t('People')} value={summary.totals.visitors} hint={t('{a} new · {b} returning', { a: summary.totals.newVisitors, b: summary.totals.returningVisitors })} />
-        <Kpi label={t('Visits')} value={summary.totals.sessions} />
+        <Kpi label={t('People')} value={summary.totals.visitors} hint={t('unique devices · {a} new · {b} returning', { a: summary.totals.newVisitors, b: summary.totals.returningVisitors })} />
+        <Kpi label={t('Visits')} value={summary.totals.sessions} hint={t('each opened tab counts once')} />
         <Kpi label={t('Games started')} value={summary.totals.games} hint={finishedRate === null ? undefined : t('{n}% finished', { n: finishedRate })} />
         <Kpi label={t('Avg turns per game')} value={summary.avgTurnsPerGame ?? '—'} />
         <Kpi label={t('Errors')} value={summary.totals.errors} tone={summary.totals.errors > 0 ? 'warn' : undefined} />

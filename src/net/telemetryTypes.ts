@@ -69,7 +69,8 @@ export type SummaryRange = (typeof SUMMARY_RANGES)[number];
 
 /** Everything the dashboard draws, worked out by the server. */
 export interface Summary {
-  range: SummaryRange;
+  /** A named range, or 'custom' for a chosen day or span of days. */
+  range: SummaryRange | 'custom';
   from: number;
   to: number;
   bucketMs: number;
@@ -113,4 +114,12 @@ export interface PlayerSummary {
   /** Total time in games, in seconds. */
   totalSeconds: number;
   lastPlayedAt: number | null;
+}
+
+/** The totals shown on the home screen. */
+export interface VisitTotals {
+  /** Every visit ever counted (one per opened tab). */
+  visits: number;
+  /** Every different device that ever visited. */
+  people: number;
 }

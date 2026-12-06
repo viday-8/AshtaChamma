@@ -9154,3 +9154,46 @@ html[data-theme] .throw-button {
   color: var(--muted);
   font-weight: 650;
 }
+
+/* Dashboard date pickers and the total-visits line on the home screen */
+.adm-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  margin: 0 0 0.6rem;
+}
+
+.adm-dates label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.adm-dates input {
+  min-height: 36px;
+  padding: 0 0.6rem;
+  border-radius: 10px;
+  border: 1px solid var(--glass-line);
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font: inherit;
+  color-scheme: dark;
+}
+
+.adm-window {
+  margin: 0 0 0.6rem;
+}
+
+.total-visits {
+  margin: 0.2rem 0 0;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.total-visits b {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}

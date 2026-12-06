@@ -53,8 +53,9 @@ export function deviceKind(width: number = typeof window === 'undefined' ? 1280 
 }
 
 function canSend(): boolean {
-  // Tests and builds with no server address send nothing.
-  return enabled && import.meta.env.MODE !== 'test';
+  // Tests send nothing. Neither does the admin: looking at the dashboard must not change its own numbers.
+  const who = getSession();
+  return enabled && import.meta.env.MODE !== 'test' && !(who && who.role !== 'user');
 }
 
 function flush(): void {
@@ -85,10 +86,18 @@ export function track(type: EventType, data: Record<string, EventValue> = {}): v
   if (!timer) timer = setTimeout(flush, 1500);
 }
 
-/** Counts this visit once per tab. */
+const COUNTED_KEY = 'chintapikkala.visit-counted';
+
+/** Counts this visit once per tab: a refresh of the page is the same visit, not a new one. */
 export function startSession(info: { lang: string; theme: string }): void {
   if (started) return;
   started = true;
+  try {
+    if (sessionStorage.getItem(COUNTED_KEY) === '1') return;
+    sessionStorage.setItem(COUNTED_KEY, '1');
+  } catch {
+    // No storage: count it once per page load, which is the best that can be done.
+  }
   track('session_start', {
     device: deviceKind(),
     lang: info.lang,

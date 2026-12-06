@@ -271,13 +271,13 @@ export function playerList(store: AccountStore): PlayerSummary[] {
 }
 
 /** How many players registered, by how they sign in, and how many are new since `since`. */
-export function registrationStats(store: AccountStore, since: number): { total: number; google: number; username: number; newInRange: number } {
+export function registrationStats(store: AccountStore, since: number, until: number = Number.MAX_SAFE_INTEGER): { total: number; google: number; username: number; newInRange: number } {
   const users = store.users();
   return {
     total: users.length,
     google: users.filter((u) => !u.username).length,
     username: users.filter((u) => !!u.username).length,
-    newInRange: users.filter((u) => u.createdAt >= since).length,
+    newInRange: users.filter((u) => u.createdAt >= since && u.createdAt <= until).length,
   };
 }
 
@@ -383,7 +383,7 @@ export class Accounts {
       const found = credentialsFor(this.store, body?.username);
       return found ? Response.json(found) : Response.json({ error: 'No such account.' }, { status: 404 });
     }
-    if (op === 'stats') return Response.json(registrationStats(this.store, Number(body?.since) || 0));
+    if (op === 'stats') return Response.json(registrationStats(this.store, Number(body?.since) || 0, Number(body?.until) || Number.MAX_SAFE_INTEGER));
     if (op === 'players') return Response.json(playerList(this.store));
     if (op === 'playerHistory' && typeof body?.id === 'string') return Response.json(this.store.history(body.id));
     if (op === 'admin' && typeof body?.username === 'string') return Response.json(ensureAdmin(this.store, body.username.slice(0, 80), now));

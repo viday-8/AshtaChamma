@@ -493,3 +493,12 @@ Setup for Google sign-in (one time, done by the owner):
 - Finished games now record how long they took, for signed-in players' history and for the History screen.
 - **Manual test:** create two accounts, finish a game in each, then open Analytics → Players: both are listed with
   games and time; click one to see the games.
+
+#### [~] 6.3 Visits counted once; date filters; total visits on Home
+- A refresh of a tab is the same visit: a visit is counted once per tab and once on the server, and the charts
+  count each visit once. The admin's own browsing is not counted.
+- Analytics: Today, Yesterday, Last 24 hours, 7 days, 30 days, or Pick dates (one day, or From and To). A day or
+  two shows hour by hour; longer shows day by day, with days starting at the viewer's midnight.
+- The home screen shows "Total visits" (every visit ever counted).
+- **Manual test:** open the game and refresh five times: Analytics shows one visit. Open it in a private window:
+  two visits, two people. Pick yesterday, today, and a span of dates: the numbers follow.
