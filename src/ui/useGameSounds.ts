@@ -3,6 +3,7 @@ import type { GameState } from '../game/types';
 import { throwKind } from '../game/seedEngine';
 import { play, playClip, vibrateFor } from './sound';
 import type { AutoClipId } from '../game/reactions';
+import type { EventAudioMap } from '../net/catalogTypes';
 
 interface Inputs {
   state: GameState | null;
@@ -14,6 +15,7 @@ interface Inputs {
   killId: number | null;
   /** Recorded event clip for double, triple, or revenge kills. Ordinary single kills have no clip. */
   killClip?: AutoClipId;
+  eventAudio?: EventAudioMap;
   /** The newest throw: its id, and how long until the seeds hit the ground (seconds), so the clatter lands with them. */
   throwSound: { id: number; delay: number } | null;
   /** Id of the newest reaction badge (a new one pops). */
@@ -26,7 +28,7 @@ interface Inputs {
  * Turns what happens in the game into sounds. It only listens: it never changes the game.
  * Each sound is tied to one change in the state, so nothing plays twice.
  */
-export function useGameSounds({ state, mode, mySeat, animIndex, killId, killClip, throwSound, badgeId, flightId }: Inputs): void {
+export function useGameSounds({ state, mode, mySeat, animIndex, killId, killClip, eventAudio = {}, throwSound, badgeId, flightId }: Inputs): void {
   const seen = useRef<{ throwId: number | null; log: number; seat: number | null; over: boolean; finished: number; badges: number | null; flights: number | null; kill: number | null } | null>(null);
 
   const lastBadges = useRef<GameState['badges']>(undefined);
@@ -62,7 +64,7 @@ export function useGameSounds({ state, mode, mySeat, animIndex, killId, killClip
       const firstCentre = !(prevBadges ?? []).some((b) => b.id === 'first-centre') && (state.badges ?? []).some((b) => b.id === 'first-centre');
       if (firstCentre) {
         vibrateFor('centre');
-        playClip('centre');
+        if (eventAudio.centre) playClip(eventAudio.centre);
       } else play('centre');
     }
     const myTurn = mode === 'online' ? state.currentSeat === mySeat : state.config.seats[state.currentSeat]?.kind === 'human';
@@ -98,10 +100,12 @@ export function useGameSounds({ state, mode, mySeat, animIndex, killId, killClip
     if (killId === null) return;
     if (seen.current && seen.current.kill !== killId) {
       vibrateFor(killClip === 'revenge' ? 'revenge' : 'kill');
-      if (killClip) playClip(killClip);
+      const event = killClip ?? 'kill';
+      const assigned = eventAudio[event];
+      if (assigned) playClip(assigned);
       seen.current.kill = killId;
     }
-  }, [killId]);
+  }, [killId, killClip, eventAudio]);
 
   // Reactions: a pop for each badge, a whoosh and a boom for each attack.
   useEffect(() => {

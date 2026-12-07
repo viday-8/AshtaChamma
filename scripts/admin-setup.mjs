@@ -5,7 +5,7 @@
  * It asks for a username and a password on this computer, then stores only a salted hash of the
  * password (never the password) as three secrets:
  *   - in server/.dev.vars (used by `npm run api:dev`; this file is not committed), and
- *   - on Cloudflare, if you say yes (`wrangler secret put`), for the live site.
+ *   - on Cloudflare, if you say yes (`wrangler secret put`), for the production Worker.
  * Run it again any time to change the username or password.
  */
 import { pbkdf2Sync, randomBytes } from 'node:crypto';
@@ -70,7 +70,7 @@ console.log('\nSaved to server/.dev.vars (used by "npm run api:dev"; not committ
 const upload = (await ask('Also save them on Cloudflare for the live site? (y/N) ')).trim().toLowerCase();
 if (upload === 'y' || upload === 'yes') {
   for (const [name, value] of Object.entries(secrets)) {
-    const run = spawnSync('npx', ['wrangler', 'secret', 'put', name, '--config', 'server/wrangler.toml'], {
+    const run = spawnSync('npx', ['wrangler', 'secret', 'put', name, '--config', 'wrangler.toml'], {
       cwd: root,
       input: value,
       stdio: ['pipe', 'inherit', 'inherit'],

@@ -245,20 +245,27 @@ export function play(name: SoundName, delaySeconds = 0): void {
 /* ───────── Voice clips (recorded sounds) ───────── */
 
 const preloaded = new Map<string, HTMLAudioElement>();
-let speaking: { el: HTMLAudioElement; level: GainNode | null } | null = null;
+let speaking: { el: HTMLAudioElement; level: GainNode | null; cleanup?: () => void; onStop?: () => void } | null = null;
 
 /** Ends the clip that is playing with a short fade out (the next clip starts at once, so they overlap for a moment). */
 function stopSpeaking(): void {
   const old = speaking;
   speaking = null;
   if (!old) return;
+  old.onStop?.();
   if (old.level && ctx) {
     const now = ctx.currentTime;
     old.level.gain.cancelScheduledValues(now);
     old.level.gain.setValueAtTime(old.level.gain.value, now);
     old.level.gain.linearRampToValueAtTime(0, now + 0.25);
-    setTimeout(() => old.el.pause(), 280);
-  } else old.el.pause();
+    setTimeout(() => {
+      old.el.pause();
+      old.cleanup?.();
+    }, 280);
+  } else {
+    old.el.pause();
+    old.cleanup?.();
+  }
 }
 
 /** Starts fetching every clip, so one plays the moment it is needed (called when a game opens). */
@@ -283,20 +290,41 @@ export function vibrateFor(name: SoundName): void {
   if (vibrateOn && pattern !== undefined && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
 }
 
-/** Where a clip is, how loud to play it, and how to fade it: a built-in clip, or one the admin uploaded. */
-function resolveClip(id: string): { url: string; gain: number; fade: { in: number; out: number } } | null {
+export interface ClipPlaybackEdits {
+  trimStart?: number;
+  trimEnd?: number;
+  fadeInMs?: number;
+  fadeOutMs?: number;
+  volume?: number;
+  /** Preview-only playback position in seconds, or null when playback stops. */
+  onPlayhead?: (time: number | null) => void;
+}
+
+/** Where a clip is, its playback level and edits: a built-in clip, or one the admin uploaded. */
+function resolveClip(id: string): { url: string; gain: number; volume: number; fade: { in: number; out: number }; trimStart: number; trimEnd?: number; duration?: number } | null {
   const built = clipUrl(id);
-  if (built) return { url: built, gain: clipGain(id), fade: clipFade(id) };
+  if (built) {
+    const item = getCatalog().find((i) => i.kind === 'voice' && i.id === id);
+    return { url: built, gain: clipGain(id), volume: item?.volume ?? 1, fade: { in: item?.fadeInMs ?? clipFade(id).in, out: item?.fadeOutMs ?? clipFade(id).out }, trimStart: item?.trimStart ?? 0, trimEnd: item?.trimEnd, duration: item?.duration };
+  }
   if (!CUSTOM_ID.test(id)) return null;
   const item = getCatalog().find((i) => i.kind === 'voice' && i.id === id);
-  return { url: customClipUrl(id), gain: item?.gain ?? 1, fade: { in: 10, out: FADE_OUT_MS } };
+  return {
+    url: customClipUrl(id),
+    gain: item?.gain ?? 1,
+    volume: item?.volume ?? 1,
+    fade: { in: item?.fadeInMs ?? 10, out: item?.fadeOutMs ?? FADE_OUT_MS },
+    trimStart: item?.trimStart ?? 0,
+    trimEnd: item?.trimEnd,
+    duration: item?.duration,
+  };
 }
 
 /**
  * Plays a voice clip. `pan` places it left (-1) or right (1) of the middle, so it seems to come from the player
  * who sent it. One voice at a time: a new clip cuts the one before. Silent when Sound is off.
  */
-export function playClip(id: string, pan = 0): void {
+export function playClip(id: string, pan = 0, edits?: ClipPlaybackEdits): void {
   if (!soundOn || typeof Audio === 'undefined' || import.meta.env.MODE === 'test') return;
   const clip = resolveClip(id);
   if (!clip) return;
@@ -306,57 +334,127 @@ export function playClip(id: string, pan = 0): void {
     const base = preloaded.get(url);
     const el = base ? (base.cloneNode(true) as HTMLAudioElement) : new Audio(url);
     let levelNode: GainNode | null = null;
+    let graphCleanup = () => {};
+    let cleaned = false;
+    let progressFrame = 0;
+    let stopNotified = false;
+    const notifyStop = () => {
+      if (stopNotified) return;
+      stopNotified = true;
+      edits?.onPlayhead?.(null);
+    };
+    const reportPosition = () => {
+      if (stopNotified || el.paused || el.ended) return;
+      edits?.onPlayhead?.(el.currentTime);
+      progressFrame = requestAnimationFrame(reportPosition);
+    };
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (progressFrame) cancelAnimationFrame(progressFrame);
+      notifyStop();
+      graphCleanup();
+    };
+    const startAt = Math.max(0, edits?.trimStart ?? clip.trimStart);
+    const requestedEnd = edits?.trimEnd ?? clip.trimEnd;
+    const fadeInMs = Math.max(0, edits?.fadeInMs ?? clip.fade.in);
+    const fadeOutMs = Math.max(0, edits?.fadeOutMs ?? clip.fade.out);
+    const playbackGain = clip.gain * (edits?.volume ?? clip.volume);
     const c = audio();
+    let source: MediaElementAudioSourceNode | null = null;
+    let panner: StereoPannerNode | null = null;
+    let limiter: DynamicsCompressorNode | null = null;
     if (c && master && typeof c.createStereoPanner === 'function') {
       if (c.state === 'suspended') void c.resume();
-      const source = c.createMediaElementSource(el);
-      const panner = c.createStereoPanner();
+      source = c.createMediaElementSource(el);
+      panner = c.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));
       // The master volume is kept low for the synthesised sounds (x0.55), so recordings are lifted by 1.8 (about 1 in all),
       // then set to their own level so every clip is equally loud (see clips.ts).
       const level = c.createGain();
+      level.gain.value = 0;
       levelNode = level;
-      const target = 1.8 * clip.gain;
-      const fade = clip.fade;
-      // Fade in over the quiet start of the recording (the first word is never dimmed), and a clear fade out at the end.
-      const now = c.currentTime;
-      level.gain.setValueAtTime(0, now);
-      level.gain.linearRampToValueAtTime(target, now + fade.in / 1000);
-      el.addEventListener(
-        'playing',
-        () => {
-          if (!Number.isFinite(el.duration)) return;
-          const t = c.currentTime;
-          const remaining = Math.max(0, el.duration - el.currentTime);
-          // A clear fade out at the end, but never more than a third of a very short clip.
-          const outSeconds = Math.min(fade.out / 1000, el.duration * 0.35);
-          const outStart = t + remaining - outSeconds;
-          if (outStart > now + fade.in / 1000) {
-            level.gain.setValueAtTime(target, outStart);
-            level.gain.linearRampToValueAtTime(0, outStart + outSeconds);
-          }
-        },
-        { once: true },
-      );
-      // A safety limiter: whatever a clip holds, it can never jump out suddenly.
-      const limiter = c.createDynamicsCompressor();
+      limiter = c.createDynamicsCompressor();
       limiter.threshold.value = -8;
       limiter.knee.value = 4;
       limiter.ratio.value = 20;
       limiter.attack.value = 0.002;
       limiter.release.value = 0.15;
       source.connect(panner).connect(level).connect(limiter).connect(master);
-      el.addEventListener('ended', () => {
-        source.disconnect();
+      graphCleanup = () => {
+        source?.disconnect();
+        panner?.disconnect();
         level.disconnect();
-        limiter.disconnect();
-      });
+        limiter?.disconnect();
+      };
     } else {
-      el.volume = Math.min(1, clip.gain); // no Web Audio: the clip can only be made quieter, not louder
+      el.volume = 0;
     }
-    speaking = { el, level: levelNode };
-    const started = el.play();
-    if (started && typeof started.catch === 'function') started.catch(() => {});
+    speaking = { el, level: levelNode, cleanup, onStop: notifyStop };
+
+    let started = false;
+    const begin = () => {
+      if (started) return;
+      started = true;
+      const mediaEnd = Number.isFinite(el.duration) ? Math.min(requestedEnd ?? el.duration, el.duration) : requestedEnd ?? clip.duration ?? Number.POSITIVE_INFINITY;
+      if (mediaEnd <= startAt) {
+        cleanup();
+        return;
+      }
+      el.currentTime = Math.min(startAt, Math.max(0, mediaEnd - 0.01));
+      const endPlayback = () => {
+        if (el.currentTime + 0.015 < mediaEnd) {
+          if (!levelNode) {
+            const elapsed = Math.max(0, el.currentTime - startAt);
+            const remaining = Math.max(0, mediaEnd - el.currentTime);
+            let multiplier = 1;
+            if (fadeInMs > 0) multiplier = Math.min(multiplier, elapsed / (fadeInMs / 1000));
+            if (fadeOutMs > 0) multiplier = Math.min(multiplier, remaining / (fadeOutMs / 1000));
+            el.volume = Math.min(1, playbackGain) * Math.max(0, multiplier);
+          }
+          return;
+        }
+        el.pause();
+        if (speaking?.el === el) speaking = null;
+        cleanup();
+      };
+      el.addEventListener('timeupdate', endPlayback);
+      el.addEventListener('ended', () => {
+        if (speaking?.el === el) speaking = null;
+        cleanup();
+      }, { once: true });
+      el.addEventListener('playing', () => {
+        edits?.onPlayhead?.(el.currentTime);
+        if (progressFrame) cancelAnimationFrame(progressFrame);
+        progressFrame = requestAnimationFrame(reportPosition);
+        const remaining = Math.max(0, mediaEnd - el.currentTime);
+        if (levelNode && c) {
+          const now = c.currentTime;
+          const inSeconds = Math.min(fadeInMs / 1000, remaining / 2);
+          const outSeconds = Math.min(fadeOutMs / 1000, remaining / 2);
+          const target = 1.8 * playbackGain;
+          levelNode.gain.cancelScheduledValues(now);
+          levelNode.gain.setValueAtTime(0, now);
+          if (inSeconds > 0) levelNode.gain.linearRampToValueAtTime(target, now + inSeconds);
+          else levelNode.gain.setValueAtTime(target, now);
+          if (outSeconds > 0) {
+            const outStart = now + remaining - outSeconds;
+            levelNode.gain.setValueAtTime(target, outStart);
+            levelNode.gain.linearRampToValueAtTime(0, now + remaining);
+          }
+        } else {
+          el.volume = fadeInMs > 0 ? 0 : Math.min(1, playbackGain);
+        }
+      }, { once: true });
+      const result = el.play();
+      if (result && typeof result.catch === 'function') result.catch(() => {
+        if (speaking?.el === el) speaking = null;
+        cleanup();
+      });
+    };
+
+    if (el.readyState >= 1) begin();
+    else el.addEventListener('loadedmetadata', begin, { once: true });
   } catch {
     /* a sound must never break the game */
   }

@@ -1,16 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { adminFetch, useAdminSession } from './session';
-import { setCatalog } from '../catalog/catalogStore';
+import { customClipUrl, setCatalog } from '../catalog/catalogStore';
 import { playClip } from '../ui/sound';
 import { SpeakerIcon } from '../ui/Reactions';
 import { gainFor } from '../audio/loudness';
-import { CATALOG_LIMITS, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
+import { clipFade, clipUrl } from '../audio/clips';
+import { CATALOG_LIMITS, GAME_AUDIO_EVENTS, type CatalogItem, type CatalogKind, type EventAudioMap, type GameAudioEvent } from '../net/catalogTypes';
 import { t } from '../i18n';
 
 /** The longest clip that may be uploaded (a reaction should be a moment, not a song). */
-const MAX_CLIP_SECONDS = 20;
+const MAX_CLIP_SECONDS = CATALOG_LIMITS.maxClipSeconds;
 
-type Answer = { ok: true; data: { items: CatalogItem[]; item?: CatalogItem | null } } | { ok: false; error: string };
+type Answer = { ok: true; data: { items: CatalogItem[]; item?: CatalogItem | null; eventAudio?: EventAudioMap } } | { ok: false; error: string };
+interface ClipEditSettings {
+  duration: number;
+  trimStart: number;
+  trimEnd: number;
+  fadeInMs: number;
+  fadeOutMs: number;
+  volume: number;
+}
 
 /** Turns the bytes of a file into text for sending (in pieces, so a big file does not overflow the call stack). */
 function toBase64(bytes: Uint8Array): string {
@@ -60,6 +69,7 @@ export function ReactionsPage({ onBack }: { onBack: () => void }) {
 /** The lists themselves: emojis, quick phrases and voice clips. */
 export function ReactionsAdmin() {
   const [items, setItems] = useState<CatalogItem[] | null>(null);
+  const [eventAudio, setEventAudio] = useState<EventAudioMap>({});
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -71,15 +81,17 @@ export function ReactionsAdmin() {
     }
     setError(null);
     setItems(answer.data.items);
-    setCatalog(answer.data.items);
+    if (answer.data.eventAudio) setEventAudio(answer.data.eventAudio);
+    setCatalog(answer.data.items, answer.data.eventAudio);
     return true;
   };
 
   const load = useCallback(async () => {
-    const res = await adminFetch<{ items: CatalogItem[] }>('/api/admin/catalog');
+    const res = await adminFetch<{ items: CatalogItem[]; eventAudio?: EventAudioMap }>('/api/admin/catalog');
     if (res.ok) {
       setItems(res.data.items);
-      setCatalog(res.data.items);
+      setEventAudio(res.data.eventAudio ?? {});
+      setCatalog(res.data.items, res.data.eventAudio);
     } else setError(res.error);
   }, []);
   useEffect(() => {
@@ -136,6 +148,8 @@ export function ReactionsAdmin() {
 
       <VoiceCard
         items={list('voice')}
+        eventAudio={eventAudio}
+        onSetEvent={(event, clipId) => send({ op: 'setEventAudio', event, clipId })}
         busy={busy}
         onToggle={(item) => send({ op: 'setEnabled', kind: item.kind, id: item.id, enabled: !item.enabled })}
         onDelete={(item) => send({ op: 'delete', kind: item.kind, id: item.id })}
@@ -145,6 +159,7 @@ export function ReactionsAdmin() {
           setError(null);
           setNote(t('"{name}" was added.', { name: label }));
         }}
+        onSaveClip={(item, settings) => send({ op: 'updateClip', id: item.id, settings })}
         onError={setError}
       />
     </>
@@ -252,21 +267,29 @@ function ItemRow({
 
 function VoiceCard({
   items,
+  eventAudio,
+  onSetEvent,
   busy,
   onToggle,
   onDelete,
   onUploaded,
+  onSaveClip,
   onError,
 }: {
   items: CatalogItem[];
+  eventAudio: EventAudioMap;
+  onSetEvent: (event: GameAudioEvent, clipId: string | null) => Promise<boolean>;
   busy: boolean;
   onToggle: (item: CatalogItem) => Promise<boolean>;
   onDelete: (item: CatalogItem) => Promise<boolean>;
   onUploaded: (items: CatalogItem[], label: string) => void;
+  onSaveClip: (item: CatalogItem, settings: ClipEditSettings) => Promise<boolean>;
   onError: (message: string | null) => void;
 }) {
   const [label, setLabel] = useState('');
   const [working, setWorking] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   const upload = async (chosen: File) => {
@@ -280,7 +303,7 @@ function VoiceCard({
       const { seconds, gain } = await inspectAudio(buffer);
       if (seconds > MAX_CLIP_SECONDS) return onError(t('That clip is {s} seconds long. Use one of at most {max}.', { s: Math.round(seconds), max: MAX_CLIP_SECONDS }));
       const res = await adminFetch<{ items: CatalogItem[]; item: CatalogItem }>('/api/admin/clips', {
-        body: { label: name, mime: chosen.type || 'audio/mpeg', data: toBase64(new Uint8Array(buffer)), gain },
+        body: { label: name, mime: chosen.type || 'audio/mpeg', data: toBase64(new Uint8Array(buffer)), gain, duration: seconds },
       });
       if (!res.ok) return onError(res.error);
       setLabel('');
@@ -298,7 +321,20 @@ function VoiceCard({
       <h2>
         {t('Voice clips')} <small className="muted">{items.filter((i) => i.enabled).length}/{items.length} {t('shown')}</small>
       </h2>
-      <p className="muted small">{t('Upload an audio clip (mp3, m4a, wav or ogg, up to {s} seconds). Its volume is set automatically so it is as loud as the others. The clips that play on their own (kills, revenge, first to the centre) are not listed here.', { s: MAX_CLIP_SECONDS })}</p>
+      <p className="muted small">{t('Upload an audio clip (mp3, m4a, wav or ogg, up to {s} seconds). Edit any clip to trim it, set fade-in and fade-out, and adjust its volume.', { s: MAX_CLIP_SECONDS })}</p>
+      <section className="adm-event-audio" aria-labelledby="event-audio-title">
+        <h3 id="event-audio-title">{t('Automatic game sounds')}</h3>
+        <p className="muted small">{t('Choose a clip for each game event. Assigned clips are kept out of the players’ reaction list.')}</p>
+        {GAME_AUDIO_EVENTS.map((event) => (
+          <label className="adm-event-audio-row" key={event}>
+            <span>{t(({ kill: 'Single kill', double: 'Double kill', triple: 'Triple kill', revenge: 'Revenge kill', centre: 'First coin to centre' } as Record<GameAudioEvent, string>)[event])}</span>
+            <select aria-label={t(({ kill: 'Single kill', double: 'Double kill', triple: 'Triple kill', revenge: 'Revenge kill', centre: 'First coin to centre' } as Record<GameAudioEvent, string>)[event])} disabled={busy} value={eventAudio[event] ?? ''} onChange={(e) => void onSetEvent(event, e.target.value || null)}>
+              <option value="">{t('No automatic audio')}</option>
+              {items.map((item) => <option key={item.id} value={item.id}>{item.text}</option>)}
+            </select>
+          </label>
+        ))}
+      </section>
       <div className="adm-add">
         <input className="online-name-input" aria-label={t('Name of the new clip')} placeholder={t('Name of the new clip')} value={label} maxLength={CATALOG_LIMITS.labelMax} onChange={(e) => setLabel(e.target.value)} />
         <label className={`btn-primary adm-file${working || busy ? ' is-disabled' : ''}`}>
@@ -318,22 +354,266 @@ function VoiceCard({
       </div>
       <ul className="adm-catalog kind-voice">
         {items.map((item) => (
-          <ItemRow
-            key={item.id}
-            item={item}
-            busy={busy}
-            onToggle={onToggle}
-            onDelete={onDelete}
-            extra={
-              <button type="button" className="adm-play" aria-label={t('Play {name}', { name: item.text })} title={t('Play')} onClick={() => playClip(item.id)}>
-                <SpeakerIcon size={16} />
-              </button>
-            }
-          >
-            <span>{item.text}</span>
-          </ItemRow>
+          <Fragment key={item.id}>
+            <ItemRow
+              item={item}
+              busy={busy}
+              onToggle={onToggle}
+              onDelete={onDelete}
+              extra={
+                <>
+                  <button type="button" className="adm-play" aria-label={t('Play {name}', { name: item.text })} title={t('Play')} onClick={() => playClip(item.id)}>
+                    <SpeakerIcon size={16} />
+                  </button>
+                  <button type="button" disabled={busy || working} aria-expanded={editingId === item.id} onClick={() => { setSavedNote(null); setEditingId((current) => current === item.id ? null : item.id); }}>{editingId === item.id ? t('Close editor') : t('Edit audio')}</button>
+                </>
+              }
+            >
+              <span>{item.text}</span>
+            </ItemRow>
+            {editingId === item.id && (
+              <li className="adm-clip-editor-row">
+                <ClipEditor
+                  item={item}
+                  busy={busy || working}
+                  onSave={async (settings) => {
+                    setSavedNote(null);
+                    const ok = await onSaveClip(item, settings);
+                    if (ok) setSavedNote(t('Audio edits saved.'));
+                    return ok;
+                  }}
+                  savedNote={savedNote}
+                  onError={onError}
+                />
+              </li>
+            )}
+          </Fragment>
         ))}
       </ul>
     </section>
+  );
+}
+
+function ClipEditor({
+  item,
+  busy,
+  onSave,
+  savedNote,
+  onError,
+}: {
+  item: CatalogItem;
+  busy: boolean;
+  onSave: (settings: ClipEditSettings) => Promise<boolean>;
+  savedNote: string | null;
+  onError: (message: string | null) => void;
+}) {
+  const [duration, setDuration] = useState(item.duration ?? 0);
+  const [waveform, setWaveform] = useState<number[]>([]);
+  const [trimStart, setTrimStart] = useState(item.trimStart ?? 0);
+  const [trimEnd, setTrimEnd] = useState(item.trimEnd ?? item.duration ?? 0);
+  const [fadeInMs, setFadeInMs] = useState(item.fadeInMs ?? clipFade(item.id).in);
+  const [fadeOutMs, setFadeOutMs] = useState(item.fadeOutMs ?? clipFade(item.id).out);
+  const [volume, setVolume] = useState(item.volume ?? 1);
+  const [playhead, setPlayhead] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const dragRef = useRef<{ handle: 'trim-start' | 'trim-end' | 'fade-in' | 'fade-out'; pointerId: number } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const src = item.builtin ? (clipUrl(item.id) ?? '') : customClipUrl(item.id);
+    if (!src) {
+      onError(t('That audio file could not be loaded.'));
+      return;
+    }
+    const audio = new Audio();
+    const onMetadata = () => {
+      if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+      setDuration(audio.duration);
+      if (item.trimEnd === undefined) setTrimEnd(audio.duration);
+    };
+    audio.preload = 'metadata';
+    audio.addEventListener('loadedmetadata', onMetadata);
+    audio.src = src;
+
+    const loadPeaks = async () => {
+      const Ctor: typeof AudioContext | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      const context = new Ctor();
+      try {
+        const response = await fetch(src);
+        if (!response.ok) throw new Error('Audio could not be loaded.');
+        const decoded = await context.decodeAudioData(await response.arrayBuffer());
+        if (!active) return;
+        setDuration(decoded.duration);
+        if (item.trimEnd === undefined) setTrimEnd(decoded.duration);
+        const count = 220;
+        const peaks = Array.from({ length: count }, (_, n) => {
+          const from = Math.floor((n * decoded.length) / count);
+          const to = Math.max(from + 1, Math.floor(((n + 1) * decoded.length) / count));
+          let peak = 0;
+          const stride = Math.max(1, Math.floor((to - from) / 32));
+          for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+            const samples = decoded.getChannelData(channel);
+            for (let i = from; i < to; i += stride) peak = Math.max(peak, Math.abs(samples[i]));
+          }
+          return Math.max(0.035, Math.min(1, peak));
+        });
+        setWaveform(peaks);
+      } catch {
+        if (active) onError(t('The waveform could not be loaded.'));
+      } finally {
+        void context.close();
+      }
+    };
+    void loadPeaks();
+    return () => {
+      active = false;
+      audio.removeEventListener('loadedmetadata', onMetadata);
+      audio.pause();
+      audio.removeAttribute('src');
+    };
+  }, [item.builtin, item.id, item.trimEnd, onError]);
+
+  const segmentSeconds = Math.max(0, trimEnd - trimStart);
+  const maxFadeMs = Math.min(5000, Math.max(0, segmentSeconds * 1000 - 50));
+  useEffect(() => {
+    setFadeInMs((value) => Math.min(value, Math.max(0, maxFadeMs - fadeOutMs)));
+    setFadeOutMs((value) => Math.min(value, Math.max(0, maxFadeMs - fadeInMs)));
+  }, [maxFadeMs, fadeInMs, fadeOutMs]);
+
+  const secondsAt = (clientX: number) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !duration) return 0;
+    return Math.max(0, Math.min(duration, ((clientX - rect.left) / rect.width) * duration));
+  };
+  const changeHandle = (handle: 'trim-start' | 'trim-end' | 'fade-in' | 'fade-out', seconds: number) => {
+    const time = Math.max(0, Math.min(duration, seconds));
+    if (handle === 'trim-start') {
+      const next = Math.min(time, trimEnd - 0.05);
+      setTrimStart(next);
+      const cap = Math.min(5000, Math.max(0, (trimEnd - next) * 1000 - 50));
+      setFadeInMs((value) => Math.min(value, Math.max(0, cap - fadeOutMs)));
+    } else if (handle === 'trim-end') {
+      const next = Math.max(time, trimStart + 0.05);
+      setTrimEnd(next);
+      const cap = Math.min(5000, Math.max(0, (next - trimStart) * 1000 - 50));
+      setFadeOutMs((value) => Math.min(value, Math.max(0, cap - fadeInMs)));
+    } else if (handle === 'fade-in') {
+      setFadeInMs(Math.min(5000, Math.max(0, Math.min((time - trimStart) * 1000, segmentSeconds * 1000 - fadeOutMs - 50))));
+    } else {
+      setFadeOutMs(Math.min(5000, Math.max(0, Math.min((trimEnd - time) * 1000, segmentSeconds * 1000 - fadeInMs - 50))));
+    }
+  };
+  const handleDown = (handle: 'trim-start' | 'trim-end' | 'fade-in' | 'fade-out', event: React.PointerEvent<SVGGElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { handle, pointerId: event.pointerId };
+  };
+  const timelineMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!dragRef.current || dragRef.current.pointerId !== event.pointerId) return;
+    changeHandle(dragRef.current.handle, secondsAt(event.clientX));
+  };
+  const timelineUp = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null;
+  };
+  const handleKey = (handle: 'trim-start' | 'trim-end' | 'fade-in' | 'fade-out', event: React.KeyboardEvent<SVGGElement>) => {
+    const direction = event.key === 'ArrowRight' || event.key === 'ArrowUp' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 0;
+    if (!direction) return;
+    event.preventDefault();
+    const position = handle === 'trim-start' ? trimStart : handle === 'trim-end' ? trimEnd : handle === 'fade-in' ? trimStart + fadeInMs / 1000 : trimEnd - fadeOutMs / 1000;
+    changeHandle(handle, position + direction * (event.shiftKey ? 0.25 : 0.05));
+  };
+
+  const x = (seconds: number) => duration ? (seconds / duration) * 1000 : 0;
+  const leftX = x(trimStart);
+  const rightX = x(trimEnd);
+  const fadeInX = x(trimStart + fadeInMs / 1000);
+  const fadeOutX = x(trimEnd - fadeOutMs / 1000);
+  const gripGap = Math.min(26, Math.max(0, (rightX - leftX) / 4));
+  const fadeInHandleX = Math.max(leftX + gripGap, Math.min(fadeInX, rightX - gripGap));
+  const fadeOutHandleX = Math.max(leftX + gripGap, Math.min(fadeOutX, rightX - gripGap));
+  const settings = { duration, trimStart, trimEnd, fadeInMs, fadeOutMs, volume };
+  const playbackEdits = { ...settings, onPlayhead: setPlayhead };
+
+  return (
+    <div className="adm-clip-editor" role="group" aria-label={t('Edit audio for {name}', { name: item.text })}>
+      {duration <= 0 ? (
+        <p className="muted small">{t('Loading audio duration…')}</p>
+      ) : (
+        <>
+          <div className="adm-wave-toolbar">
+            <div className="adm-wave-legend">
+              <span><i className="is-trim" />{t('Trim')}</span>
+              <span><i className="is-fade" />{t('Fade')}</span>
+            </div>
+            <span className="muted small">{playhead === null ? `${duration.toFixed(2)}s` : `${playhead.toFixed(2)}s / ${duration.toFixed(2)}s`}</span>
+          </div>
+          <p className="muted small adm-wave-instructions">{t('Drag the gold edges to trim and the blue handles to set fades.')}</p>
+          <div className="adm-wave-timeline">
+            <svg
+              ref={svgRef}
+              className="adm-wave-svg"
+              viewBox="0 0 1000 150"
+              role="group"
+              aria-label={t('Audio waveform editor')}
+              onPointerMove={timelineMove}
+              onPointerUp={timelineUp}
+              onPointerCancel={timelineUp}
+            >
+              <defs>
+                <linearGradient id="fadeInFill" x1="0" x2="1" y1="0" y2="0"><stop offset="0%" stopColor="#57c4ee" stopOpacity="0.02" /><stop offset="100%" stopColor="#57c4ee" stopOpacity="0.4" /></linearGradient>
+                <linearGradient id="fadeOutFill" x1="0" x2="1" y1="0" y2="0"><stop offset="0%" stopColor="#57c4ee" stopOpacity="0.4" /><stop offset="100%" stopColor="#57c4ee" stopOpacity="0.02" /></linearGradient>
+              </defs>
+              <rect x="0" y="0" width="1000" height="120" rx="8" className="adm-wave-bg" />
+              <rect x={leftX} y="0" width={Math.max(0, rightX - leftX)} height="120" className="adm-wave-selected" />
+              {waveform.map((peak, index) => {
+                const barX = (index / waveform.length) * 1000 + 1;
+                const barWidth = Math.max(1, 1000 / waveform.length - 2);
+                const height = 5 + peak * 84;
+                return <rect key={index} x={barX} y={(96 - height) / 2 + 12} width={barWidth} height={height} rx="1" className="adm-wave-bar" />;
+              })}
+              <rect x="0" y="0" width={leftX} height="120" className="adm-wave-muted" />
+              <rect x={rightX} y="0" width={Math.max(0, 1000 - rightX)} height="120" className="adm-wave-muted" />
+              <rect x={leftX} y="0" width={Math.max(0, fadeInX - leftX)} height="120" fill="url(#fadeInFill)" />
+              <rect x={fadeOutX} y="0" width={Math.max(0, rightX - fadeOutX)} height="120" fill="url(#fadeOutFill)" />
+              {playhead !== null && <g className="adm-wave-playhead"><line x1={x(playhead)} y1="4" x2={x(playhead)} y2="110" /><circle cx={x(playhead)} cy="5" r="4" /></g>}
+              <line x1="0" y1="110" x2="1000" y2="110" className="adm-wave-axis" />
+              {Array.from({ length: 5 }, (_, index) => {
+                const sec = (duration * index) / 4;
+                return <g key={index}><line x1={index * 250} y1="112" x2={index * 250} y2="118" className="adm-wave-tick" /><text x={index * 250} y="139" textAnchor={index === 0 ? 'start' : index === 4 ? 'end' : 'middle'} className="adm-wave-time">{sec.toFixed(1)}s</text></g>;
+              })}
+              <g className="adm-wave-handle is-trim" role="slider" aria-label={t('Trim start')} aria-valuemin={0} aria-valuemax={Math.max(0, trimEnd - 0.05)} aria-valuenow={trimStart} tabIndex={0} onKeyDown={(event) => handleKey('trim-start', event)} onPointerDown={(event) => handleDown('trim-start', event)}>
+                <rect x={leftX - 9} y="0" width="18" height="120" /><line x1={leftX} y1="0" x2={leftX} y2="120" /><path d={`M${leftX - 7} 0h14v15l-7 7-7-7z`} />
+              </g>
+              <g className="adm-wave-handle is-trim" role="slider" aria-label={t('Trim end')} aria-valuemin={Math.min(duration, trimStart + 0.05)} aria-valuemax={duration} aria-valuenow={trimEnd} tabIndex={0} onKeyDown={(event) => handleKey('trim-end', event)} onPointerDown={(event) => handleDown('trim-end', event)}>
+                <rect x={rightX - 9} y="0" width="18" height="120" /><line x1={rightX} y1="0" x2={rightX} y2="120" /><path d={`M${rightX - 7} 0h14v15l-7 7-7-7z`} />
+              </g>
+              <g className="adm-wave-handle is-fade" role="slider" aria-label={t('Fade in')} aria-valuemin={trimStart} aria-valuemax={Math.max(trimStart, trimEnd - fadeOutMs / 1000)} aria-valuenow={trimStart + fadeInMs / 1000} tabIndex={0} onKeyDown={(event) => handleKey('fade-in', event)} onPointerDown={(event) => handleDown('fade-in', event)}>
+                {fadeInHandleX !== fadeInX && <line x1={fadeInHandleX} y1="30" x2={fadeInX} y2="43" />}
+                <circle cx={fadeInHandleX} cy="18" r="12" /><text x={fadeInHandleX} y="22" textAnchor="middle">↗</text>
+              </g>
+              <g className="adm-wave-handle is-fade" role="slider" aria-label={t('Fade out')} aria-valuemin={Math.min(trimEnd, trimStart + fadeInMs / 1000)} aria-valuemax={trimEnd} aria-valuenow={trimEnd - fadeOutMs / 1000} tabIndex={0} onKeyDown={(event) => handleKey('fade-out', event)} onPointerDown={(event) => handleDown('fade-out', event)}>
+                {fadeOutHandleX !== fadeOutX && <line x1={fadeOutHandleX} y1="30" x2={fadeOutX} y2="43" />}
+                <circle cx={fadeOutHandleX} cy="18" r="12" /><text x={fadeOutHandleX} y="22" textAnchor="middle">↘</text>
+              </g>
+            </svg>
+          </div>
+          <div className="adm-wave-values">
+            <span>{t('Trim')} <b>{trimStart.toFixed(2)}s – {trimEnd.toFixed(2)}s</b></span>
+            <span>{t('Fade in')} <b>{(fadeInMs / 1000).toFixed(2)}s</b></span>
+            <span>{t('Fade out')} <b>{(fadeOutMs / 1000).toFixed(2)}s</b></span>
+          </div>
+          <label className="adm-clip-control">
+            <span>{t('Volume')} <output>{Math.round(volume * 100)}%</output></span>
+            <input type="range" min="0" max="2" step="0.05" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
+          </label>
+          <div className="adm-clip-editor-actions">
+            <button type="button" disabled={busy || segmentSeconds <= 0} onClick={() => playClip(item.id, 0, playbackEdits)}>{t('Preview')}</button>
+            <button type="button" className="btn-primary" disabled={busy || segmentSeconds <= 0} onClick={() => { onError(null); void onSave(settings); }}>{t('Save edits')}</button>
+          </div>
+          {savedNote && <p role="status" className="profile-saved">{savedNote}</p>}
+        </>
+      )}
+    </div>
   );
 }
