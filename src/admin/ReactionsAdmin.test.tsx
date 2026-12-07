@@ -31,7 +31,11 @@ describe('The admin Reactions page', () => {
     expect(await screen.findByText('Quick phrases')).toBeInTheDocument();
     expect(screen.getByText('Oh my god flash man')).toBeInTheDocument();
     expect(screen.getByText('Hurry up!')).toBeInTheDocument();
-    expect(screen.getAllByText('built in').length).toBe(24);
+    expect(screen.getAllByText('built in').length).toBe(29);
+    // The clips that used to play on their own are ordinary clips in the list now
+    expect(screen.getByText('Sukhibava')).toBeInTheDocument();
+    expect(screen.getByText('Party leda pushpa')).toBeInTheDocument();
+    expect(screen.queryByText('Automatic game sounds')).toBeNull();
   });
 
   it('adds an emoji, and the new one can be deleted (a built-in one cannot)', async () => {

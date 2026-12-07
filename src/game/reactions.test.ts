@@ -24,8 +24,9 @@ describe('Voice reactions', () => {
   it('accept a clip from the voice list and nothing else', async () => {
     const { isReaction, VOICE_CLIPS } = await import('./reactions');
     expect(isReaction({ kind: 'voice', clip: VOICE_CLIPS[0].id }, 2)).toBe(true);
-    // Fahhhh is now a manual voice reaction, not an automatic kill clip.
-    expect(isReaction({ kind: 'voice', clip: 'kill' }, 2)).toBe(true);
+    // Every clip is a normal voice reaction now, including the ones that used to play on kills and revenge.
+    for (const id of ['kill', 'double', 'triple', 'revenge', 'centre']) expect(isReaction({ kind: 'voice', clip: id }, 2), id).toBe(true);
+    expect(VOICE_CLIPS).toHaveLength(15);
     expect(isReaction({ kind: 'voice', clip: 'nope' }, 2)).toBe(false);
     expect(isReaction({ kind: 'voice' }, 2)).toBe(false);
   });

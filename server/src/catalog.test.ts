@@ -43,7 +43,7 @@ describe('The list the admin keeps', () => {
     const items = currentItems(new MemoryCatalog());
     expect(items.filter((i) => i.kind === 'emoji')).toHaveLength(6);
     expect(items.filter((i) => i.kind === 'phrase')).toHaveLength(8);
-    expect(items.filter((i) => i.kind === 'voice')).toHaveLength(11);
+    expect(items.filter((i) => i.kind === 'voice')).toHaveLength(15); // every clip is a normal reaction
     expect(items.every((i) => i.enabled && i.builtin)).toBe(true);
   });
 

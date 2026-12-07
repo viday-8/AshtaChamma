@@ -704,3 +704,14 @@ Setup for Google sign-in (one time, done by the owner):
 - **Manual test (after deploy):** admin: Analytics > Reactions: add an emoji, a phrase, and upload a clip; hide a built-in
   emoji. Two devices online: the new items appear in React / the speaker list; the hidden one is gone. Signed in: star a few
   (a sixth is refused), reopen: favourites come first. Send a custom emoji, phrase and clip: the other player sees/hears them.
+
+#### [~] 7.14 No automatic voice clips: game sound effects instead, and every clip is a normal reaction
+- The automatic voice clips are gone, and so is the admin's "Automatic game sounds" assignment. All 15 recorded clips
+  (including Fahhhh, Sairam sairam, Thaggedhe Le, Sukhibava and Party leda pushpa) are ordinary voice reactions in the
+  speaker list, available to every player (and to favourite).
+- The game now makes its own sound effects: a single kill, a double kill, a triple (or longer) kill streak, a revenge
+  kill and the first coin to the centre of the game (a level-up fanfare; later coins keep the chime). They use the
+  browser's audio, so they need no files.
+- **Manual test:** play: every kill makes a game-style hit, a double kill two hits, a triple kill three hits with a
+  sparkle, a revenge a heavy boom; the first coin to the centre plays a fanfare. No voice clip plays by itself. Open the
+  speaker list: all 15 clips are there. In Reactions (admin) the old "Automatic game sounds" box is gone.

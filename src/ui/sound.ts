@@ -15,6 +15,9 @@ export type SoundName =
   | 'step'
   | 'kill'
   | 'revenge'
+  | 'doublekill'
+  | 'triplekill'
+  | 'achievement'
   | 'centre'
   | 'turn'
   | 'nomove'
@@ -109,6 +112,13 @@ function noise(c: AudioContext, at: number, dur: number, gain: number, freq: num
   src.start(at);
 }
 
+/** One game-style hit: a falling thump, a crack of noise, and a short zap. `pitch` and `loud` scale it. */
+function fragHit(c: AudioContext, t: number, pitch: number, loud: number): void {
+  tone(c, t, 240 * pitch, 0.22, 'sine', 0.5 * loud, 55 * pitch);
+  noise(c, t, 0.1, 0.42 * loud, 2800, 1.2, 600);
+  tone(c, t, 1100 * pitch, 0.1, 'square', 0.1 * loud, 280 * pitch);
+}
+
 const recipes: Record<SoundName, (c: AudioContext, t: number) => void> = {
   // Seeds clattering on the ground: a scatter of dry clicks and a few hollow knocks.
   seeds(c, t) {
@@ -127,47 +137,42 @@ const recipes: Record<SoundName, (c: AudioContext, t: number) => void> = {
     noise(c, t, 0.035, 0.16, 3200 + Math.random() * 600, 1.5);
     tone(c, t, 420 + Math.random() * 60, 0.05, 'sine', 0.07, 300);
   },
-  // A kill: a heavy thump and a sad slide.
+  // A kill: a punchy game "frag" hit: a thump, a crack and a quick zap.
   kill(c, t) {
-    tone(c, t, 180, 0.28, 'sine', 0.5, 45);
-    noise(c, t, 0.18, 0.4, 900, 0.8, 180);
-    tone(c, t + 0.12, 392, 0.3, 'sawtooth', 0.08, 196);
+    fragHit(c, t, 1, 1);
+    tone(c, t + 0.08, 660, 0.14, 'triangle', 0.07, 330);
   },
-  // A revenge kill: a heavy thump, then a long falling "faaah" (a breathy start and a wobbling voice that sinks).
+  // A double kill: two hits in a row, the second one higher, with a bright ring.
+  doublekill(c, t) {
+    fragHit(c, t, 1, 0.9);
+    fragHit(c, t + 0.14, 1.25, 1);
+    tone(c, t + 0.14, 1320, 0.35, 'sine', 0.1);
+  },
+  // A triple kill (or more): three rising hits and a sparkling run of notes.
+  triplekill(c, t) {
+    fragHit(c, t, 1, 0.85);
+    fragHit(c, t + 0.12, 1.2, 0.95);
+    fragHit(c, t + 0.24, 1.5, 1.05);
+    [1047, 1319, 1568].forEach((f, i) => tone(c, t + 0.26 + i * 0.09, f, 0.3, 'triangle', 0.12));
+  },
+  // A revenge kill: a heavy boom, a rising blade sweep, and a final big hit.
   revenge(c, t) {
-    tone(c, t, 170, 0.32, 'sine', 0.5, 40);
-    noise(c, t, 0.16, 0.38, 5200, 0.7);
-    const start = t + 0.09;
-    const dur = 1.2;
-    const voice = c.createOscillator();
-    voice.type = 'sawtooth';
-    voice.frequency.setValueAtTime(310, start);
-    voice.frequency.exponentialRampToValueAtTime(140, start + dur);
-    const wobble = c.createOscillator();
-    wobble.frequency.value = 6;
-    const wobbleDepth = c.createGain();
-    wobbleDepth.gain.value = 9;
-    wobble.connect(wobbleDepth).connect(voice.frequency);
-    const out = c.createGain();
-    out.gain.setValueAtTime(0.0001, start);
-    out.gain.exponentialRampToValueAtTime(0.5, start + 0.07);
-    out.gain.setValueAtTime(0.5, start + dur * 0.55);
-    out.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-    // The vowel "ah": three bands of sound the throat lets through.
-    ([[800, 1], [1150, 0.6], [2800, 0.18]] as const).forEach(([freq, level]) => {
-      const band = c.createBiquadFilter();
-      band.type = 'bandpass';
-      band.frequency.value = freq;
-      band.Q.value = 5;
-      const g = c.createGain();
-      g.gain.value = level;
-      voice.connect(band).connect(g).connect(out);
+    tone(c, t, 130, 0.6, 'sine', 0.7, 32);
+    noise(c, t, 0.35, 0.5, 900, 0.8, 120);
+    tone(c, t + 0.08, 180, 0.32, 'sawtooth', 0.09, 900);
+    fragHit(c, t + 0.4, 0.8, 1.2);
+    tone(c, t + 0.4, 392, 0.4, 'square', 0.06);
+    tone(c, t + 0.4, 587, 0.4, 'square', 0.05);
+  },
+  // The very first coin to the centre of the game: a rising level-up fanfare with a bell on top.
+  achievement(c, t) {
+    [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.32]].forEach(([f, d]) => {
+      tone(c, t + d, f, 0.3, 'triangle', 0.22);
+      tone(c, t + d, f / 2, 0.3, 'sine', 0.1);
     });
-    out.connect(master!);
-    voice.start(start);
-    wobble.start(start);
-    voice.stop(start + dur + 0.05);
-    wobble.stop(start + dur + 0.05);
+    tone(c, t + 0.45, 1568, 0.9, 'sine', 0.18);
+    tone(c, t + 0.45, 3136, 0.5, 'sine', 0.04);
+    noise(c, t + 0.45, 0.25, 0.1, 6000, 1.5);
   },
   // A coin reaches the centre: bell chimes.
   centre(c, t) {
@@ -215,7 +220,10 @@ const buzz: Partial<Record<SoundName, number | number[]>> = {
   seeds: [14, 40, 10, 30, 8],
   power: [20, 30, 20, 30, 40],
   kill: [70, 40, 120],
+  doublekill: [70, 30, 70, 30, 120],
+  triplekill: [70, 30, 70, 30, 70, 30, 160],
   revenge: [70, 40, 120, 60, 200],
+  achievement: [30, 40, 30, 40, 90],
   centre: [30, 40, 30, 40, 90],
   turn: 22,
   win: [40, 60, 40, 60, 160],
@@ -282,12 +290,6 @@ export function preloadClips(): void {
       /* a clip that cannot load is just a silent clip */
     }
   }
-}
-
-/** A buzz for a sound, without the sound (used when a recorded clip plays instead). */
-export function vibrateFor(name: SoundName): void {
-  const pattern = buzz[name];
-  if (vibrateOn && pattern !== undefined && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
 }
 
 export interface ClipPlaybackEdits {

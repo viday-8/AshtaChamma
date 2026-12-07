@@ -5,13 +5,13 @@ import { playClip } from '../ui/sound';
 import { SpeakerIcon } from '../ui/Reactions';
 import { gainFor } from '../audio/loudness';
 import { clipFade, clipUrl } from '../audio/clips';
-import { CATALOG_LIMITS, GAME_AUDIO_EVENTS, type CatalogItem, type CatalogKind, type EventAudioMap, type GameAudioEvent } from '../net/catalogTypes';
+import { CATALOG_LIMITS, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
 import { t } from '../i18n';
 
 /** The longest clip that may be uploaded (a reaction should be a moment, not a song). */
 const MAX_CLIP_SECONDS = CATALOG_LIMITS.maxClipSeconds;
 
-type Answer = { ok: true; data: { items: CatalogItem[]; item?: CatalogItem | null; eventAudio?: EventAudioMap } } | { ok: false; error: string };
+type Answer = { ok: true; data: { items: CatalogItem[]; item?: CatalogItem | null } } | { ok: false; error: string };
 interface ClipEditSettings {
   duration: number;
   trimStart: number;
@@ -69,7 +69,6 @@ export function ReactionsPage({ onBack }: { onBack: () => void }) {
 /** The lists themselves: emojis, quick phrases and voice clips. */
 export function ReactionsAdmin() {
   const [items, setItems] = useState<CatalogItem[] | null>(null);
-  const [eventAudio, setEventAudio] = useState<EventAudioMap>({});
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -81,17 +80,15 @@ export function ReactionsAdmin() {
     }
     setError(null);
     setItems(answer.data.items);
-    if (answer.data.eventAudio) setEventAudio(answer.data.eventAudio);
-    setCatalog(answer.data.items, answer.data.eventAudio);
+    setCatalog(answer.data.items);
     return true;
   };
 
   const load = useCallback(async () => {
-    const res = await adminFetch<{ items: CatalogItem[]; eventAudio?: EventAudioMap }>('/api/admin/catalog');
+    const res = await adminFetch<{ items: CatalogItem[] }>('/api/admin/catalog');
     if (res.ok) {
       setItems(res.data.items);
-      setEventAudio(res.data.eventAudio ?? {});
-      setCatalog(res.data.items, res.data.eventAudio);
+      setCatalog(res.data.items);
     } else setError(res.error);
   }, []);
   useEffect(() => {
@@ -148,8 +145,6 @@ export function ReactionsAdmin() {
 
       <VoiceCard
         items={list('voice')}
-        eventAudio={eventAudio}
-        onSetEvent={(event, clipId) => send({ op: 'setEventAudio', event, clipId })}
         busy={busy}
         onToggle={(item) => send({ op: 'setEnabled', kind: item.kind, id: item.id, enabled: !item.enabled })}
         onDelete={(item) => send({ op: 'delete', kind: item.kind, id: item.id })}
@@ -267,8 +262,6 @@ function ItemRow({
 
 function VoiceCard({
   items,
-  eventAudio,
-  onSetEvent,
   busy,
   onToggle,
   onDelete,
@@ -277,8 +270,6 @@ function VoiceCard({
   onError,
 }: {
   items: CatalogItem[];
-  eventAudio: EventAudioMap;
-  onSetEvent: (event: GameAudioEvent, clipId: string | null) => Promise<boolean>;
   busy: boolean;
   onToggle: (item: CatalogItem) => Promise<boolean>;
   onDelete: (item: CatalogItem) => Promise<boolean>;
@@ -322,19 +313,6 @@ function VoiceCard({
         {t('Voice clips')} <small className="muted">{items.filter((i) => i.enabled).length}/{items.length} {t('shown')}</small>
       </h2>
       <p className="muted small">{t('Upload an audio clip (mp3, m4a, wav or ogg, up to {s} seconds). Edit any clip to trim it, set fade-in and fade-out, and adjust its volume.', { s: MAX_CLIP_SECONDS })}</p>
-      <section className="adm-event-audio" aria-labelledby="event-audio-title">
-        <h3 id="event-audio-title">{t('Automatic game sounds')}</h3>
-        <p className="muted small">{t('Choose a clip for each game event. Assigned clips are kept out of the players’ reaction list.')}</p>
-        {GAME_AUDIO_EVENTS.map((event) => (
-          <label className="adm-event-audio-row" key={event}>
-            <span>{t(({ kill: 'Single kill', double: 'Double kill', triple: 'Triple kill', revenge: 'Revenge kill', centre: 'First coin to centre' } as Record<GameAudioEvent, string>)[event])}</span>
-            <select aria-label={t(({ kill: 'Single kill', double: 'Double kill', triple: 'Triple kill', revenge: 'Revenge kill', centre: 'First coin to centre' } as Record<GameAudioEvent, string>)[event])} disabled={busy} value={eventAudio[event] ?? ''} onChange={(e) => void onSetEvent(event, e.target.value || null)}>
-              <option value="">{t('No automatic audio')}</option>
-              {items.map((item) => <option key={item.id} value={item.id}>{item.text}</option>)}
-            </select>
-          </label>
-        ))}
-      </section>
       <div className="adm-add">
         <input className="online-name-input" aria-label={t('Name of the new clip')} placeholder={t('Name of the new clip')} value={label} maxLength={CATALOG_LIMITS.labelMax} onChange={(e) => setLabel(e.target.value)} />
         <label className={`btn-primary adm-file${working || busy ? ' is-disabled' : ''}`}>

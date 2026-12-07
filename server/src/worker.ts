@@ -377,7 +377,7 @@ export default {
         const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
         if (!body) return json({ error: 'Nothing to do.' }, 400);
         const op = body.op;
-        if (op !== 'addEmoji' && op !== 'addPhrase' && op !== 'setEnabled' && op !== 'delete' && op !== 'updateClip' && op !== 'setEventAudio') return json({ error: 'Not found.' }, 404);
+        if (op !== 'addEmoji' && op !== 'addPhrase' && op !== 'setEnabled' && op !== 'delete' && op !== 'updateClip') return json({ error: 'Not found.' }, 404);
         const res = await callCatalog({ op, emoji: body.emoji, text: body.text, kind: body.kind, id: body.id, enabled: body.enabled, settings: body.settings, event: body.event, clipId: body.clipId });
         return json(await res.json().catch(() => null), res.status);
       }

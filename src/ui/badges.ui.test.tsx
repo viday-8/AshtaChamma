@@ -5,7 +5,6 @@ const played = vi.hoisted(() => [] as [string, number | undefined][]);
 vi.mock('./sound', () => ({
   play: (name: string, delay?: number) => played.push([name, delay]),
   playClip: (id: string, pan?: number) => played.push([`clip:${id}`, pan]),
-  vibrateFor: () => {},
 }));
 
 import { BadgeStars } from './BadgeStars';
@@ -50,7 +49,7 @@ describe('Game over screen', () => {
   });
 });
 
-describe('The first coin to the centre has its own clip', () => {
+describe('The first coin to the centre has its own fanfare', () => {
   const start = makeGame({ total: 2, humans: 2 });
   const base: Parameters<typeof useGameSounds>[0] = { state: start, mode: 'local', mySeat: null, animIndex: null, killId: null, badgeId: null, flightId: null, throwSound: null };
   const finish = (s: typeof start, coinId: string) => ({ ...s, coins: s.coins.map((c) => (c.id === coinId ? { ...c, state: 'FINISHED' as const, pathIndex: 48 } : c)) });
@@ -59,8 +58,7 @@ describe('The first coin to the centre has its own clip', () => {
     const { rerender } = renderHook((p) => useGameSounds(p), { initialProps: base });
     const first = { ...finish(start, 's0-c0'), badges: [{ id: 'first-centre' as const, seat: 0, turn: 3 }] };
     rerender({ ...base, state: first });
-    expect(played.map((p) => p[0])).toContain('clip:centre');
-    expect(played.map((p) => p[0])).not.toContain('centre');
+    expect(played.map((p) => p[0])).toEqual(['achievement']);
     played.length = 0;
     rerender({ ...base, state: { ...finish(first, 's1-c0') } });
     expect(played.map((p) => p[0])).toEqual(['centre']);
@@ -80,13 +78,24 @@ describe('Game sounds timing', () => {
     expect(played).toEqual([]);
   });
 
-  it('a normal single kill is silent, and a revenge kill plays its clip', () => {
+  it('every kill sounds only once the killer has arrived, and a streak or a revenge sounds bigger', () => {
     const { rerender } = renderHook((p) => useGameSounds(p), { initialProps: base });
     rerender({ ...base, killId: null }); // killer still walking: nothing
     expect(played).toEqual([]);
-    rerender({ ...base, killId: 1 });
-    expect(played).toEqual([]);
-    rerender({ ...base, killId: 2, killClip: 'revenge' });
-    expect(played).toEqual([['clip:revenge', undefined]]);
+    const next = (id: number, killKind: 'kill' | 'double' | 'triple' | 'revenge') => {
+      played.length = 0;
+      rerender({ ...base, killId: id, killKind });
+      return played.map((p) => p[0]);
+    };
+    expect(next(1, 'kill')).toEqual(['kill']);
+    expect(next(2, 'double')).toEqual(['doublekill']);
+    expect(next(3, 'triple')).toEqual(['triplekill']);
+    expect(next(4, 'revenge')).toEqual(['revenge']);
+  });
+
+  it('no recorded voice clip plays by itself any more', () => {
+    const { rerender } = renderHook((p) => useGameSounds(p), { initialProps: base });
+    rerender({ ...base, killId: 1, killKind: 'revenge' });
+    expect(played.some(([name]) => String(name).startsWith('clip:'))).toBe(false);
   });
 });

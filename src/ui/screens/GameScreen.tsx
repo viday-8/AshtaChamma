@@ -34,7 +34,7 @@ import { Replay, recordFrame, type ReplayFrame } from '../Replay';
 import { gameAwards } from '../../game/awards';
 import { BADGES, badgesOfSeat, isRevengeKill } from '../../game/badges';
 import { notify } from '../toastBus';
-import { getCatalog, getEventAudio, loadCatalog, useCatalog } from '../../catalog/catalogStore';
+import { getCatalog, loadCatalog, useCatalog } from '../../catalog/catalogStore';
 import { GameOverScreen } from '../GameOverScreen';
 import { usePresenceBeat } from '../../net/presence';
 import { AttackFx, ReactionBadges, ReactionTray } from '../Reactions';
@@ -738,8 +738,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     animIndex: anim ? anim.index : null,
     // The kill sounds once the killer's coin has landed on the cell, not while it is still walking there.
     killId: kill && kill.stage !== 'waiting' ? kill.id : null,
-    killClip: kill ? (kill.revenge ? 'revenge' : kill.streak >= 3 ? 'triple' : kill.streak === 2 ? 'double' : undefined) : undefined,
-    eventAudio: getEventAudio(),
+    killKind: kill ? (kill.revenge ? 'revenge' : kill.streak >= 3 ? 'triple' : kill.streak === 2 ? 'double' : 'kill') : undefined,
     throwSound: liveThrow && liveThrowId !== null ? { id: liveThrowId, delay: liveThrow.faces && !prefersReducedMotion() ? SEEDS_LAND_S : 0 } : null,
     badgeId: badges.length ? badges[badges.length - 1].id : null,
     flightId: flights.length ? flights[flights.length - 1].id : null,

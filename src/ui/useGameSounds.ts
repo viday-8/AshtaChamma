@@ -1,9 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { GameState } from '../game/types';
 import { throwKind } from '../game/seedEngine';
-import { play, playClip, vibrateFor } from './sound';
-import type { AutoClipId } from '../game/reactions';
-import type { EventAudioMap } from '../net/catalogTypes';
+import { play } from './sound';
 
 interface Inputs {
   state: GameState | null;
@@ -13,9 +11,8 @@ interface Inputs {
   animIndex: number | null;
   /** Id of the kill in progress, set once the killer's coin has arrived on the cell (not while it is still walking). */
   killId: number | null;
-  /** Recorded event clip for double, triple, or revenge kills. Ordinary single kills have no clip. */
-  killClip?: AutoClipId;
-  eventAudio?: EventAudioMap;
+  /** Which kind of kill is in progress: a single kill, a double, a triple (or longer) streak, or a revenge kill. */
+  killKind?: 'kill' | 'double' | 'triple' | 'revenge';
   /** The newest throw: its id, and how long until the seeds hit the ground (seconds), so the clatter lands with them. */
   throwSound: { id: number; delay: number } | null;
   /** Id of the newest reaction badge (a new one pops). */
@@ -28,7 +25,7 @@ interface Inputs {
  * Turns what happens in the game into sounds. It only listens: it never changes the game.
  * Each sound is tied to one change in the state, so nothing plays twice.
  */
-export function useGameSounds({ state, mode, mySeat, animIndex, killId, killClip, eventAudio = {}, throwSound, badgeId, flightId }: Inputs): void {
+export function useGameSounds({ state, mode, mySeat, animIndex, killId, killKind, throwSound, badgeId, flightId }: Inputs): void {
   const seen = useRef<{ throwId: number | null; log: number; seat: number | null; over: boolean; finished: number; badges: number | null; flights: number | null; kill: number | null } | null>(null);
 
   const lastBadges = useRef<GameState['badges']>(undefined);
@@ -60,12 +57,9 @@ export function useGameSounds({ state, mode, mySeat, animIndex, killId, killClip
       if (/no move|no legal move/.test(entry.text)) play('nomove', 0.9);
     }
     if (next.finished > prev.finished) {
-      // The first coin to reach the centre in the whole game gets its own clip; later ones keep the chime.
+      // The first coin to reach the centre in the whole game gets a bigger fanfare; later ones keep the chime.
       const firstCentre = !(prevBadges ?? []).some((b) => b.id === 'first-centre') && (state.badges ?? []).some((b) => b.id === 'first-centre');
-      if (firstCentre) {
-        vibrateFor('centre');
-        if (eventAudio.centre) playClip(eventAudio.centre);
-      } else play('centre');
+      play(firstCentre ? 'achievement' : 'centre');
     }
     const myTurn = mode === 'online' ? state.currentSeat === mySeat : state.config.seats[state.currentSeat]?.kind === 'human';
     if (next.seat !== prev.seat && myTurn && !next.over && state.phase !== 'GAME_OVER') play('turn', 0.25);
@@ -99,13 +93,11 @@ export function useGameSounds({ state, mode, mySeat, animIndex, killId, killClip
   useEffect(() => {
     if (killId === null) return;
     if (seen.current && seen.current.kill !== killId) {
-      vibrateFor(killClip === 'revenge' ? 'revenge' : 'kill');
-      const event = killClip ?? 'kill';
-      const assigned = eventAudio[event];
-      if (assigned) playClip(assigned);
+      // Game sound effects (made by the game itself): every kill sounds, a streak or a revenge sounds bigger.
+      play(killKind === 'revenge' ? 'revenge' : killKind === 'triple' ? 'triplekill' : killKind === 'double' ? 'doublekill' : 'kill');
       seen.current.kill = killId;
     }
-  }, [killId, killClip, eventAudio]);
+  }, [killId, killKind]);
 
   // Reactions: a pop for each badge, a whoosh and a boom for each attack.
   useEffect(() => {

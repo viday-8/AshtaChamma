@@ -18,8 +18,10 @@ export const ATTACKS = [
 export const PHRASES = ['Nice one!', 'Oh no!', 'Hurry up!', 'Well played!', 'So close!', 'Lucky!', 'Ouch!', 'My turn!'] as const;
 
 /**
- * Manual voice reactions are listed in VOICE_CLIPS; event clips are listed in AUTO_CLIPS. The sound files are in
- * assets/audio clips and are matched to these ids in src/audio/clips.ts.
+ * The voice clips that come with the game. Every one of them is a normal voice reaction a player picks from the
+ * speaker button: none plays by itself. (The ids kill, double, triple, revenge and centre are historical names of the
+ * clips that once played on game events; they are kept so saved favourites and edits stay valid.) The sound files are
+ * in assets/audio clips and are matched to these ids in src/audio/clips.ts.
  */
 export const VOICE_CLIPS = [
   { id: 'kill', label: 'Fahhhh' },
@@ -33,14 +35,15 @@ export const VOICE_CLIPS = [
   { id: 'karma', label: 'Mana karma atla undhi' },
   { id: 'shewilldie', label: 'She will die' },
   { id: 'thanks', label: 'Thanks andi chala thanks andi' },
+  { id: 'double', label: 'Sairam sairam' },
+  { id: 'triple', label: 'Thaggedhe Le' },
+  { id: 'revenge', label: 'Sukhibava' },
+  { id: 'centre', label: 'Party leda pushpa' },
 ] as const;
 
 export type VoiceClipId = (typeof VOICE_CLIPS)[number]['id'];
 
-/** Clips that play on their own: double and triple kills, revenge kills, and the first coin to the centre. */
-export const AUTO_CLIPS = ['double', 'triple', 'revenge', 'centre'] as const;
-export type AutoClipId = (typeof AUTO_CLIPS)[number];
-export type ClipId = VoiceClipId | AutoClipId;
+export type ClipId = VoiceClipId;
 
 export type AttackKind = (typeof ATTACKS)[number]['kind'];
 

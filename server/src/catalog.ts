@@ -6,10 +6,6 @@ import {
   type AllowedIds,
   type CatalogItem,
   type CatalogKind,
-  type EventAudioMap,
-  type GameAudioEvent,
-  GAME_AUDIO_EVENTS,
-  DEFAULT_EVENT_AUDIO,
 } from '../../src/net/catalogTypes';
 
 /* ───────── Checking what the admin adds. The server never trusts the page. ───────── */
@@ -113,8 +109,6 @@ export interface CatalogStore {
   setDisabled(id: string, disabled: boolean): void;
   updateClipSettings(id: string, settings: ClipEditSettings): boolean;
   clipSettings(id: string): ClipEditSettings | null;
-  eventAudio(): EventAudioMap;
-  setEventAudio(event: GameAudioEvent, clipId: string | null): boolean;
   clip(id: string): { mime: string; data: Uint8Array } | null;
 }
 
@@ -131,7 +125,6 @@ export class MemoryCatalog implements CatalogStore {
   private rows: CustomRow[] = [];
   private off = new Set<string>();
   private blobs = new Map<string, Uint8Array>();
-  private events: EventAudioMap = { ...DEFAULT_EVENT_AUDIO };
   private builtinEdits = new Map<string, ClipEditSettings>();
   customs() {
     return this.rows;
@@ -166,11 +159,6 @@ export class MemoryCatalog implements CatalogStore {
     if (row?.duration != null && row.trimStart != null && row.trimEnd != null && row.fadeInMs != null && row.fadeOutMs != null) return { duration: row.duration, trimStart: row.trimStart, trimEnd: row.trimEnd, fadeInMs: row.fadeInMs, fadeOutMs: row.fadeOutMs, volume: row.volume ?? 1 };
     return this.builtinEdits.get(id) ?? null;
   }
-  eventAudio() { return { ...this.events }; }
-  setEventAudio(event: GameAudioEvent, clipId: string | null) {
-    if (clipId === null) delete this.events[event]; else this.events[event] = clipId;
-    return true;
-  }
   clip(id: string) {
     const row = this.rows.find((r) => r.id === id);
     const data = this.blobs.get(id);
@@ -181,13 +169,12 @@ export class MemoryCatalog implements CatalogStore {
 /** The whole list as it stands: the built-in items, then the admin's own, each marked on or off. */
 export function currentItems(store: CatalogStore): CatalogItem[] {
   const off = store.disabled();
-  const assigned = new Set(Object.values(store.eventAudio()).filter((id): id is string => !!id));
   const custom = store.customs().map((c): CatalogItem => ({
     id: c.id,
     kind: c.kind,
     text: c.text,
     builtin: false,
-    enabled: !off.has(c.id), eventAssigned: assigned.has(c.id),
+    enabled: !off.has(c.id),
     ...(c.kind === 'voice' ? {
       gain: c.gain ?? 1,
       volume: c.volume ?? 1,
@@ -200,7 +187,7 @@ export function currentItems(store: CatalogStore): CatalogItem[] {
   }));
   return [...builtinItems().map((b) => {
     const edits = b.kind === 'voice' ? store.clipSettings(b.id) : null;
-    return { ...b, enabled: !off.has(`${b.kind}:${b.id}`), eventAssigned: assigned.has(b.id), ...(edits ?? {}) };
+    return { ...b, enabled: !off.has(`${b.kind}:${b.id}`), ...(edits ?? {}) };
   }), ...custom];
 }
 
@@ -280,24 +267,12 @@ export function deleteCustom(store: CatalogStore, kind: CatalogKind, id: string)
   if (!CUSTOM_ID.test(id)) return { ok: false, error: 'A built-in item cannot be deleted. Take it out of the list instead.' };
   const row = store.customs().find((c) => c.id === id && c.kind === kind);
   if (!row) return { ok: false, error: 'That item is not in the list.' };
-  if (kind === 'voice') {
-    for (const [event, clipId] of Object.entries(store.eventAudio())) if (clipId === id) store.setEventAudio(event as GameAudioEvent, null);
-  }
   store.removeCustom(id);
   return { ok: true };
 }
 
 export function allowedIds(store: CatalogStore): AllowedIds {
-  return allowedFrom(currentItems(store).filter((item) => !item.eventAssigned));
-}
-
-export function setEventAudio(store: CatalogStore, rawEvent: unknown, rawClipId: unknown): CatalogResult {
-  if (typeof rawEvent !== 'string' || !(GAME_AUDIO_EVENTS as readonly string[]).includes(rawEvent)) return { ok: false, error: 'That game event is not available.' };
-  const clipId = rawClipId === null || rawClipId === '' ? null : typeof rawClipId === 'string' ? rawClipId : undefined;
-  if (clipId === undefined) return { ok: false, error: 'Choose a valid audio clip.' };
-  if (clipId !== null && !currentItems(store).some((item) => item.kind === 'voice' && item.id === clipId)) return { ok: false, error: 'That audio clip could not be found.' };
-  store.setEventAudio(rawEvent as GameAudioEvent, clipId);
-  return { ok: true };
+  return allowedFrom(currentItems(store));
 }
 
 /* ───────── The Durable Object ───────── */
@@ -310,9 +285,7 @@ class SqlCatalog implements CatalogStore {
       if (!columns.has(name)) sql.exec(`ALTER TABLE custom_items ADD COLUMN ${name} ${type}`);
     }
     sql.exec(`CREATE TABLE IF NOT EXISTS disabled_items (id TEXT PRIMARY KEY)`);
-    sql.exec(`CREATE TABLE IF NOT EXISTS event_audio (event TEXT PRIMARY KEY, clip_id TEXT)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS builtin_clip_settings (id TEXT PRIMARY KEY, duration REAL NOT NULL, trim_start REAL NOT NULL, trim_end REAL NOT NULL, fade_in_ms REAL NOT NULL, fade_out_ms REAL NOT NULL, volume REAL NOT NULL)`);
-    for (const [event, clipId] of Object.entries(DEFAULT_EVENT_AUDIO)) sql.exec('INSERT OR IGNORE INTO event_audio (event, clip_id) VALUES (?, ?)', event, clipId);
   }
   customs(): CustomRow[] {
     return this.sql
@@ -371,17 +344,6 @@ class SqlCatalog implements CatalogStore {
     if (!row || row.duration == null || row.trim_start == null || row.trim_end == null || row.fade_in_ms == null || row.fade_out_ms == null) return null;
     return { duration: row.duration as number, trimStart: row.trim_start as number, trimEnd: row.trim_end as number, fadeInMs: row.fade_in_ms as number, fadeOutMs: row.fade_out_ms as number, volume: (row.volume as number | null) ?? 1 };
   }
-  eventAudio(): EventAudioMap {
-    const result: EventAudioMap = {};
-    for (const row of this.sql.exec('SELECT event, clip_id FROM event_audio').toArray()) {
-      if ((GAME_AUDIO_EVENTS as readonly string[]).includes(row.event as string) && typeof row.clip_id === 'string') result[row.event as GameAudioEvent] = row.clip_id;
-    }
-    return result;
-  }
-  setEventAudio(event: GameAudioEvent, clipId: string | null): boolean {
-    this.sql.exec('INSERT INTO event_audio (event, clip_id) VALUES (?, ?) ON CONFLICT(event) DO UPDATE SET clip_id = excluded.clip_id', event, clipId);
-    return true;
-  }
   clip(id: string): { mime: string; data: Uint8Array } | null {
     const row = this.sql.exec("SELECT mime, data FROM custom_items WHERE id = ? AND kind = 'voice'", id).toArray()[0];
     return row && row.data && row.mime ? { mime: row.mime as string, data: new Uint8Array(row.data as ArrayBuffer) } : null;
@@ -402,8 +364,8 @@ export class Catalog {
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     const op = body?.op;
     const now = Date.now();
-    if (op === 'list') return Response.json({ items: currentItems(this.store).filter((i) => i.enabled || i.eventAssigned), eventAudio: this.store.eventAudio() });
-    if (op === 'adminList') return Response.json({ items: currentItems(this.store), eventAudio: this.store.eventAudio() });
+    if (op === 'list') return Response.json({ items: currentItems(this.store).filter((i) => i.enabled) });
+    if (op === 'adminList') return Response.json({ items: currentItems(this.store) });
     if (op === 'allowed') return Response.json(allowedIds(this.store));
     if (op === 'clip' && typeof body?.id === 'string') {
       const found = this.store.clip(body.id);
@@ -417,14 +379,12 @@ export class Catalog {
       result = checked.ok ? addClip(this.store, checked.clip, now) : checked;
     } else if (op === 'updateClip' && typeof body?.id === 'string') {
       result = updateClipSettings(this.store, body.id, body.settings);
-    } else if (op === 'setEventAudio') {
-      result = setEventAudio(this.store, body?.event, body?.clipId);
     } else if (op === 'setEnabled' && (body?.kind === 'emoji' || body?.kind === 'phrase' || body?.kind === 'voice') && typeof body.id === 'string') {
       result = setEnabled(this.store, body.kind, body.id, body.enabled === true);
     } else if (op === 'delete' && (body?.kind === 'emoji' || body?.kind === 'phrase' || body?.kind === 'voice') && typeof body.id === 'string') {
       result = deleteCustom(this.store, body.kind, body.id);
     }
     if (!result) return Response.json({ error: 'Not found.' }, { status: 404 });
-    return result.ok ? Response.json({ ok: true, item: result.item ?? null, items: currentItems(this.store), eventAudio: this.store.eventAudio() }, { status: 200 }) : Response.json({ error: result.error }, { status: 400 });
+    return result.ok ? Response.json({ ok: true, item: result.item ?? null, items: currentItems(this.store) }, { status: 200 }) : Response.json({ error: result.error }, { status: 400 });
   }
 }
