@@ -91,6 +91,8 @@ export interface GameState {
   captures: number[];
   /** Who has killed whose coins: kills[a][b] is how many of b's coins a has killed. Missing in older saves. */
   kills?: number[][];
+  /** One-shot revenge chances: revengeReady[a][b] means seat a may avenge a kill by seat b. */
+  revengeReady?: boolean[][];
   /** Badges earned so far in this game. Missing in older saves: treat as none. */
   badges?: BadgeAward[];
   /**

@@ -80,13 +80,12 @@ describe('Game sounds timing', () => {
     expect(played).toEqual([]);
   });
 
-  it('the kill sounds once the killer has arrived, and a revenge kill sounds different', () => {
+  it('a normal single kill is silent, and a revenge kill plays its clip', () => {
     const { rerender } = renderHook((p) => useGameSounds(p), { initialProps: base });
     rerender({ ...base, killId: null }); // killer still walking: nothing
     expect(played).toEqual([]);
-    rerender({ ...base, killId: 1, killClip: 'kill' });
-    expect(played).toEqual([['clip:kill', undefined]]);
-    played.length = 0;
+    rerender({ ...base, killId: 1 });
+    expect(played).toEqual([]);
     rerender({ ...base, killId: 2, killClip: 'revenge' });
     expect(played).toEqual([['clip:revenge', undefined]]);
   });

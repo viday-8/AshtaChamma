@@ -539,14 +539,14 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
    * A kill. It starts when a state shows a new capture; the word appears only once the killer's
    * coin has reached the cell. Then the killed coin walks home from that cell.
    */
-  const prevSnapRef = useRef<{ captures: number[]; coins: Coin[]; kills?: number[][] } | null>(null);
+  const prevSnapRef = useRef<{ captures: number[]; coins: Coin[]; kills?: number[][]; revengeReady?: boolean[][] } | null>(null);
   /** Kills by the same player in one turn, in a row: 1 is "Kill", 2 is "Double kill", and so on. */
   const streakRef = useRef<{ seat: number; turn: number; count: number } | null>(null);
   const killIdRef = useRef(0);
   useEffect(() => {
     if (!liveState) return;
     const prev = prevSnapRef.current;
-    prevSnapRef.current = { captures: liveState.captures, coins: liveState.coins, kills: liveState.kills };
+    prevSnapRef.current = { captures: liveState.captures, coins: liveState.coins, kills: liveState.kills, revengeReady: liveState.revengeReady };
     if (!prev) return;
     const killer = liveState.captures.findIndex((n, i) => n > (prev.captures[i] ?? 0));
     if (killer < 0) return;
@@ -559,7 +559,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     const count = last && last.seat === killer && last.turn === liveState.turnNumber ? last.count + 1 : 1;
     streakRef.current = { seat: killer, turn: liveState.turnNumber, count };
     killIdRef.current += 1;
-    setKill({ id: killIdRef.current, seat: killer, streak: count, revenge: isRevengeKill(prev.kills, killer, victim.seat), victim, stage: 'waiting', x: 0, y: 0 });
+    setKill({ id: killIdRef.current, seat: killer, streak: count, revenge: isRevengeKill(prev.revengeReady ?? prev.kills, killer, victim.seat), victim, stage: 'waiting', x: 0, y: 0 });
   }, [liveState]);
 
   // The killer's coin has arrived (no coin is walking): the word pops up on the cell.
@@ -737,7 +737,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     animIndex: anim ? anim.index : null,
     // The kill sounds once the killer's coin has landed on the cell, not while it is still walking there.
     killId: kill && kill.stage !== 'waiting' ? kill.id : null,
-    killClip: kill ? (kill.revenge ? 'revenge' : kill.streak >= 3 ? 'triple' : kill.streak === 2 ? 'double' : 'kill') : undefined,
+    killClip: kill ? (kill.revenge ? 'revenge' : kill.streak >= 3 ? 'triple' : kill.streak === 2 ? 'double' : undefined) : undefined,
     throwSound: liveThrow && liveThrowId !== null ? { id: liveThrowId, delay: liveThrow.faces && !prefersReducedMotion() ? SEEDS_LAND_S : 0 } : null,
     badgeId: badges.length ? badges[badges.length - 1].id : null,
     flightId: flights.length ? flights[flights.length - 1].id : null,

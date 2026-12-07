@@ -3,7 +3,8 @@ import { EMOJI_REACTIONS, PHRASES, VOICE_CLIPS } from '../game/reactions';
 /**
  * The list of emojis, quick phrases and voice clips players can send. The ones that come with the game are the
  * "built-in" items; the admin can hide any of them and add his own (a custom emoji, a custom phrase, a custom
- * uploaded voice clip). The clips that play on their own (a kill, a revenge ...) are not part of this list.
+ * uploaded voice clip). Clips that play automatically for events are not part of this list; Fahhhh is also available
+ * as a manual voice reaction.
  */
 export type CatalogKind = 'emoji' | 'phrase' | 'voice';
 export const CATALOG_KINDS: readonly CatalogKind[] = ['emoji', 'phrase', 'voice'];

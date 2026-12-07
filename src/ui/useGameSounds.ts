@@ -12,7 +12,7 @@ interface Inputs {
   animIndex: number | null;
   /** Id of the kill in progress, set once the killer's coin has arrived on the cell (not while it is still walking). */
   killId: number | null;
-  /** Which recorded clip the kill in progress plays: a kill, a double or triple kill, or a revenge kill. */
+  /** Recorded event clip for double, triple, or revenge kills. Ordinary single kills have no clip. */
   killClip?: AutoClipId;
   /** The newest throw: its id, and how long until the seeds hit the ground (seconds), so the clatter lands with them. */
   throwSound: { id: number; delay: number } | null;
@@ -98,7 +98,7 @@ export function useGameSounds({ state, mode, mySeat, animIndex, killId, killClip
     if (killId === null) return;
     if (seen.current && seen.current.kill !== killId) {
       vibrateFor(killClip === 'revenge' ? 'revenge' : 'kill');
-      playClip(killClip ?? 'kill');
+      if (killClip) playClip(killClip);
       seen.current.kill = killId;
     }
   }, [killId]);

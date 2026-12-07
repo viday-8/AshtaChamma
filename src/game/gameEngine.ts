@@ -52,6 +52,7 @@ export function createGame(config: GameConfig): GameState {
     killThrow: false,
     captures: config.seats.map(() => 0),
     kills: config.seats.map(() => config.seats.map(() => 0)),
+    revengeReady: config.seats.map(() => config.seats.map(() => false)),
     badges: [],
     pivotEntries: config.seats.map(() => 0),
     stats: emptyStats(config.seats.length),

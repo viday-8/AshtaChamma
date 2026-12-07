@@ -7,13 +7,13 @@ import type { ClipId } from '../game/reactions';
 const found = import.meta.glob('../../assets/audio clips/*.mp3', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
 const FILE: Record<ClipId, string> = {
-  // Play by themselves
+  // Picked from the voice button
   kill: 'Fahhhh.mp3',
+  // Play by themselves for game events
   double: 'Sairam sairam .mp3',
   triple: 'Thaggedhe Le.mp3',
   revenge: 'Sukhibava.mp3',
   centre: 'Party leda pushpa.mp3',
-  // Picked from the voice button
   flash: 'Oh my god flash man .mp3',
   leendi: 'Leendi saar.mp3',
   manchodivi: 'Manchodivi anna nuvvu.mp3',

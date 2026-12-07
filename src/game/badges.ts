@@ -29,20 +29,31 @@ function awardOncePerSeat(state: GameState, id: BadgeId, seat: number): GameStat
 }
 
 /**
- * The kill matrix: kills[a][b] is how many of b's coins a has killed. A kill is a revenge kill when the victim
- * has killed more of the killer's coins than the killer has killed of theirs: the killer is getting even.
+ * A revenge chance is a one-shot marker for a seat and the opponent who killed them. Keep accepting old kill matrices
+ * here so older saved games and callers can still be read while their missing markers are reconstructed.
  */
-export function isRevengeKill(kills: number[][] | undefined, killer: number, victim: number): boolean {
-  return (kills?.[victim]?.[killer] ?? 0) > (kills?.[killer]?.[victim] ?? 0);
+export function isRevengeKill(ready: boolean[][] | number[][] | undefined, killer: number, victim: number): boolean {
+  const entry = ready?.[killer]?.[victim];
+  if (typeof entry === 'boolean') return entry;
+  const oldKills = ready as number[][] | undefined;
+  return (oldKills?.[victim]?.[killer] ?? 0) > (oldKills?.[killer]?.[victim] ?? 0);
 }
 
 /** Notes a kill in the matrix and gives out the badges it earns. */
 export function recordKill(state: GameState, killer: number, victim: number): GameState {
   const size = state.config.seats.length;
   const old = state.kills ?? Array.from({ length: size }, () => Array.from({ length: size }, () => 0));
-  const revenge = isRevengeKill(old, killer, victim);
+  const ready = state.revengeReady ?? Array.from({ length: size }, (_, a) =>
+    Array.from({ length: size }, (_, b) => (old[a]?.[b] ?? 0) < (old[b]?.[a] ?? 0)),
+  );
+  const revenge = isRevengeKill(ready, killer, victim);
+  const revengeReady = Array.from({ length: size }, (_, a) =>
+    Array.from({ length: size }, (_, b) => ready[a]?.[b] ?? false),
+  );
+  if (revenge) revengeReady[killer][victim] = false;
+  else revengeReady[victim][killer] = true;
   const kills = old.map((row, a) => row.map((n, b) => (a === killer && b === victim ? n + 1 : n)));
-  let next: GameState = { ...state, kills };
+  let next: GameState = { ...state, kills, revengeReady };
   next = awardFirst(next, 'first-kill', killer);
   if (revenge) next = awardOncePerSeat(next, 'revenge', killer);
   return next;
