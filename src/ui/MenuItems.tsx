@@ -10,6 +10,12 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   analytics: <path d="M5 19.5V11M10 19.5V5M15 19.5v-6.5M20 19.5V9" />,
+  reactions: (
+    <>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M9 14.2c.8 1 1.8 1.5 3 1.5s2.2-.5 3-1.5M9.3 9.6h.1M14.7 9.6h.1" />
+    </>
+  ),
   logout: <path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19H10M15 8l4 4-4 4M19 12h-9" />,
   suggest: (
     <>

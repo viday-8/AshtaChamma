@@ -34,6 +34,7 @@ import { Replay, recordFrame, type ReplayFrame } from '../Replay';
 import { gameAwards } from '../../game/awards';
 import { BADGES, badgesOfSeat, isRevengeKill } from '../../game/badges';
 import { notify } from '../toastBus';
+import { getCatalog, loadCatalog } from '../../catalog/catalogStore';
 import { GameOverScreen } from '../GameOverScreen';
 import { usePresenceBeat } from '../../net/presence';
 import { AttackFx, ReactionBadges, ReactionTray } from '../Reactions';
@@ -220,7 +221,10 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
   const liveStateRef = useRef(liveState);
   liveStateRef.current = liveState;
   // Get the voice clips ready, so one plays the moment it is needed.
-  useEffect(() => preloadClips(), []);
+  useEffect(() => {
+    preloadClips();
+    void loadCatalog();
+  }, []);
   /** The throw whose seeds have finished settling. Until then, its number stays hidden. */
   const [settledThrowId, setSettledThrowId] = useState<number | null>(null);
   /** The board and numbers shown on screen. It lags behind while the seeds are in the air. */
@@ -616,6 +620,8 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     if (!transport.subscribeToReactions) return;
     return transport.subscribeToReactions((event) => {
       const r = event.reaction;
+      // A phrase or clip this device has not heard of (the admin added it a moment ago): fetch the list again.
+      if ((r.kind === 'phrase' || r.kind === 'voice') && !getCatalog().some((i) => i.id === (r.kind === 'phrase' ? r.id : r.clip))) void loadCatalog(true);
       if (r.kind === 'voice') {
         // The voice is heard from the side of the player who sent it (left or right of the middle).
         const side = liveStateRef.current?.config.seats.find((x) => x.seat === event.seat)?.side;

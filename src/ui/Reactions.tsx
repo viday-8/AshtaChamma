@@ -1,6 +1,10 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { ATTACKS, EMOJI_REACTIONS, PHRASES, VOICE_CLIPS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
+import { ATTACKS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
+import { toggleFavourite, useFavourites, useLoadFavourites } from '../catalog/favourites';
+import { FAVOURITE_MAX, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
+import { notify } from './toastBus';
+import { itemsOf, loadCatalog, useCatalog } from '../catalog/catalogStore';
 import { THROW_VALUES } from '../game/seedEngine';
 import { t } from '../i18n';
 
@@ -12,6 +16,71 @@ export function SpeakerIcon({ size = 18 }: { size?: number }) {
       <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
       <path d="M18.2 6.5a8 8 0 0 1 0 11" />
     </svg>
+  );
+}
+
+/** The star that adds or removes an item from the player's favourites. */
+function FavStar({ kind, item }: { kind: CatalogKind; item: CatalogItem }) {
+  const { favs } = useFavourites();
+  const on = favs[kind].includes(item.id);
+  return (
+    <button
+      type="button"
+      className={`fav-star${on ? ' is-on' : ''}`}
+      aria-pressed={on}
+      aria-label={on ? t('Remove {name} from favourites', { name: item.text }) : t('Add {name} to favourites', { name: item.text })}
+      title={on ? t('Remove from favourites') : t('Add to favourites')}
+      onClick={(e) => {
+        e.stopPropagation();
+        void toggleFavourite(kind, item.id).then((r) => {
+          if (r === 'full') notify(t('You can keep {n} favourites of each kind. Remove one first.', { n: FAVOURITE_MAX }), 'info');
+          else if (r === 'failed') notify(t('Could not save your favourites. Try again.'), 'error');
+        });
+      }}
+    >
+      {on ? '★' : '☆'}
+    </button>
+  );
+}
+
+/**
+ * One kind of reaction (emojis, phrases or voice clips): the player's favourites first, then the whole list.
+ * Each item has a star to add or remove it from the favourites. A guest sees the whole list, with no stars.
+ */
+function ReactionList({
+  kind,
+  className,
+  render,
+  onPick,
+}: {
+  kind: CatalogKind;
+  className: string;
+  render: (item: CatalogItem) => React.ReactNode;
+  onPick: (item: CatalogItem) => void;
+}) {
+  const list = itemsOf(useCatalog(), kind);
+  const { favs, signedIn } = useFavourites();
+  const favourites = favs[kind].map((id) => list.find((i) => i.id === id)).filter((i): i is CatalogItem => !!i);
+  const cell = (item: CatalogItem, keyPrefix: string) => (
+    <span key={`${keyPrefix}${item.id}`} className="fav-cell">
+      <button type="button" className={className} onClick={() => onPick(item)}>
+        {render(item)}
+      </button>
+      {signedIn && keyPrefix === 'all-' && <FavStar kind={kind} item={item} />}
+    </span>
+  );
+  return (
+    <div className={`reaction-kind kind-${kind}`}>
+      {signedIn && favourites.length > 0 && (
+        <div className="reaction-favs" role="group" aria-label={t('Favourites')}>
+          <span className="reaction-label">{t('Favourites')}</span>
+          <div className="reaction-row">{favourites.map((item) => cell(item, 'fav-'))}</div>
+        </div>
+      )}
+      {signedIn && favourites.length > 0 && <span className="reaction-label">{t('All')}</span>}
+      <div className="reaction-row reaction-all">{list.map((item) => cell(item, 'all-'))}</div>
+      {signedIn && favourites.length === 0 && <p className="reaction-hint">{t('Tap ☆ to keep up to {n} favourites here.', { n: FAVOURITE_MAX })}</p>}
+    </div>
   );
 }
 
@@ -37,6 +106,12 @@ export function ReactionTray({
     document.addEventListener('fullscreenchange', redraw);
     return () => document.removeEventListener('fullscreenchange', redraw);
   }, []);
+  // The player's favourites are fetched here, once, and again whenever a panel opens.
+  useLoadFavourites(open || voiceOpen);
+  // The admin's list may have changed since the game opened.
+  useEffect(() => {
+    if (open || voiceOpen) void loadCatalog();
+  }, [open, voiceOpen]);
   useEffect(() => {
     if (!open && !voiceOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -61,22 +136,20 @@ export function ReactionTray({
         createPortal(
           <div className="reaction-scrim" onClick={() => setVoiceOpen(false)}>
             <div className="reaction-panel voice-panel" role="group" aria-label={t('Voice reactions')} onClick={(e) => e.stopPropagation()}>
-              <div className="voice-list">
-                {VOICE_CLIPS.map((clip) => (
-                  <button
-                    key={clip.id}
-                    type="button"
-                    className="voice-clip"
-                    onClick={() => {
-                      onSend({ kind: 'voice', clip: clip.id });
-                      setVoiceOpen(false);
-                    }}
-                  >
+              <ReactionList
+                kind="voice"
+                className="voice-clip"
+                render={(item) => (
+                  <>
                     <SpeakerIcon size={16} />
-                    <span>{t(clip.label)}</span>
-                  </button>
-                ))}
-              </div>
+                    <span>{t(item.text)}</span>
+                  </>
+                )}
+                onPick={(item) => {
+                  onSend({ kind: 'voice', clip: item.id });
+                  setVoiceOpen(false);
+                }}
+              />
             </div>
           </div>,
           document.fullscreenElement ?? document.body,
@@ -86,13 +159,15 @@ export function ReactionTray({
           <>
             <div className="reaction-scrim" onClick={() => setOpen(false)}>
             <div className="reaction-panel" role="group" aria-label="Reactions" onClick={(e) => e.stopPropagation()}>
-          <div className="reaction-row">
-            {EMOJI_REACTIONS.map((emoji) => (
-              <button key={emoji} type="button" className="reaction-emoji" aria-label={`Send ${emoji}`} onClick={() => { onSend({ kind: 'emoji', emoji }); setOpen(false); }}>
-                {emoji}
-              </button>
-            ))}
-          </div>
+          <ReactionList
+            kind="emoji"
+            className="reaction-emoji"
+            render={(item) => item.text}
+            onPick={(item) => {
+              onSend({ kind: 'emoji', emoji: item.text });
+              setOpen(false);
+            }}
+          />
           <div className="reaction-row reaction-need">
             <span className="reaction-label">{t('I need')}</span>
             {THROW_VALUES.map((n) => (
@@ -101,13 +176,15 @@ export function ReactionTray({
               </button>
             ))}
           </div>
-          <div className="reaction-row reaction-phrases">
-            {PHRASES.map((text, index) => (
-              <button key={text} type="button" className="reaction-phrase" onClick={() => { onSend({ kind: 'phrase', index }); setOpen(false); }}>
-                {t(text)}
-              </button>
-            ))}
-          </div>
+          <ReactionList
+            kind="phrase"
+            className="reaction-phrase"
+            render={(item) => t(item.text)}
+            onPick={(item) => {
+              onSend({ kind: 'phrase', id: item.id });
+              setOpen(false);
+            }}
+          />
           <div className="reaction-row reaction-attacks">
             {ATTACKS.map((a) => (
               <button
@@ -131,6 +208,22 @@ export function ReactionTray({
   );
 }
 
+/** A phrase on a name: the text comes from the catalog (the admin may have changed it since). */
+function PhraseBadge({ id }: { id: string }) {
+  const text = useCatalog().find((i) => i.kind === 'phrase' && i.id === id)?.text ?? '';
+  return text ? <span className="rx-phrase">{t(text)}</span> : null;
+}
+
+/** Shows who is speaking, and what they said, on their own name. */
+function VoiceBadge({ id }: { id: string }) {
+  const label = useCatalog().find((i) => i.kind === 'voice' && i.id === id)?.text ?? '';
+  return (
+    <span className="rx-voice">
+      <SpeakerIcon size={14} /> {t(label)}
+    </span>
+  );
+}
+
 /** The reactions showing on a name right now (each one leaves after a few seconds). */
 export function ReactionBadges({ items }: { items: ReactionEvent[] }) {
   if (items.length === 0) return null;
@@ -139,17 +232,9 @@ export function ReactionBadges({ items }: { items: ReactionEvent[] }) {
       {items.map((item) => {
         const r = item.reaction;
         if (r.kind === 'need') return <span key={item.id} className="rx-need">{t('I need {n}', { n: r.value })}</span>;
-        if (r.kind === 'phrase') return <span key={item.id} className="rx-phrase">{t(PHRASES[r.index] ?? '')}</span>;
+        if (r.kind === 'phrase') return <PhraseBadge key={item.id} id={r.id} />;
         if (r.kind === 'emoji') return <span key={item.id} className="rx-emoji">{r.emoji}</span>;
-        if (r.kind === 'voice') {
-          // Shows who is speaking, and what they said, on their own name.
-          const label = VOICE_CLIPS.find((c) => c.id === r.clip)?.label ?? '';
-          return (
-            <span key={item.id} className="rx-voice">
-              <SpeakerIcon size={14} /> {t(label)}
-            </span>
-          );
-        }
+        if (r.kind === 'voice') return <VoiceBadge key={item.id} id={r.clip} />;
         return <span key={item.id} className="rx-emoji">{attackIcon(r.attack)}</span>;
       })}
     </div>

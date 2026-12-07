@@ -10275,3 +10275,202 @@ html[data-theme] .throw-button {
     rotate: -90deg;
   }
 }
+
+/* ───────── Favourites: the player's own emojis, phrases and clips first, then the whole list with a star on each ───────── */
+.reaction-kind {
+  display: grid;
+  gap: 4px;
+}
+
+.reaction-favs {
+  display: grid;
+  gap: 2px;
+  padding: 0.3rem 0.4rem 0.4rem;
+  border-radius: 12px;
+  background: rgba(242, 193, 78, 0.12);
+  border: 1px solid rgba(242, 193, 78, 0.35);
+}
+
+.fav-cell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.fav-star {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fav-star.is-on {
+  color: #f2c14e;
+  text-shadow: 0 0 6px rgba(242, 193, 78, 0.6);
+}
+
+.fav-star:hover,
+.fav-star:focus-visible {
+  background: rgba(242, 193, 78, 0.2);
+  color: #f2c14e;
+}
+
+/* Emojis: the star sits on the corner of each one */
+.kind-emoji .fav-cell .fav-star {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 20px;
+  height: 20px;
+  font-size: 0.85rem;
+  background: rgba(20, 16, 12, 0.85);
+}
+
+.kind-emoji .reaction-row {
+  gap: 8px;
+}
+
+/* Phrases: two columns, the star beside each one */
+.kind-phrase .reaction-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.kind-phrase .fav-cell,
+.kind-voice .fav-cell {
+  display: flex;
+  min-width: 0;
+}
+
+.kind-phrase .fav-cell .reaction-phrase,
+.kind-voice .fav-cell .voice-clip {
+  flex: 1;
+  min-width: 0;
+}
+
+.kind-phrase .reaction-phrase {
+  white-space: normal;
+}
+
+/* Voice clips: one per row */
+.kind-voice .reaction-row {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.kind-voice .reaction-favs {
+  margin-bottom: 0.2rem;
+}
+
+/* ───────── Admin: the Reactions page (emojis, phrases and voice clips) ───────── */
+.adm-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.4rem 0 0.7rem;
+}
+
+.adm-add .online-name-input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.adm-file {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.adm-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.adm-file.is-disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.adm-catalog {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.adm-catalog.kind-emoji {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
+.adm-catalog-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--glass-line);
+}
+
+.adm-catalog-item.is-off {
+  opacity: 0.55;
+}
+
+.adm-catalog-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.adm-emoji {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.adm-catalog-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: none;
+}
+
+.adm-catalog-actions button {
+  min-height: 30px;
+  padding: 0 0.6rem;
+  font-size: 0.8rem;
+}
+
+.adm-catalog-actions button.is-danger {
+  color: var(--danger);
+  border-color: rgba(255, 184, 172, 0.5);
+}
+
+.adm-play {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  padding: 0 !important;
+  border-radius: 50%;
+  color: #f6d27a;
+}

@@ -1,6 +1,6 @@
 import { RoomCore, type RoomCreateRequest, type RoomData } from './roomCore';
 import type { ClientMessage, ServerMessage } from '../../src/net/protocol';
-import { isReaction } from '../../src/game/reactions';
+import { BUILTIN_ALLOWED, isReaction, type AllowedReactions } from '../../src/game/reactions';
 import { cleanChatText } from '../../src/net/chat';
 
 /** Rooms with no activity for this long are deleted (PRD 11.5). */
@@ -15,7 +15,12 @@ const REACT_MIN_GAP_MS = 700;
 
 interface Env {
   GAME_ROOM: DurableObjectNamespace;
+  /** The list of emojis, phrases and clips the admin manages (reactions are checked against it). */
+  CATALOG?: DurableObjectNamespace;
 }
+
+/** How long the room keeps the admin's list before asking again (ms). */
+const ALLOWED_TTL_MS = 30_000;
 
 /**
  * Durable Object: one instance per room. It keeps the room's state, accepts
@@ -34,8 +39,25 @@ export class GameRoom {
   constructor(
     private readonly ctx: DurableObjectState,
     private readonly env: Env,
-  ) {
-    void this.env;
+  ) {}
+
+  private allowedCache: { at: number; value: AllowedReactions } | null = null;
+
+  /** The emojis, phrases and clips players may send right now. The built-in list if the admin's list cannot be read. */
+  private async allowedReactions(): Promise<AllowedReactions> {
+    const now = Date.now();
+    if (this.allowedCache && now - this.allowedCache.at < ALLOWED_TTL_MS) return this.allowedCache.value;
+    let value = BUILTIN_ALLOWED;
+    try {
+      if (this.env.CATALOG) {
+        const res = await this.env.CATALOG.get(this.env.CATALOG.idFromName('global')).fetch('https://catalog/rpc', { method: 'POST', body: JSON.stringify({ op: 'allowed' }) });
+        if (res.ok) value = (await res.json()) as AllowedReactions;
+      }
+    } catch {
+      // Keep the built-in list.
+    }
+    this.allowedCache = { at: now, value };
+    return value;
   }
 
   private async load(): Promise<RoomCore | null> {
@@ -133,7 +155,7 @@ export class GameRoom {
         return;
       }
       const seatCount = room.state().config.seats.length;
-      if (!isReaction(message.reaction, seatCount)) return;
+      if (!isReaction(message.reaction, seatCount, await this.allowedReactions())) return;
       // An attack must aim at another player, not at yourself.
       if (message.reaction.kind === 'attack' && message.reaction.target === who.seat) return;
       const now = Date.now();

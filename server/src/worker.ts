@@ -11,6 +11,7 @@ export { GameRoom } from './GameRoom';
 export { Presence } from './presence';
 export { Telemetry } from './telemetry';
 export { Accounts } from './accounts';
+export { Catalog } from './catalog';
 
 interface Env extends AdminEnv, GoogleEnv {
   ACCOUNTS: DurableObjectNamespace;
@@ -19,6 +20,7 @@ interface Env extends AdminEnv, GoogleEnv {
   TELEMETRY: DurableObjectNamespace;
   /** The built game (only in the deployed Worker; absent in local API development). */
   ASSETS?: Fetcher;
+  CATALOG: DurableObjectNamespace;
 }
 
 const throttle = new LoginThrottle();
@@ -128,6 +130,21 @@ export default {
       if (!a) return 'player';
       return a.loginName && a.loginName !== 'Google' ? a.loginName : (a.googleEmail ?? a.displayName);
     };
+
+    // The list of emojis, phrases and voice clips (the admin manages it), and the clips the admin uploaded.
+    const catalog = env.CATALOG.get(env.CATALOG.idFromName('global'));
+    const callCatalog = async (payload: Record<string, unknown>): Promise<Response> =>
+      catalog.fetch('https://catalog/rpc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+    if (url.pathname === '/api/catalog' && request.method === 'GET') {
+      const res = await callCatalog({ op: 'list' });
+      return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=30', ...CORS } });
+    }
+    const clipMatch = url.pathname.match(/^\/api\/clips\/(c_[a-f0-9]{16})$/);
+    if (clipMatch && request.method === 'GET') {
+      const res = await callCatalog({ op: 'clip', id: clipMatch[1] });
+      if (!res.ok) return json({ error: 'No such clip.' }, 404);
+      return new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? 'audio/mpeg', 'cache-control': 'public, max-age=86400, immutable', ...CORS } });
+    }
 
     // How many visits the game has had in total: shown to everyone on the home screen.
     if (url.pathname === '/api/visits' && request.method === 'GET') return toTelemetry('/visits');
@@ -260,6 +277,15 @@ export default {
         const r = await callAccounts({ op: 'link', id: me.uid, email: checked.email });
         return json(r.data, r.status);
       }
+      if (url.pathname === '/api/me/favourites' && request.method === 'GET') {
+        const r = await callAccounts({ op: 'favourites', id: me.uid });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/me/favourites' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as { kind?: unknown; ids?: unknown } | null;
+        const r = await callAccounts({ op: 'setFavourites', id: me.uid, kind: body?.kind, ids: body?.ids });
+        return json(r.data, r.status);
+      }
       if (url.pathname === '/api/me/history' && request.method === 'GET') {
         const r = await callAccounts({ op: 'history', id: me.uid });
         return json(r.data, r.status);
@@ -341,6 +367,32 @@ export default {
       if (url.pathname === '/api/admin/player-history') {
         const r = await callAccounts({ op: 'playerHistory', id: url.searchParams.get('id') ?? '' });
         return json(r.data, r.status);
+      }
+      // The emojis, phrases and voice clips players can send: the admin adds, takes out and deletes them here.
+      if (url.pathname === '/api/admin/catalog' && request.method === 'GET') {
+        const res = await callCatalog({ op: 'adminList' });
+        return json(await res.json().catch(() => null), res.status);
+      }
+      if (url.pathname === '/api/admin/catalog' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+        if (!body) return json({ error: 'Nothing to do.' }, 400);
+        const op = body.op;
+        if (op !== 'addEmoji' && op !== 'addPhrase' && op !== 'setEnabled' && op !== 'delete') return json({ error: 'Not found.' }, 404);
+        const res = await callCatalog({ op, emoji: body.emoji, text: body.text, kind: body.kind, id: body.id, enabled: body.enabled });
+        return json(await res.json().catch(() => null), res.status);
+      }
+      if (url.pathname === '/api/admin/clips' && request.method === 'POST') {
+        const text = await request.text();
+        if (text.length > 1_000_000) return json({ error: 'That clip is too big.' }, 413);
+        const clip = (() => {
+          try {
+            return JSON.parse(text);
+          } catch {
+            return null;
+          }
+        })();
+        const res = await callCatalog({ op: 'addClip', clip });
+        return json(await res.json().catch(() => null), res.status);
       }
       if (url.pathname === '/api/admin/reports') return toTelemetry('/reports');
       if (url.pathname === '/api/admin/suggestions') return toTelemetry('/suggestions');

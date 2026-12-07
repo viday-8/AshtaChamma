@@ -27,6 +27,7 @@ import { FeedbackHost } from './ui/FeedbackDialog';
 import { ToastHost } from './ui/ToastHost';
 import { onGoTo } from './ui/appNav';
 import { AdminDashboard } from './admin/AdminScreens';
+import { ReactionsPage } from './admin/ReactionsAdmin';
 import { ProfileScreen, SignInScreen, WelcomeGate } from './account/AccountScreens';
 import { chosenDisplayName, chosenGuest, finishGoogle, readGoogleReturn, syncLocalHistory, useAccount } from './account/account';
 import { useSession } from './admin/session';
@@ -60,6 +61,7 @@ type Screen =
   | { name: 'practice' }
   | { name: 'login' }
   | { name: 'admin' }
+  | { name: 'reactions' }
   | { name: 'profile' }
   | { name: 'settings' }
   | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; inviteLink: string | null; presencePlayers?: number };
@@ -173,7 +175,7 @@ export default function App() {
   useEffect(() => {
     recordStep('screen', `Opened the ${screen.name} screen`);
     setReportContext({ screen: screen.name, mode: screen.name === 'game' ? screen.mode : '' });
-    if (screen.name !== 'login' && screen.name !== 'admin' && screen.name !== 'profile') track('screen', { screen: screen.name });
+    if (screen.name !== 'login' && screen.name !== 'admin' && screen.name !== 'reactions' && screen.name !== 'profile') track('screen', { screen: screen.name });
   }, [screen.name]);
 
   const home = () => {
@@ -356,7 +358,7 @@ export default function App() {
     />
   );
   // Screens without their own bar get one: Home on the left, the menu (with developer tools) on the right.
-  const hasOwnBar = screen.name === 'login' || screen.name === 'admin' || screen.name === 'profile' || screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup' || screen.name === 'teamchoice' || screen.name === 'about';
+  const hasOwnBar = screen.name === 'login' || screen.name === 'admin' || screen.name === 'reactions' || screen.name === 'profile' || screen.name === 'home' || screen.name === 'game' || screen.name === 'setup' || screen.name === 'teamup' || screen.name === 'teamchoice' || screen.name === 'about';
   // The lobby has its own "Leave room" button, so it does not need the top bar.
   const page = renderPage();
   return (
@@ -504,8 +506,10 @@ export default function App() {
       return <SignInScreen onBack={home} onDone={(a) => navigate({ name: a.displayName === 'Player' ? 'profile' : 'home' })} />;
     case 'admin':
       return <AdminDashboard onBack={home} />;
+    case 'reactions':
+      return <ReactionsPage onBack={home} />;
     case 'profile':
-      return <ProfileScreen onBack={home} onAnalytics={() => navigate({ name: 'admin' })} onSignedOut={home} />;
+      return <ProfileScreen onBack={home} onAnalytics={() => navigate({ name: 'admin' })} onReactions={() => navigate({ name: 'reactions' })} onSignedOut={home} />;
     case 'game':
       return (
         <GameScreen

@@ -54,6 +54,7 @@ describe('Admin-only things', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Account and feedback' }));
     expect(screen.getByRole('button', { name: 'Profile' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Analytics' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reactions' })).toBeNull();
     unmount();
 
     state.account = { ...base, id: 'admin', role: 'admin' };
@@ -61,6 +62,15 @@ describe('Admin-only things', () => {
     render(<AccountMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Account and feedback' }));
     expect(screen.getByRole('button', { name: 'Analytics' })).toBeInTheDocument();
+    // Reactions has its own entry in the menu, next to Profile and Analytics (not a tab inside Analytics)
+    expect(screen.getByRole('button', { name: 'Reactions' })).toBeInTheDocument();
+  });
+
+  it('the admin\'s profile has an Open reactions button; a player\'s has none', () => {
+    state.account = { ...base, id: 'admin', role: 'admin', loginName: 'nakula8' };
+    state.role = 'admin';
+    render(<ProfileScreen onBack={() => {}} onAnalytics={() => {}} onReactions={() => {}} onSignedOut={() => {}} />);
+    expect(screen.getByRole('button', { name: 'Open reactions' })).toBeInTheDocument();
   });
 });
 

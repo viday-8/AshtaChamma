@@ -690,3 +690,17 @@ Setup for Google sign-in (one time, done by the owner):
   absolute base ("/") so nested addresses find their files.
 - **Manual test (after deploy):** open the live site, go to Settings, Rules, About and others: refresh each: it stays.
   Press Back and Forward. Refresh in a game. Open https://your-site/rules directly in a new tab.
+
+#### [~] 7.13 Admin manages emojis, phrases and voice clips; players keep favourites
+- Admin dashboard has a new **Reactions** tab: add an emoji, add a quick phrase, upload a voice clip (mp3, m4a, wav, ogg; up
+  to 20 seconds and 600 KB; its volume is set automatically to match the others). Any item, built-in or added, can be taken
+  out of the list ("Shown / Hidden", reversible); items the admin added can also be deleted. The five clips that play on
+  their own are not in this list.
+- Players see the current list in React and the speaker button. The room server only accepts reactions from the current list
+  (a hidden item cannot be sent).
+- Signed-in players can star up to 5 emojis, 5 phrases and 5 voice clips. Their favourites are listed first in each panel,
+  then the whole list with a star on each. Guests see the list without stars. Favourites are kept on the account.
+- Needs a deploy: a new storage object (Catalog) is created by the migration in `wrangler.toml` (tag v3).
+- **Manual test (after deploy):** admin: Analytics > Reactions: add an emoji, a phrase, and upload a clip; hide a built-in
+  emoji. Two devices online: the new items appear in React / the speaker list; the hidden one is gone. Signed in: star a few
+  (a sixth is refused), reopen: favourites come first. Send a custom emoji, phrase and clip: the other player sees/hears them.

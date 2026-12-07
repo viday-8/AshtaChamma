@@ -26,8 +26,9 @@ const FILE: Record<ClipId, string> = {
   thanks: 'Thanks andi chala thanks andi.mp3',
 };
 
-export function clipUrl(id: ClipId): string | null {
-  const name = FILE[id];
+export function clipUrl(id: string): string | null {
+  const name = (FILE as Record<string, string | undefined>)[id];
+  if (!name) return null;
   const key = Object.keys(found).find((k) => k.endsWith(`/${name}`));
   return key ? found[key] : null;
 }
@@ -56,8 +57,8 @@ const GAIN: Record<ClipId, number> = {
   thanks: 0.52,
 };
 
-export function clipGain(id: ClipId): number {
-  return GAIN[id] ?? 1;
+export function clipGain(id: string): number {
+  return (GAIN as Record<string, number | undefined>)[id] ?? 1;
 }
 
 /**
@@ -85,8 +86,8 @@ const FADE_IN: Record<ClipId, number> = {
   thanks: 30,
 };
 
-export function clipFade(id: ClipId): { in: number; out: number } {
-  return { in: FADE_IN[id] ?? 8, out: FADE_OUT_MS };
+export function clipFade(id: string): { in: number; out: number } {
+  return { in: (FADE_IN as Record<string, number | undefined>)[id] ?? 8, out: FADE_OUT_MS };
 }
 
 export const ALL_CLIP_IDS = Object.keys(FILE) as ClipId[];

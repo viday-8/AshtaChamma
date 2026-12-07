@@ -204,7 +204,7 @@ export function SignInScreen({ onBack, onDone }: { onBack: () => void; onDone: (
 
 /* ───────── Profile ───────── */
 
-export function ProfileScreen({ onBack, onAnalytics, onSignedOut }: { onBack: () => void; onAnalytics: () => void; onSignedOut: () => void }) {
+export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }: { onBack: () => void; onAnalytics: () => void; onReactions?: () => void; onSignedOut: () => void }) {
   const session = useSession();
   const account = useAccount();
   const [name, setName] = useState('');
@@ -322,6 +322,11 @@ export function ProfileScreen({ onBack, onAnalytics, onSignedOut }: { onBack: ()
           {isAdmin && (
             <button type="button" onClick={onAnalytics}>
               {t('Open analytics')}
+            </button>
+          )}
+          {isAdmin && onReactions && (
+            <button type="button" onClick={onReactions}>
+              {t('Open reactions')}
             </button>
           )}
           <button type="button" onClick={signOut}>

@@ -34,6 +34,11 @@ class_name = "Telemetry"
 name = "ACCOUNTS"
 class_name = "Accounts"
 
+# The list of emojis, phrases and voice clips players can send (managed by the admin).
+[[durable_objects.bindings]]
+name = "CATALOG"
+class_name = "Catalog"
+
 # This is a NEW Worker, so its history starts here. GameRoom and Presence only hold live games and counts, so they
 # start fresh. Telemetry (analytics, reports, suggestions) and Accounts (players and their history) are MOVED, data
 # included, from the old Worker by Cloudflare itself. The old Worker must still exist and have never been renamed.
@@ -48,6 +53,10 @@ transferred_classes = [
   { from = "Telemetry", from_script = "chintapikkala-aata-api", to = "Telemetry" },
   { from = "Accounts", from_script = "chintapikkala-aata-api", to = "Accounts" },
 ]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Catalog"]
 
 # Sign in with Google needs your Google OAuth client id (it is public, not a secret).
 # Uncomment and fill in, or set GOOGLE_CLIENT_ID in the Cloudflare dashboard (Settings > Variables).

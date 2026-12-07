@@ -54,11 +54,11 @@ export const REACTION_SHOW_MS = 5000;
 export type Reaction =
   | { kind: 'emoji'; emoji: string }
   | { kind: 'need'; value: number }
-  /** A quick phrase, by its place in PHRASES. */
-  | { kind: 'phrase'; index: number }
+  /** A quick phrase, by its id in the catalog ("p0" is the first built-in one). */
+  | { kind: 'phrase'; id: string }
   | { kind: 'attack'; attack: AttackKind; target: number }
-  /** A voice clip picked from the voice button, by its id in VOICE_CLIPS. Everyone at the table hears it. */
-  | { kind: 'voice'; clip: VoiceClipId };
+  /** A voice clip picked from the voice button, by its id in the catalog. Everyone at the table hears it. */
+  | { kind: 'voice'; clip: string };
 
 /** A reaction as every player sees it. `seat` is who sent it. */
 export interface ReactionEvent {
@@ -68,14 +68,27 @@ export interface ReactionEvent {
   reaction: Reaction;
 }
 
+/** The emojis, phrases and clips a reaction may use right now (the admin can change them). By default, the built-in ones. */
+export interface AllowedReactions {
+  emoji: readonly string[];
+  phrase: readonly string[];
+  voice: readonly string[];
+}
+
+export const BUILTIN_ALLOWED: AllowedReactions = {
+  emoji: EMOJI_REACTIONS,
+  phrase: PHRASES.map((_, i) => `p${i}`),
+  voice: VOICE_CLIPS.map((c) => c.id),
+};
+
 /** Checks a reaction from a player (the server uses this; it never trusts the client). */
-export function isReaction(value: unknown, seatCount: number): value is Reaction {
+export function isReaction(value: unknown, seatCount: number, allowed: AllowedReactions = BUILTIN_ALLOWED): value is Reaction {
   if (!value || typeof value !== 'object') return false;
   const r = value as Record<string, unknown>;
-  if (r.kind === 'emoji') return typeof r.emoji === 'string' && (EMOJI_REACTIONS as readonly string[]).includes(r.emoji);
+  if (r.kind === 'emoji') return typeof r.emoji === 'string' && allowed.emoji.includes(r.emoji);
   if (r.kind === 'need') return Number.isInteger(r.value) && (r.value as number) >= NEED_MIN && (r.value as number) <= NEED_MAX;
-  if (r.kind === 'phrase') return Number.isInteger(r.index) && (r.index as number) >= 0 && (r.index as number) < PHRASES.length;
-  if (r.kind === 'voice') return VOICE_CLIPS.some((c) => c.id === r.clip);
+  if (r.kind === 'phrase') return typeof r.id === 'string' && allowed.phrase.includes(r.id);
+  if (r.kind === 'voice') return typeof r.clip === 'string' && allowed.voice.includes(r.clip);
   if (r.kind === 'attack') {
     const known = ATTACKS.some((a) => a.kind === r.attack);
     return known && Number.isInteger(r.target) && (r.target as number) >= 0 && (r.target as number) < seatCount;

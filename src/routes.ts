@@ -18,6 +18,7 @@ export const ROUTES = {
   practice: '/practice',
   login: '/login',
   admin: '/admin',
+  reactions: '/reactions',
   profile: '/profile',
   settings: '/settings',
   game: '/game',

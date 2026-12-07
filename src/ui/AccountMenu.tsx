@@ -8,7 +8,7 @@ import { openFeedback } from './FeedbackDialog';
 import { MenuItem } from './MenuItems';
 import { useExclusiveMenu } from './menuBus';
 
-/** The account entries, each with its icon: Sign in, or Profile and Analytics (admin only); then Suggest an idea. */
+/** The account entries, each with its icon: Sign in, or Profile, Analytics and Reactions (the last two for the admin only); then Suggest an idea. */
 export function AccountMenuItems({ onPick }: { onPick: () => void }) {
   const session = useSession();
   const account = useAccount();
@@ -24,6 +24,7 @@ export function AccountMenuItems({ onPick }: { onPick: () => void }) {
           <p className="account-who">{account?.displayName ?? '…'}</p>
           <MenuItem icon="profile" label={t('Profile')} onClick={run(() => goTo('profile'))} />
           {isAdmin && <MenuItem icon="analytics" label={t('Analytics')} onClick={run(() => goTo('admin'))} />}
+          {isAdmin && <MenuItem icon="reactions" label={t('Reactions')} onClick={run(() => goTo('reactions'))} />}
         </>
       ) : (
         <MenuItem icon="signin" label={t('Sign in')} onClick={run(() => goTo('login'))} />

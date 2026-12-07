@@ -1,5 +1,6 @@
 import { AVATAR_MAX_CHARS, DISPLAY_NAME_MAX, type Account, type HistoryItem, type ProfilePatch } from '../../src/net/accountTypes';
 import type { PlayerSummary } from '../../src/net/telemetryTypes';
+import { CATALOG_KINDS, FAVOURITE_MAX, NO_FAVOURITES, type CatalogKind, type Favourites } from '../../src/net/catalogTypes';
 
 /* ───────── Checking what a player sends ───────── */
 
@@ -115,11 +116,28 @@ export interface AccountStore {
   history(id: string): HistoryItem[];
   /** Every player account (not the admin). */
   users(): Row[];
+  /** The emojis, phrases and clips this player marked as favourites (at most FAVOURITE_MAX of each kind). */
+  favourites(id: string): Favourites;
+  setFavourites(id: string, kind: CatalogKind, ids: string[]): void;
+}
+
+/** A list of favourite ids as the player sent it: text ids only, no repeats, at most FAVOURITE_MAX. */
+export function cleanFavouriteIds(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const ids = raw.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 40);
+  return [...new Set(ids)].slice(0, FAVOURITE_MAX);
 }
 
 export class MemoryAccounts implements AccountStore {
   private rows = new Map<string, Row>();
   private hist = new Map<string, HistoryItem[]>();
+  private favs = new Map<string, Favourites>();
+  favourites(id: string): Favourites {
+    return this.favs.get(id) ?? { ...NO_FAVOURITES };
+  }
+  setFavourites(id: string, kind: CatalogKind, ids: string[]) {
+    this.favs.set(id, { ...this.favourites(id), [kind]: ids });
+  }
   byId(id: string) {
     return this.rows.get(id) ?? null;
   }
@@ -139,6 +157,7 @@ export class MemoryAccounts implements AccountStore {
   remove(id: string) {
     this.rows.delete(id);
     this.hist.delete(id);
+    this.favs.delete(id);
   }
   addHistory(id: string, item: HistoryItem) {
     const list = this.hist.get(id) ?? [];
@@ -299,6 +318,7 @@ class SqlAccounts implements AccountStore {
       }
     }
     sql.exec(`CREATE UNIQUE INDEX IF NOT EXISTS accounts_username ON accounts (username)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS favourites (account_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (account_id, kind, item_id))`);
     sql.exec(`CREATE TABLE IF NOT EXISTS history (account_id TEXT NOT NULL, entry_id TEXT NOT NULL, ts INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (account_id, entry_id))`);
   }
 
@@ -339,7 +359,20 @@ class SqlAccounts implements AccountStore {
       if (col) this.sql.exec(`UPDATE accounts SET ${col} = ? WHERE id = ?`, value ?? null, id);
     }
   }
+  favourites(id: string): Favourites {
+    const out: Favourites = { emoji: [], phrase: [], voice: [] };
+    for (const r of this.sql.exec('SELECT kind, item_id FROM favourites WHERE account_id = ? ORDER BY position', id).toArray()) {
+      const kind = r.kind as CatalogKind;
+      if (CATALOG_KINDS.includes(kind)) out[kind].push(r.item_id as string);
+    }
+    return out;
+  }
+  setFavourites(id: string, kind: CatalogKind, ids: string[]) {
+    this.sql.exec('DELETE FROM favourites WHERE account_id = ? AND kind = ?', id, kind);
+    ids.forEach((itemId, position) => this.sql.exec('INSERT INTO favourites (account_id, kind, item_id, position) VALUES (?, ?, ?, ?)', id, kind, itemId, position));
+  }
   remove(id: string) {
+    this.sql.exec('DELETE FROM favourites WHERE account_id = ?', id);
     this.sql.exec('DELETE FROM history WHERE account_id = ?', id);
     this.sql.exec('DELETE FROM accounts WHERE id = ?', id);
   }
@@ -407,6 +440,13 @@ export class Accounts {
     if (op === 'link' && typeof body?.email === 'string') {
       const linked = linkGoogle(this.store, id, body.email);
       return linked.ok ? Response.json(linked.account) : Response.json({ error: linked.error }, { status: 409 });
+    }
+    if (op === 'favourites') return Response.json(this.store.favourites(id));
+    if (op === 'setFavourites') {
+      const ids = cleanFavouriteIds(body?.ids);
+      if (!ids || !CATALOG_KINDS.includes(body?.kind as CatalogKind)) return Response.json({ error: 'Nothing to save.' }, { status: 400 });
+      this.store.setFavourites(id, body?.kind as CatalogKind, ids);
+      return Response.json(this.store.favourites(id));
     }
     if (op === 'history') return Response.json(this.store.history(id));
     if (op === 'addHistory') {

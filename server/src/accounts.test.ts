@@ -1,5 +1,5 @@
 import { adminFromRequest, issueUserToken, sessionFromRequest, signToken, toBase64Url } from './adminAuth';
-import { MemoryAccounts, playerList, registrationStats, cleanDisplayName, cleanUsername, credentialsFor, passwordProblem, registerUser, deleteAccount, ensureAdmin, getAccount, linkGoogle, signInWithGoogle, updateProfile, validateHistoryItem, validatePatch } from './accounts';
+import { cleanFavouriteIds, MemoryAccounts, playerList, registrationStats, cleanDisplayName, cleanUsername, credentialsFor, passwordProblem, registerUser, deleteAccount, ensureAdmin, getAccount, linkGoogle, signInWithGoogle, updateProfile, validateHistoryItem, validatePatch } from './accounts';
 import { verifyGoogleIdToken } from './google';
 
 const SECRET = 'a-test-secret-for-tokens';
@@ -209,5 +209,28 @@ describe('The players list for the admin', () => {
   it('keeps the time of a game and refuses an impossible one', () => {
     expect(game('x', '2026-12-01T10:00:00Z', 754).seconds).toBe(754);
     expect(validateHistoryItem({ id: 'x', finishedAt: '2026-12-01T10:00:00Z', winnerName: 'A', seatNames: [], captures: [], turns: 1, mode: 'local', seconds: 99_999_999 })?.seconds).toBeUndefined();
+  });
+});
+
+describe('Favourite emojis, phrases and clips', () => {
+  it('keep at most 5 of each kind, no repeats, in the order chosen', () => {
+    expect(cleanFavouriteIds(['a', 'b', 'a', 'c', 'd', 'e', 'f', 'g'])).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(cleanFavouriteIds('nope')).toBeNull();
+    expect(cleanFavouriteIds([1, '', 'x'.repeat(41), 'ok'])).toEqual(['ok']);
+  });
+
+  it('belong to each player, are kept by kind, and go when the account is deleted', () => {
+    const store = new MemoryAccounts();
+    expect(store.favourites('u1')).toEqual({ emoji: [], phrase: [], voice: [] });
+    store.setFavourites('u1', 'emoji', ['😂', '👏']);
+    store.setFavourites('u1', 'voice', ['flash']);
+    store.setFavourites('u2', 'emoji', ['👍']);
+    expect(store.favourites('u1')).toEqual({ emoji: ['😂', '👏'], phrase: [], voice: ['flash'] });
+    expect(store.favourites('u2').emoji).toEqual(['👍']);
+    store.setFavourites('u1', 'emoji', ['👏']);
+    expect(store.favourites('u1').emoji).toEqual(['👏']);
+    store.insert({ id: 'u1', role: 'user', username: 'a', passwordHash: 'h', email: null, contactEmail: null, displayName: 'A', avatar: null, loginName: 'a', createdAt: 1 });
+    store.remove('u1');
+    expect(store.favourites('u1')).toEqual({ emoji: [], phrase: [], voice: [] });
   });
 });

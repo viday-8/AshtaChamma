@@ -5,8 +5,9 @@
  * Vibration switches in Settings.
  */
 
-import { ALL_CLIP_IDS, clipFade, clipGain, clipUrl } from '../audio/clips';
-import type { ClipId } from '../game/reactions';
+import { ALL_CLIP_IDS, FADE_OUT_MS, clipFade, clipGain, clipUrl } from '../audio/clips';
+import { customClipUrl, getCatalog } from '../catalog/catalogStore';
+import { CUSTOM_ID } from '../net/catalogTypes';
 
 export type SoundName =
   | 'seeds'
@@ -282,14 +283,24 @@ export function vibrateFor(name: SoundName): void {
   if (vibrateOn && pattern !== undefined && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
 }
 
+/** Where a clip is, how loud to play it, and how to fade it: a built-in clip, or one the admin uploaded. */
+function resolveClip(id: string): { url: string; gain: number; fade: { in: number; out: number } } | null {
+  const built = clipUrl(id);
+  if (built) return { url: built, gain: clipGain(id), fade: clipFade(id) };
+  if (!CUSTOM_ID.test(id)) return null;
+  const item = getCatalog().find((i) => i.kind === 'voice' && i.id === id);
+  return { url: customClipUrl(id), gain: item?.gain ?? 1, fade: { in: 10, out: FADE_OUT_MS } };
+}
+
 /**
  * Plays a voice clip. `pan` places it left (-1) or right (1) of the middle, so it seems to come from the player
  * who sent it. One voice at a time: a new clip cuts the one before. Silent when Sound is off.
  */
-export function playClip(id: ClipId, pan = 0): void {
+export function playClip(id: string, pan = 0): void {
   if (!soundOn || typeof Audio === 'undefined' || import.meta.env.MODE === 'test') return;
-  const url = clipUrl(id);
-  if (!url) return;
+  const clip = resolveClip(id);
+  if (!clip) return;
+  const url = clip.url;
   try {
     stopSpeaking();
     const base = preloaded.get(url);
@@ -305,8 +316,8 @@ export function playClip(id: ClipId, pan = 0): void {
       // then set to their own level so every clip is equally loud (see clips.ts).
       const level = c.createGain();
       levelNode = level;
-      const target = 1.8 * clipGain(id);
-      const fade = clipFade(id);
+      const target = 1.8 * clip.gain;
+      const fade = clip.fade;
       // Fade in over the quiet start of the recording (the first word is never dimmed), and a clear fade out at the end.
       const now = c.currentTime;
       level.gain.setValueAtTime(0, now);
@@ -341,7 +352,7 @@ export function playClip(id: ClipId, pan = 0): void {
         limiter.disconnect();
       });
     } else {
-      el.volume = Math.min(1, clipGain(id)); // no Web Audio: the clip can only be made quieter, not louder
+      el.volume = Math.min(1, clip.gain); // no Web Audio: the clip can only be made quieter, not louder
     }
     speaking = { el, level: levelNode };
     const started = el.play();
