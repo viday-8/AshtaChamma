@@ -13,7 +13,11 @@ export function withViewTransition(update: () => void): void {
     update();
     return;
   }
-  doc.startViewTransition(() => flushSync(update));
+  const transition = doc.startViewTransition(() => flushSync(update)) as
+    | { ready?: Promise<unknown>; finished?: Promise<unknown>; updateCallbackDone?: Promise<unknown> }
+    | undefined;
+  // A transition that is cut short by the next screen change is normal, not an error.
+  for (const promise of [transition?.ready, transition?.finished, transition?.updateCallbackDone]) promise?.catch(() => {});
 }
 
 /** Pause that lets the setup controls slide away before the screen changes. */

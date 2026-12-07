@@ -195,7 +195,7 @@ export async function finishGoogle(ret: GoogleReturn): Promise<{ ok: true; mode:
     if (!res.ok || !body?.token) return { ok: false, error: body?.error ?? 'Google sign-in did not work. Please try again.' };
     setAccount(body.account);
     saveSession({ token: body.token, user: body.account.id, expiresAt: body.expiresAt, role: body.account.role });
-    notify(t('Signed in with Google.'));
+    notify(body.account.googleEmail ? t('Signed in with Google as {email}.', { email: body.account.googleEmail }) : t('Signed in with Google.'));
     return { ok: true, mode: 'login', isNew: body.account.displayName === 'Player' };
   } catch {
     return { ok: false, error: 'Could not reach the server. Check your connection and try again.' };

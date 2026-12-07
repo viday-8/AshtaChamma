@@ -9,17 +9,20 @@ import boardBackground from './assets/board-bg.jpg';
 // The stone photo is the background of the whole app.
 document.documentElement.style.setProperty('--app-bg', `url(${boardBackground})`);
 
-// Use the area that is really visible: mobile address bars can show or hide, and 100vh ignores that.
-function syncAppHeight() {
-  const h = window.visualViewport?.height ?? window.innerHeight;
-  document.documentElement.style.setProperty('--app-h', `${h}px`);
-  document.documentElement.style.setProperty('--u', `${h / 100}px`);
+// The app always fits the area that is really visible (the page between the browser's top and bottom bars).
+// Modern browsers do this by themselves with the dvh unit (see :root in index.css), which follows the bars as they
+// show and hide and ignores pinch-zoom. Only an old browser without dvh falls back to measuring it here.
+const supportsDvh = typeof CSS !== 'undefined' && CSS.supports?.('height', '100dvh');
+if (!supportsDvh) {
+  const syncAppHeight = () => {
+    const h = window.innerHeight;
+    document.documentElement.style.setProperty('--app-h', `${h}px`);
+    document.documentElement.style.setProperty('--u', `${h / 100}px`);
+  };
+  syncAppHeight();
+  window.addEventListener('resize', syncAppHeight);
+  window.addEventListener('orientationchange', syncAppHeight);
 }
-syncAppHeight();
-window.addEventListener('resize', syncAppHeight);
-window.visualViewport?.addEventListener('resize', syncAppHeight);
-window.visualViewport?.addEventListener('scroll', syncAppHeight);
-window.addEventListener('orientationchange', syncAppHeight);
 
 installErrorReporting();
 

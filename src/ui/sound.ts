@@ -5,11 +5,15 @@
  * Vibration switches in Settings.
  */
 
+import { ALL_CLIP_IDS, clipFade, clipGain, clipUrl } from '../audio/clips';
+import type { ClipId } from '../game/reactions';
+
 export type SoundName =
   | 'seeds'
   | 'power'
   | 'step'
   | 'kill'
+  | 'revenge'
   | 'centre'
   | 'turn'
   | 'nomove'
@@ -128,6 +132,42 @@ const recipes: Record<SoundName, (c: AudioContext, t: number) => void> = {
     noise(c, t, 0.18, 0.4, 900, 0.8, 180);
     tone(c, t + 0.12, 392, 0.3, 'sawtooth', 0.08, 196);
   },
+  // A revenge kill: a heavy thump, then a long falling "faaah" (a breathy start and a wobbling voice that sinks).
+  revenge(c, t) {
+    tone(c, t, 170, 0.32, 'sine', 0.5, 40);
+    noise(c, t, 0.16, 0.38, 5200, 0.7);
+    const start = t + 0.09;
+    const dur = 1.2;
+    const voice = c.createOscillator();
+    voice.type = 'sawtooth';
+    voice.frequency.setValueAtTime(310, start);
+    voice.frequency.exponentialRampToValueAtTime(140, start + dur);
+    const wobble = c.createOscillator();
+    wobble.frequency.value = 6;
+    const wobbleDepth = c.createGain();
+    wobbleDepth.gain.value = 9;
+    wobble.connect(wobbleDepth).connect(voice.frequency);
+    const out = c.createGain();
+    out.gain.setValueAtTime(0.0001, start);
+    out.gain.exponentialRampToValueAtTime(0.5, start + 0.07);
+    out.gain.setValueAtTime(0.5, start + dur * 0.55);
+    out.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    // The vowel "ah": three bands of sound the throat lets through.
+    ([[800, 1], [1150, 0.6], [2800, 0.18]] as const).forEach(([freq, level]) => {
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = freq;
+      band.Q.value = 5;
+      const g = c.createGain();
+      g.gain.value = level;
+      voice.connect(band).connect(g).connect(out);
+    });
+    out.connect(master!);
+    voice.start(start);
+    wobble.start(start);
+    voice.stop(start + dur + 0.05);
+    wobble.stop(start + dur + 0.05);
+  },
   // A coin reaches the centre: bell chimes.
   centre(c, t) {
     [784, 988, 1175, 1568].forEach((f, i) => {
@@ -174,6 +214,7 @@ const buzz: Partial<Record<SoundName, number | number[]>> = {
   seeds: [14, 40, 10, 30, 8],
   power: [20, 30, 20, 30, 40],
   kill: [70, 40, 120],
+  revenge: [70, 40, 120, 60, 200],
   centre: [30, 40, 30, 40, 90],
   turn: 22,
   win: [40, 60, 40, 60, 160],
@@ -195,6 +236,116 @@ export function play(name: SoundName, delaySeconds = 0): void {
   if (c.state === 'suspended') void c.resume();
   try {
     recipes[name](c, c.currentTime + 0.01 + delaySeconds);
+  } catch {
+    /* a sound must never break the game */
+  }
+}
+
+/* ───────── Voice clips (recorded sounds) ───────── */
+
+const preloaded = new Map<string, HTMLAudioElement>();
+let speaking: { el: HTMLAudioElement; level: GainNode | null } | null = null;
+
+/** Ends the clip that is playing with a short fade out (the next clip starts at once, so they overlap for a moment). */
+function stopSpeaking(): void {
+  const old = speaking;
+  speaking = null;
+  if (!old) return;
+  if (old.level && ctx) {
+    const now = ctx.currentTime;
+    old.level.gain.cancelScheduledValues(now);
+    old.level.gain.setValueAtTime(old.level.gain.value, now);
+    old.level.gain.linearRampToValueAtTime(0, now + 0.25);
+    setTimeout(() => old.el.pause(), 280);
+  } else old.el.pause();
+}
+
+/** Starts fetching every clip, so one plays the moment it is needed (called when a game opens). */
+export function preloadClips(): void {
+  if (typeof Audio === 'undefined') return;
+  for (const id of ALL_CLIP_IDS) {
+    const url = clipUrl(id);
+    if (!url || preloaded.has(url)) continue;
+    try {
+      const el = new Audio(url);
+      el.preload = 'auto';
+      preloaded.set(url, el);
+    } catch {
+      /* a clip that cannot load is just a silent clip */
+    }
+  }
+}
+
+/** A buzz for a sound, without the sound (used when a recorded clip plays instead). */
+export function vibrateFor(name: SoundName): void {
+  const pattern = buzz[name];
+  if (vibrateOn && pattern !== undefined && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
+}
+
+/**
+ * Plays a voice clip. `pan` places it left (-1) or right (1) of the middle, so it seems to come from the player
+ * who sent it. One voice at a time: a new clip cuts the one before. Silent when Sound is off.
+ */
+export function playClip(id: ClipId, pan = 0): void {
+  if (!soundOn || typeof Audio === 'undefined' || import.meta.env.MODE === 'test') return;
+  const url = clipUrl(id);
+  if (!url) return;
+  try {
+    stopSpeaking();
+    const base = preloaded.get(url);
+    const el = base ? (base.cloneNode(true) as HTMLAudioElement) : new Audio(url);
+    let levelNode: GainNode | null = null;
+    const c = audio();
+    if (c && master && typeof c.createStereoPanner === 'function') {
+      if (c.state === 'suspended') void c.resume();
+      const source = c.createMediaElementSource(el);
+      const panner = c.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      // The master volume is kept low for the synthesised sounds (x0.55), so recordings are lifted by 1.8 (about 1 in all),
+      // then set to their own level so every clip is equally loud (see clips.ts).
+      const level = c.createGain();
+      levelNode = level;
+      const target = 1.8 * clipGain(id);
+      const fade = clipFade(id);
+      // Fade in over the quiet start of the recording (the first word is never dimmed), and a clear fade out at the end.
+      const now = c.currentTime;
+      level.gain.setValueAtTime(0, now);
+      level.gain.linearRampToValueAtTime(target, now + fade.in / 1000);
+      el.addEventListener(
+        'playing',
+        () => {
+          if (!Number.isFinite(el.duration)) return;
+          const t = c.currentTime;
+          const remaining = Math.max(0, el.duration - el.currentTime);
+          // A clear fade out at the end, but never more than a third of a very short clip.
+          const outSeconds = Math.min(fade.out / 1000, el.duration * 0.35);
+          const outStart = t + remaining - outSeconds;
+          if (outStart > now + fade.in / 1000) {
+            level.gain.setValueAtTime(target, outStart);
+            level.gain.linearRampToValueAtTime(0, outStart + outSeconds);
+          }
+        },
+        { once: true },
+      );
+      // A safety limiter: whatever a clip holds, it can never jump out suddenly.
+      const limiter = c.createDynamicsCompressor();
+      limiter.threshold.value = -8;
+      limiter.knee.value = 4;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.15;
+      source.connect(panner).connect(level).connect(limiter).connect(master);
+      el.addEventListener('ended', () => {
+        source.disconnect();
+        level.disconnect();
+        limiter.disconnect();
+      });
+    } else {
+      el.volume = Math.min(1, clipGain(id)); // no Web Audio: the clip can only be made quieter, not louder
+    }
+    speaking = { el, level: levelNode };
+    const started = el.play();
+    if (started && typeof started.catch === 'function') started.catch(() => {});
   } catch {
     /* a sound must never break the game */
   }

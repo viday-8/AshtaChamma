@@ -1,9 +1,9 @@
 /**
  * What the app and the room server say to each other about usage, problems and ideas.
- * Nothing here holds a name, a chat message or any account detail: only anonymous ids, counts and
- * short technical facts.
+ * Nothing here holds a name or a chat message: only random ids, counts and short technical facts. For a
+ * signed-in player the server (not the app) adds their account id, so their own play time can be shown.
  */
-export const EVENT_TYPES = ['session_start', 'game_start', 'game_over', 'error', 'screen'] as const;
+export const EVENT_TYPES = ['session_start', 'game_start', 'game_over', 'error', 'screen', 'play_time'] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
 export type EventValue = string | number | boolean;
@@ -19,6 +19,15 @@ export interface AppEvent {
 /** An event as the server keeps it. */
 export interface StoredEvent extends AppEvent {
   ts: number;
+  /** The signed-in player this came from, worked out by the server from the login token (never sent by the app). */
+  account?: string;
+}
+
+/** Who sent a report or suggestion, when they were signed in. Guests have none. Set by the server. */
+export interface Reporter {
+  id: string;
+  /** The name they sign in with (their username, or their Google email). */
+  name: string;
 }
 
 /** One step the app took, in plain words, kept so a bug report can show what led up to it. */
@@ -53,12 +62,14 @@ export interface SuggestionInput {
 export type ItemStatus = 'new' | 'seen' | 'done';
 
 export interface StoredReport extends BugReport {
+  by?: Reporter;
   id: number;
   ts: number;
   status: ItemStatus;
 }
 
 export interface StoredSuggestion extends SuggestionInput {
+  by?: Reporter;
   id: number;
   ts: number;
   status: ItemStatus;
@@ -82,8 +93,10 @@ export interface Summary {
     games: number;
     gamesFinished: number;
     errors: number;
+    /** Seconds of play by everyone in the range. */
+    playSeconds: number;
   };
-  series: { t: number; sessions: number; games: number; errors: number }[];
+  series: { t: number; sessions: number; games: number; errors: number; /** Seconds spent in games by everyone, in this step. */ playSeconds: number }[];
   /** Sessions started in each hour of the day (0 to 23), in the viewer's time zone. */
   hours: number[];
   byMode: Record<string, number>;
@@ -114,6 +127,33 @@ export interface PlayerSummary {
   /** Total time in games, in seconds. */
   totalSeconds: number;
   lastPlayedAt: number | null;
+  /** The email addresses we hold for this player (Google and the one typed at sign-up). */
+  emails: string[];
+  /** Time actually spent in games, counted while playing (finished or not), in seconds. */
+  playSeconds: number;
+  /** The last time they were seen using the game. */
+  lastSeenAt: number | null;
+}
+
+/** What the admin sees when opening one registered player. */
+export interface PlayerDetail {
+  id: string;
+  displayName: string;
+  loginName: string;
+  method: 'google' | 'username';
+  emails: string[];
+  createdAt: number;
+  firstSeenAt: number | null;
+  lastSeenAt: number | null;
+  /** Visits (opened tabs) while signed in, in the last 90 days. */
+  visits: number;
+  gamesStarted: number;
+  gamesFinished: number;
+  playSeconds: number;
+  /** The last 30 days, one step per day (local days), oldest first. */
+  days: { t: number; playSeconds: number; games: number }[];
+  reports: StoredReport[];
+  suggestions: StoredSuggestion[];
 }
 
 /** The totals shown on the home screen. */

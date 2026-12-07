@@ -2,9 +2,10 @@ import type { CreateRoomResponse } from '../../src/net/protocol';
 import type { RoomCreateRequest } from './roomCore';
 import { LoginThrottle, TOKEN_LIFETIME_MS, adminFromRequest, issueUserToken, login, sessionFromRequest, signToken, type AdminEnv } from './adminAuth';
 import { googleConfigured, verifyGoogleIdToken, type GoogleEnv } from './google';
-import { PASSWORD_MAX, cleanUsername, passwordProblem } from './accounts';
+import { PASSWORD_MAX, cleanEmail, cleanUsername, passwordProblem } from './accounts';
 import { hashPassword, verifyPassword } from './adminAuth';
 import type { Account, AuthResult } from '../../src/net/accountTypes';
+import type { PlayerDetail, PlayerSummary } from '../../src/net/telemetryTypes';
 
 export { GameRoom } from './GameRoom';
 export { Presence } from './presence';
@@ -16,6 +17,8 @@ interface Env extends AdminEnv, GoogleEnv {
   GAME_ROOM: DurableObjectNamespace;
   PRESENCE: DurableObjectNamespace;
   TELEMETRY: DurableObjectNamespace;
+  /** The built game (only in the deployed Worker; absent in local API development). */
+  ASSETS?: Fetcher;
 }
 
 const throttle = new LoginThrottle();
@@ -107,6 +110,25 @@ export default {
       return text.length > MAX_BODY_BYTES ? null : text;
     };
 
+    // Who is behind this request, if they are signed in as a player. Their login token proves it; the app's own words are not trusted.
+    const playerOf = async (): Promise<string | null> => {
+      const me = await sessionFromRequest(env, request);
+      return me && me.role === 'user' && /^u_[a-f0-9]{24}$/.test(me.uid) ? me.uid : null;
+    };
+    // True when the owner (admin) is the one signed in on this request.
+    const ownerSignedIn = async (): Promise<boolean> => {
+      const me = await sessionFromRequest(env, request);
+      return !!me && me.role === 'admin';
+    };
+    const accountsStub = env.ACCOUNTS.get(env.ACCOUNTS.idFromName('global'));
+    /** The name this player signs in with: their username, or their Google email. */
+    const loginLabel = async (id: string): Promise<string> => {
+      const res = await accountsStub.fetch('https://accounts/rpc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'get', id }) });
+      const a = (await res.json().catch(() => null)) as Account | null;
+      if (!a) return 'player';
+      return a.loginName && a.loginName !== 'Google' ? a.loginName : (a.googleEmail ?? a.displayName);
+    };
+
     // How many visits the game has had in total: shown to everyone on the home screen.
     if (url.pathname === '/api/visits' && request.method === 'GET') return toTelemetry('/visits');
 
@@ -114,7 +136,9 @@ export default {
     if (url.pathname === '/api/events' && request.method === 'POST') {
       const text = await readBody();
       if (text === null) return json({ error: 'Too big.' }, 413);
-      return toTelemetry('/event', { method: 'POST', headers: { 'content-type': 'application/json' }, body: text });
+      const who = await playerOf();
+      const owner = who ? false : await ownerSignedIn();
+      return toTelemetry(`/event${who ? `?account=${who}` : owner ? '?staff=1' : ''}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: text });
     }
 
     // A bug report or a suggestion from a player.
@@ -122,7 +146,10 @@ export default {
       if (!sendAllowed(ip, Date.now())) return json({ error: 'You have sent a few already. Please try again later.' }, 429);
       const text = await readBody();
       if (text === null) return json({ error: 'That is too big to send.' }, 413);
-      return toTelemetry(url.pathname === '/api/report' ? '/report' : '/suggestion', { method: 'POST', headers: { 'content-type': 'application/json' }, body: text });
+      // A signed-in player is named in the report; anyone else is a guest.
+      const who = await playerOf();
+      const tag = who ? `?account=${who}&name=${encodeURIComponent(await loginLabel(who))}` : '';
+      return toTelemetry(`${url.pathname === '/api/report' ? '/report' : '/suggestion'}${tag}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: text });
     }
 
     // ───── Player accounts: Google sign-in (email only), the profile, and saved game history ─────
@@ -151,6 +178,8 @@ export default {
       if (!env.ADMIN_TOKEN_SECRET) return json({ error: 'Sign-in is not set up on this server yet.' }, 503);
       const body = (await request.json().catch(() => null)) as { username?: unknown; password?: unknown; displayName?: unknown; contactEmail?: unknown } | null;
       const username = cleanUsername(body?.username);
+      // Every account keeps an email address (used only to reach the player about their account, never for spam).
+      if (!cleanEmail(body?.contactEmail)) return json({ error: 'Add your email address.' }, 400);
       if (!username) return json({ error: 'A username is 3 to 20 letters, numbers, dots or underscores.' }, 400);
       const problem = passwordProblem(body?.password);
       if (problem) return json({ error: problem }, 400);
@@ -269,12 +298,12 @@ export default {
       if (!admin) return json({ error: 'Please log in again.' }, 401);
       if (url.pathname === '/api/admin/me') return json({ user: admin });
       if (url.pathname === '/api/admin/summary' && request.method === 'POST') {
-        const input = (await request.json().catch(() => ({}))) as { range?: string; from?: number; to?: number; tz?: number };
+        const input = (await request.json().catch(() => ({}))) as { range?: string; from?: number; to?: number; tz?: number; bucket?: number };
         const counts = await env.PRESENCE.get(env.PRESENCE.idFromName('global'))
           .fetch('https://presence/counts')
           .then((r) => r.json())
           .catch(() => null);
-        const res = await telemetry.fetch('https://telemetry/summary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ range: input.range, from: input.from, to: input.to, tz: input.tz, live: counts }) });
+        const res = await telemetry.fetch('https://telemetry/summary', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ range: input.range, from: input.from, to: input.to, tz: input.tz, bucket: input.bucket, live: counts }) });
         const summary = (await res.json().catch(() => null)) as { from?: number; registered?: unknown } | null;
         if (!res.ok || !summary) return json({ error: 'Could not load the numbers.' }, 500);
         // Registered players come from the accounts, not from the usage events.
@@ -283,7 +312,31 @@ export default {
       }
       if (url.pathname === '/api/admin/players') {
         const r = await callAccounts({ op: 'players' });
-        return json(r.data, r.status);
+        if (r.status !== 200) return json(r.data, r.status);
+        // Add the time each player really spent in games, and when they were last seen.
+        const stats = (await telemetry.fetch('https://telemetry/playstats').then((x) => x.json()).catch(() => ({}))) as Record<string, { seconds: number; last: number }>;
+        const list = (r.data as PlayerSummary[]).map((p) => ({ ...p, playSeconds: stats[p.id]?.seconds ?? 0, lastSeenAt: stats[p.id]?.last ?? null }));
+        return json(list);
+      }
+      if (url.pathname === '/api/admin/player') {
+        const id = url.searchParams.get('id') ?? '';
+        const tz = Number(url.searchParams.get('tz') ?? 0);
+        const [acc, activity] = await Promise.all([
+          callAccounts({ op: 'get', id }),
+          telemetry.fetch('https://telemetry/player', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, tz }) }).then((x) => x.json().catch(() => null)),
+        ]);
+        if (acc.status !== 200 || !activity || (activity as { error?: string }).error) return json({ error: 'Player not found.' }, 404);
+        const a = acc.data as Account;
+        const detail = {
+          id: a.id,
+          displayName: a.displayName,
+          loginName: a.loginName,
+          method: a.loginName === 'Google' ? 'google' : 'username',
+          emails: [...new Set([a.googleEmail, a.contactEmail].filter((e): e is string => !!e))],
+          createdAt: a.createdAt,
+          ...(activity as object),
+        } as PlayerDetail;
+        return json(detail);
       }
       if (url.pathname === '/api/admin/player-history') {
         const r = await callAccounts({ op: 'playerHistory', id: url.searchParams.get('id') ?? '' });
@@ -348,6 +401,12 @@ export default {
     if (match) {
       const stub = env.GAME_ROOM.get(env.GAME_ROOM.idFromName(match[1]));
       return stub.fetch(new Request('https://room/ws', request));
+    }
+
+    // A page address (/rules, /settings, /team-up/choose ...): hand back the game's page, and the game shows that screen.
+    // Addresses that look like a file (/missing.js) stay a real "not found".
+    if (env.ASSETS && (request.method === 'GET' || request.method === 'HEAD') && !url.pathname.startsWith('/api/') && !/\.[A-Za-z0-9]+$/.test(url.pathname)) {
+      return env.ASSETS.fetch(new Request(new URL('/', url).toString(), request));
     }
 
     return json({ error: 'Not found.' }, 404);

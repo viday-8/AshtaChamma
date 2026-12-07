@@ -19,3 +19,14 @@ describe('Reactions the server accepts', () => {
     expect(isReaction(null, 4)).toBe(false);
   });
 });
+
+describe('Voice reactions', () => {
+  it('accept a clip from the voice list and nothing else', async () => {
+    const { isReaction, VOICE_CLIPS } = await import('./reactions');
+    expect(isReaction({ kind: 'voice', clip: VOICE_CLIPS[0].id }, 2)).toBe(true);
+    // The clips that play by themselves cannot be sent by hand.
+    expect(isReaction({ kind: 'voice', clip: 'kill' }, 2)).toBe(false);
+    expect(isReaction({ kind: 'voice', clip: 'nope' }, 2)).toBe(false);
+    expect(isReaction({ kind: 'voice' }, 2)).toBe(false);
+  });
+});

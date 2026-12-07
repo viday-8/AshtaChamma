@@ -14,6 +14,16 @@ export interface Coin {
   everDrawn?: boolean;
 }
 
+/** Recognition earned during a game (see badges.ts). */
+export type BadgeId = 'first-draw' | 'first-kill' | 'first-pivot' | 'first-centre' | 'revenge';
+
+export interface BadgeAward {
+  id: BadgeId;
+  seat: number;
+  /** The turn it was earned on. */
+  turn: number;
+}
+
 export type Phase = 'AWAIT_THROW' | 'AWAIT_MOVE' | 'PASS_DEVICE' | 'GAME_OVER';
 
 export type ThrowSource =
@@ -79,6 +89,10 @@ export interface GameState {
   /** The current throw is a kill throw: it was earned by a capture, not by a power number. */
   killThrow: boolean;
   captures: number[];
+  /** Who has killed whose coins: kills[a][b] is how many of b's coins a has killed. Missing in older saves. */
+  kills?: number[][];
+  /** Badges earned so far in this game. Missing in older saves: treat as none. */
+  badges?: BadgeAward[];
   /**
    * Coins each seat has brought into the pivot so far, counted by entry (a coin still inside, or already
    * at the centre, both count). Missing in older saves: treat as 0.

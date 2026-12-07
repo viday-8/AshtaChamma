@@ -5,6 +5,7 @@ import { coinById } from './boardState';
 import { FINISHED_INDEX, ROAMING_LAST_INDEX } from './pathConfig';
 import { COINS_PER_SEAT, type SeatConfig } from './playerConfig';
 import { finishedCount } from './winEngine';
+import { awardFirst, recordKill } from './badges';
 import { isHumanSeat, nextSeat, needsPassDevice } from './turnEngine';
 import type {
   ApplyResult,
@@ -50,6 +51,8 @@ export function createGame(config: GameConfig): GameState {
     owed: false,
     killThrow: false,
     captures: config.seats.map(() => 0),
+    kills: config.seats.map(() => config.seats.map(() => 0)),
+    badges: [],
     pivotEntries: config.seats.map(() => 0),
     stats: emptyStats(config.seats.length),
     startedAt: Date.now(),
@@ -193,7 +196,10 @@ function resolveThrow(
   if (throwKind(thrown.value) === 'power') next = bump(next, 'powers', action.seat);
   next = addLog(next, `${seat.name} threw ${thrown.value} (${throwKind(thrown.value) ?? 'unknown'}).`, seat.seat);
 
-  if (grantsExtraTurn(thrown.value, state.config.extraTurnPolicy)) {
+  // A power number gives another throw only if it can be used somewhere (now, or after using the other queued numbers).
+  // A number nothing can use is cancelled below, and gives no bonus throw.
+  const usable = legalMovesFor(next, action.seat, thrown.value).length > 0 || couldRevive(next, thrown.value);
+  if (usable && grantsExtraTurn(thrown.value, state.config.extraTurnPolicy)) {
     next = addLog(next, `${seat.name} throws again.`, seat.seat);
     return ok({ ...next, phase: 'AWAIT_THROW', rolling: true, killThrow: false });
   }
@@ -217,7 +223,34 @@ function drawAllAtOnce(state: GameState): GameState {
       ? { ...c, state: 'ON_BOARD' as const, pathIndex: 0, everDrawn: true }
       : c,
   );
-  return { ...state, coins };
+  return awardFirst({ ...state, coins }, 'first-draw', state.currentSeat);
+}
+
+/**
+ * True when `value` has no move now but could get one after the player uses some of the OTHER queued numbers first
+ * (for example: all coins are at home, the queue holds 5 and 4; the 4 has no move yet, but drawing a coin with the 5
+ * gives it one). Such a number must wait, not be cancelled. The search is bounded; if it gets too big it says yes,
+ * so a usable number is never thrown away by mistake.
+ */
+function couldRevive(state: GameState, value: number): boolean {
+  const seat = state.currentSeat;
+  let budget = 3000;
+  const seen = new Set<string>();
+  const visit = (s: GameState): boolean => {
+    if (budget-- <= 0) return true;
+    if (legalMovesFor(s, seat, value).length > 0) return true;
+    const key = `${s.coins.map((c) => `${c.state[0]}${c.pathIndex}`).join(',')}|${[...s.pending].sort((a, b) => a - b).join(',')}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    for (const other of new Set(s.pending.filter((v) => v !== value))) {
+      for (const move of legalMovesFor(s, seat, other)) {
+        const after = applyMove(s, { ...move, value: other });
+        if (after.phase === 'GAME_OVER' || visit(after)) return true;
+      }
+    }
+    return false;
+  };
+  return visit(state);
 }
 
 /** Uses the queued numbers in order. Stops when a choice is needed, or when the turn is over. */
@@ -250,8 +283,9 @@ function advance(state: GameState): GameState {
       continue;
     }
     const mover = seatOf(s, s.currentSeat);
-    // A queued number with no legal move at all is cancelled now, and shown as no move.
-    const dead = s.pending.find((value) => legalMovesFor(s, s.currentSeat, value).length === 0);
+    // A queued number with no legal move at all is cancelled now, and shown as no move. A number that another
+    // queued number could make usable (the 5 draws a coin, then the 4 can move it) is kept until then.
+    const dead = s.pending.find((value) => legalMovesFor(s, s.currentSeat, value).length === 0 && !couldRevive(s, value));
     if (dead !== undefined) {
       const idx = s.pending.indexOf(dead);
       const pending = [...s.pending.slice(0, idx), ...s.pending.slice(idx + 1)];
@@ -335,10 +369,13 @@ function performTrackMove(state: GameState, move: Move): GameState {
   const enters = coin.pathIndex <= ROAMING_LAST_INDEX && move.to > ROAMING_LAST_INDEX;
   const pivotEntries = pivotEntryCounts(state).map((n, i) => (enters && i === mover.seat ? n + 1 : n));
   let next: GameState = { ...state, coins, captures, pivotEntries };
+  if (enters) next = awardFirst(next, 'first-pivot', mover.seat);
+  if (move.finishes) next = awardFirst(next, 'first-centre', mover.seat);
 
   if (captured) {
     const victim = seatOf(next, captured.seat);
     next = bump(next, 'lost', captured.seat);
+    next = recordKill(next, mover.seat, captured.seat);
     next = addLog(
       next,
       `${mover.name} killed ${victim.name}'s coin ${coinNo(captured)}. It goes home.`,
@@ -369,10 +406,13 @@ function performDraw(state: GameState, plan: Move): GameState {
   const enters = draws.length > 0 && plan.to > ROAMING_LAST_INDEX;
   const pivotEntries = pivotEntryCounts(state).map((n, i) => (enters && i === plan.seat ? n + 1 : n));
   let next: GameState = { ...state, coins, captures, pivotEntries };
+  if (draws.length > 0) next = awardFirst(next, 'first-draw', mover.seat);
+  if (enters) next = awardFirst(next, 'first-pivot', mover.seat);
   next = addLog(next, `${mover.name} drew ${draws.length} coin(s) to the home place.`, mover.seat);
   if (captured) {
     const victim = seatOf(next, captured.seat);
     next = bump(next, 'lost', captured.seat);
+    next = recordKill(next, mover.seat, captured.seat);
     next = addLog(next, `${mover.name} killed ${victim.name}'s coin ${coinNo(captured)}.`, mover.seat);
   }
   return next;

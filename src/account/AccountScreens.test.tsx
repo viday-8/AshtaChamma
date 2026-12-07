@@ -18,7 +18,7 @@ vi.mock('../admin/session', async (importOriginal) => {
 });
 
 import { AccountMenu } from '../ui/AccountMenu';
-import { ProfileScreen } from './AccountScreens';
+import { ProfileScreen, SignInScreen } from './AccountScreens';
 
 const base: Account = { id: 'u1', role: 'user', displayName: 'Asha', avatar: null, contactEmail: null, googleEmail: null, loginName: 'asha', createdAt: 1 };
 
@@ -61,5 +61,21 @@ describe('Admin-only things', () => {
     render(<AccountMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Account and feedback' }));
     expect(screen.getByRole('button', { name: 'Analytics' })).toBeInTheDocument();
+  });
+});
+
+describe('Creating an account', () => {
+  it('needs a real email address before the button works', () => {
+    render(<SignInScreen onBack={() => {}} onDone={() => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Create an account' }));
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'asha1' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password-1' } });
+    const create = screen.getByRole('button', { name: 'Create account' });
+    expect(create).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'not-an-email' } });
+    expect(create).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'asha@gmail.com' } });
+    expect(create).toBeEnabled();
+    expect(screen.getByText(/never spam/i)).toBeInTheDocument();
   });
 });

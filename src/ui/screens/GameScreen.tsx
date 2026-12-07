@@ -5,12 +5,12 @@ import { normaliseTurns } from '../../game/coords';
 import { Board, coinPoint, type BoardSeat } from '../Board';
 import { rotatePoint } from '../boardGeometry';
 import type { GameTransport, RoomUpdate } from '../../net/transport';
-import { applyFeedbackSettings, play as playSound } from '../sound';
+import { applyFeedbackSettings, play as playSound, playClip, preloadClips } from '../sound';
 import { t } from '../../i18n';
 import { openFeedback } from '../FeedbackDialog';
 import { GameSettingsSheet } from '../GameSettingsSheet';
 import { MenuItem } from '../MenuItems';
-import { track } from '../../diagnostics/analytics';
+import { startPlayTimer, track } from '../../diagnostics/analytics';
 import { recordFinishedGame } from '../../account/account';
 import { formatClock, gameElapsedMs, gameSeconds } from '../../game/gameClock';
 import { anonymiseLine, describeGame, describeOptions, describeSituation, recordStep, setClockProvider, setSnapshotProvider } from '../../diagnostics/stepLog';
@@ -32,6 +32,8 @@ import { usedThrows } from '../../game/turnSequence';
 import { commentate } from '../../game/commentary';
 import { Replay, recordFrame, type ReplayFrame } from '../Replay';
 import { gameAwards } from '../../game/awards';
+import { BADGES, badgesOfSeat, isRevengeKill } from '../../game/badges';
+import { notify } from '../toastBus';
 import { GameOverScreen } from '../GameOverScreen';
 import { usePresenceBeat } from '../../net/presence';
 import { AttackFx, ReactionBadges, ReactionTray } from '../Reactions';
@@ -75,6 +77,8 @@ interface KillEvent {
   id: number;
   seat: number;
   streak: number;
+  /** A revenge kill: the victim had killed more of the killer's coins than the killer had of theirs. */
+  revenge: boolean;
   /** The killed coin as it was on the track, before the kill. */
   victim: Coin;
   /** waiting: the killer's coin is still walking. pop: the word is on screen. walk: the victim walks home. */
@@ -97,6 +101,8 @@ const MAX_SEQUENCE_SHOWN = 6;
 const MAX_SEQUENCE_SHOWN_SIDE = 3;
 /** Time from a throw until the seeds have landed, bounced and reached the tray. */
 const SETTLE_MS = 2400;
+/** Seconds from a throw until the seeds hit the ground (the clatter is timed to it). */
+const SEEDS_LAND_S = 1.82;
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' &&
@@ -211,6 +217,10 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
 
   /** The newest state from the game. Actions and saves always use this one. */
   const liveState: GameState | null = update?.state ?? null;
+  const liveStateRef = useRef(liveState);
+  liveStateRef.current = liveState;
+  // Get the voice clips ready, so one plays the moment it is needed.
+  useEffect(() => preloadClips(), []);
   /** The throw whose seeds have finished settling. Until then, its number stays hidden. */
   const [settledThrowId, setSettledThrowId] = useState<number | null>(null);
   /** The board and numbers shown on screen. It lags behind while the seeds are in the air. */
@@ -525,14 +535,14 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
    * A kill. It starts when a state shows a new capture; the word appears only once the killer's
    * coin has reached the cell. Then the killed coin walks home from that cell.
    */
-  const prevSnapRef = useRef<{ captures: number[]; coins: Coin[] } | null>(null);
+  const prevSnapRef = useRef<{ captures: number[]; coins: Coin[]; kills?: number[][] } | null>(null);
   /** Kills by the same player in one turn, in a row: 1 is "Kill", 2 is "Double kill", and so on. */
   const streakRef = useRef<{ seat: number; turn: number; count: number } | null>(null);
   const killIdRef = useRef(0);
   useEffect(() => {
     if (!liveState) return;
     const prev = prevSnapRef.current;
-    prevSnapRef.current = { captures: liveState.captures, coins: liveState.coins };
+    prevSnapRef.current = { captures: liveState.captures, coins: liveState.coins, kills: liveState.kills };
     if (!prev) return;
     const killer = liveState.captures.findIndex((n, i) => n > (prev.captures[i] ?? 0));
     if (killer < 0) return;
@@ -545,7 +555,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     const count = last && last.seat === killer && last.turn === liveState.turnNumber ? last.count + 1 : 1;
     streakRef.current = { seat: killer, turn: liveState.turnNumber, count };
     killIdRef.current += 1;
-    setKill({ id: killIdRef.current, seat: killer, streak: count, victim, stage: 'waiting', x: 0, y: 0 });
+    setKill({ id: killIdRef.current, seat: killer, streak: count, revenge: isRevengeKill(prev.kills, killer, victim.seat), victim, stage: 'waiting', x: 0, y: 0 });
   }, [liveState]);
 
   // The killer's coin has arrived (no coin is walking): the word pops up on the cell.
@@ -606,6 +616,11 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     if (!transport.subscribeToReactions) return;
     return transport.subscribeToReactions((event) => {
       const r = event.reaction;
+      if (r.kind === 'voice') {
+        // The voice is heard from the side of the player who sent it (left or right of the middle).
+        const side = liveStateRef.current?.config.seats.find((x) => x.seat === event.seat)?.side;
+        playClip(r.clip, side === 'left' ? -0.7 : side === 'right' ? 0.7 : 0);
+      }
       if (r.kind === 'attack') {
         setFlights((list) => [...list, { id: event.id, from: event.seat, to: r.target, kind: r.attack }]);
         return;
@@ -689,12 +704,35 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
     }
   }, [liveState?.version]);
 
+  // A short message when someone earns a badge (not for badges already earned when the game was opened).
+  const badgesSeen = useRef<number | null>(null);
+  const shownBadges = state?.badges ?? [];
+  useEffect(() => {
+    if (!state) return;
+    if (badgesSeen.current === null) {
+      badgesSeen.current = shownBadges.length;
+      return;
+    }
+    for (const b of shownBadges.slice(badgesSeen.current)) {
+      const who = state.config.seats.find((x) => x.seat === b.seat)?.name ?? `Seat ${b.seat + 1}`;
+      notify(`⭐ ${who}: ${t(BADGES[b.id].title)}`, 'info');
+    }
+    badgesSeen.current = shownBadges.length;
+  }, [shownBadges.length]);
+
+  // Time spent in a game (for the player's own play time in the dashboard): runs while a game is being played.
+  const playing = !!liveState && liveState.phase !== 'GAME_OVER';
+  useEffect(() => (playing ? startPlayTimer() : undefined), [playing]);
+
   useGameSounds({
     state,
     mode,
     mySeat,
     animIndex: anim ? anim.index : null,
-    killId: kill ? kill.id : null,
+    // The kill sounds once the killer's coin has landed on the cell, not while it is still walking there.
+    killId: kill && kill.stage !== 'waiting' ? kill.id : null,
+    killClip: kill ? (kill.revenge ? 'revenge' : kill.streak >= 3 ? 'triple' : kill.streak === 2 ? 'double' : 'kill') : undefined,
+    throwSound: liveThrow && liveThrowId !== null ? { id: liveThrowId, delay: liveThrow.faces && !prefersReducedMotion() ? SEEDS_LAND_S : 0 } : null,
     badgeId: badges.length ? badges[badges.length - 1].id : null,
     flightId: flights.length ? flights[flights.length - 1].id : null,
   });
@@ -1197,7 +1235,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
       {kill && kill.stage === 'pop' && (
         <KillFx
           key={kill.id}
-          word={killWord(kill.streak)}
+          word={killWord(kill.streak, kill.revenge)}
           x={kill.x}
           y={kill.y}
           targetSeat={kill.victim.seat}
@@ -1253,6 +1291,7 @@ export function GameScreen({ transport, mode, mySeat, settings, inviteLink, onHo
               color: SEAT_COLORS[seat],
               centre: countsFor(state.coins, seat).finished,
               kills: state.captures[seat] ?? 0,
+              badges: badgesOfSeat(state, seat),
             };
           })}
           awards={gameAwards(state)}

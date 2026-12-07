@@ -4,7 +4,8 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
-  base: './',
+  // Absolute, so pages like /team-up/choose find their files (every screen has its own address).
+  base: '/',
   test: {
     environment: 'jsdom',
     globals: true,

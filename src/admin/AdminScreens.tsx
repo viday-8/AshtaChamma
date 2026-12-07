@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ItemStatus, PlayerSummary, StoredReport, StoredSuggestion, Summary } from '../net/telemetryTypes';
+import type { ItemStatus, PlayerDetail, PlayerSummary, Reporter, StoredReport, StoredSuggestion, Summary } from '../net/telemetryTypes';
 import { dayText, windowFor, type Preset } from './dateRange';
 import type { HistoryItem } from '../net/accountTypes';
 import { formatClock } from '../game/gameClock';
@@ -20,15 +20,31 @@ const PRESETS: { id: Preset; label: string }[] = [
   { id: 'custom', label: 'Pick dates' },
 ];
 const REFRESH_MS = 30_000;
+/** How finely the graphs are drawn. "Auto" lets the server choose; the rest are minutes per point. */
+const STEPS: { id: number; label: string }[] = [
+  { id: 0, label: 'Auto' },
+  { id: 1, label: '1 min' },
+  { id: 5, label: '5 min' },
+  { id: 15, label: '15 min' },
+  { id: 60, label: 'Hour' },
+  { id: 1440, label: 'Day' },
+];
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
-/** An hour as "14:00" (with the date when the window is longer than a day), or a day as "6/12". */
+/** A step as "14:05" (with the date when the window is longer than a day), "14:00" for hours, or a day as "6/12". */
 function timeLabel(ts: number, bucketMs: number, withDate: boolean): string {
   const d = new Date(ts);
   const day = `${d.getDate()}/${d.getMonth() + 1}`;
   if (bucketMs >= 24 * 3_600_000) return day;
-  return withDate ? `${day} ${pad2(d.getHours())}:00` : `${pad2(d.getHours())}:00`;
+  const clock = bucketMs < 3_600_000 ? `${pad2(d.getHours())}:${pad2(d.getMinutes())}` : `${pad2(d.getHours())}:00`;
+  return withDate ? `${day} ${clock}` : clock;
+}
+
+function stepName(bucketMs: number): string {
+  if (bucketMs >= 24 * 3_600_000) return t('day by day');
+  if (bucketMs >= 3_600_000) return bucketMs === 3_600_000 ? t('hour by hour') : t('{n} hours at a time', { n: bucketMs / 3_600_000 });
+  return bucketMs === 60_000 ? t('minute by minute') : t('{n} minutes at a time', { n: bucketMs / 60_000 });
 }
 
 function entries(map: Record<string, number>): { label: string; value: number }[] {
@@ -77,6 +93,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
   const admin = useAdminSession();
   const [tab, setTab] = useState<Tab>('overview');
   const [preset, setPreset] = useState<Preset>('7d');
+  const [step, setStep] = useState(0);
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [summary, setSummary] = useState<Summary | null>(null);
   const [players, setPlayers] = useState<PlayerSummary[]>([]);
@@ -87,7 +104,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
 
   const load = useCallback(async () => {
     const [s, r, g, pl] = await Promise.all([
-      adminFetch<Summary>('/api/admin/summary', { body: { ...(windowFor(preset, custom, Date.now()) ?? windowFor('7d', custom, Date.now())), tz: new Date().getTimezoneOffset() } }),
+      adminFetch<Summary>('/api/admin/summary', { body: { ...(windowFor(preset, custom, Date.now()) ?? windowFor('7d', custom, Date.now())), tz: new Date().getTimezoneOffset(), ...(step ? { bucket: step } : {}) } }),
       adminFetch<StoredReport[]>('/api/admin/reports'),
       adminFetch<StoredSuggestion[]>('/api/admin/suggestions'),
       adminFetch<PlayerSummary[]>('/api/admin/players'),
@@ -99,7 +116,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
     const failed = [s, r, g].find((x) => !x.ok);
     setError(failed && !failed.ok ? failed.error : null);
     if (s.ok) setLoadedAt(Date.now());
-  }, [preset, custom]);
+  }, [preset, custom, step]);
 
   useEffect(() => {
     void load();
@@ -158,6 +175,16 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
         </div>
       </div>
 
+      {tab === 'overview' && (
+        <div className="adm-filter adm-steps" role="group" aria-label={t('Graph detail')}>
+          <span className="muted small">{t('Graph detail')}</span>
+          {STEPS.map((x) => (
+            <button key={x.id} type="button" className={step === x.id ? 'is-on' : ''} aria-pressed={step === x.id} onClick={() => setStep(x.id)}>
+              {t(x.label)}
+            </button>
+          ))}
+        </div>
+      )}
       {preset === 'custom' && (
         <div className="adm-dates">
           <label>
@@ -173,7 +200,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
       )}
       {summary && (
         <p className="adm-window muted small">
-          {new Date(summary.from).toLocaleString()} → {new Date(summary.to).toLocaleString()} · {summary.bucketMs >= 24 * 3_600_000 ? t('day by day') : t('hour by hour')}
+          {new Date(summary.from).toLocaleString()} → {new Date(summary.to).toLocaleString()} · {stepName(summary.bucketMs)}
         </p>
       )}
 
@@ -208,6 +235,7 @@ function Overview({ summary, onPlayers }: { summary: Summary; onPlayers: () => v
           onClick={onPlayers}
         />
         <Kpi label={t('Guests')} value={summary.guests.total} hint={t('{n} active in this range', { n: summary.guests.inRange })} />
+        <Kpi label={t('Time played')} value={duration(summary.totals.playSeconds)} hint={t('all players, in this range')} />
         <Kpi label={t('Avg game time')} value={summary.avgSecondsPerGame === null ? '—' : formatClock(summary.avgSecondsPerGame * 1000)} />
         <Kpi label={t('People')} value={summary.totals.visitors} hint={t('unique devices · {a} new · {b} returning', { a: summary.totals.newVisitors, b: summary.totals.returningVisitors })} />
         <Kpi label={t('Visits')} value={summary.totals.sessions} hint={t('each opened tab counts once')} />
@@ -231,6 +259,14 @@ function Overview({ summary, onPlayers }: { summary: Summary; onPlayers: () => v
           <span><i style={{ background: CHART_COLORS[2] }} /> {t('Games')}</span>
           <span><i style={{ background: CHART_COLORS[3] }} /> {t('Errors')}</span>
         </p>
+      </Card>
+
+      <Card title={t('Time spent playing')} wide>
+        <LineChart
+          labels={labels}
+          series={[{ name: t('Minutes played'), color: CHART_COLORS[1], values: summary.series.map((b) => Math.round((b.playSeconds / 60) * 10) / 10) }]}
+        />
+        <p className="muted small">{t('Minutes of play in each step, from everyone. Pick a finer step above to see the ups and downs.')}</p>
       </Card>
 
       <Card title={t('When people arrive (by hour of the day)')} wide>
@@ -335,7 +371,7 @@ function Reports({ reports, onStatus }: { reports: StoredReport[]; onStatus: (id
             <button type="button" className="adm-item-head" aria-expanded={openId === r.id} onClick={() => setOpenId(openId === r.id ? null : r.id)}>
               <span className="adm-item-title">#{r.id} · {r.issue.slice(0, 90)}{r.issue.length > 90 ? '…' : ''}</span>
               <small>
-                {new Date(r.ts).toLocaleString()} · {String(r.env.screen ?? '')} · {String(r.env.device ?? '')} · {r.steps.length} {t('steps')}
+                <ByTag by={r.by} /> · {new Date(r.ts).toLocaleString()} · {String(r.env.screen ?? '')} · {String(r.env.device ?? '')} · {r.steps.length} {t('steps')}
               </small>
             </button>
             {openId === r.id && (
@@ -412,7 +448,7 @@ function Suggestions({ items, onStatus }: { items: StoredSuggestion[]; onStatus:
               <p className="adm-issue">{s.text}</p>
               <div className="adm-item-actions">
                 <small>
-                  {new Date(s.ts).toLocaleString()} · {t(CATEGORY_LABELS[s.category] ?? s.category)}
+                  <ByTag by={s.by} /> · {new Date(s.ts).toLocaleString()} · {t(CATEGORY_LABELS[s.category] ?? s.category)}
                 </small>
                 <StatusButtons status={s.status} onStatus={(st) => onStatus(s.id, st)} />
               </div>
@@ -471,6 +507,80 @@ function PlayerHistory({ id }: { id: string }) {
   );
 }
 
+/** Who raised a report or suggestion: the name they signed in with, or a "Guest user" tag. */
+function ByTag({ by }: { by?: Reporter }) {
+  return by ? (
+    <span className="adm-by is-user" title={by.id}>
+      👤 {by.name}
+    </span>
+  ) : (
+    <span className="adm-by is-guest">{t('Guest user')}</span>
+  );
+}
+
+/** One signed-in player: the few numbers that matter, a small graph of their play, and what they reported. */
+function PlayerDetailView({ id }: { id: string }) {
+  const [d, setD] = useState<PlayerDetail | null | 'failed'>(null);
+  useEffect(() => {
+    let alive = true;
+    void adminFetch<PlayerDetail>(`/api/admin/player?id=${encodeURIComponent(id)}&tz=${new Date().getTimezoneOffset()}`).then((r) => {
+      if (alive) setD(r.ok ? r.data : 'failed');
+    });
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  if (d === null) return <p className="muted">{t('Loading…')}</p>;
+  if (d === 'failed') return <p className="muted">{t('Could not load this player.')}</p>;
+  return (
+    <>
+      <div className="adm-kpis adm-kpis-small">
+        <Kpi label={t('Time played')} value={duration(d.playSeconds)} />
+        <Kpi label={t('Games started')} value={d.gamesStarted} hint={t('{n} finished', { n: d.gamesFinished })} />
+        <Kpi label={t('Visits')} value={d.visits} hint={t('last 90 days')} />
+        <Kpi label={t('Last seen')} value={d.lastSeenAt ? new Date(d.lastSeenAt).toLocaleDateString() : '—'} />
+      </div>
+      <p className="muted small">
+        {d.emails.length > 0 ? d.emails.join(' · ') : t('No email on this account')} · {t('joined {when}', { when: new Date(d.createdAt).toLocaleDateString() })}
+      </p>
+      <h3>{t('Minutes played, last 30 days')}</h3>
+      <LineChart
+        height={130}
+        labels={d.days.map((x) => `${new Date(x.t).getDate()}/${new Date(x.t).getMonth() + 1}`)}
+        series={[{ name: t('Minutes played'), color: CHART_COLORS[1], values: d.days.map((x) => Math.round((x.playSeconds / 60) * 10) / 10) }]}
+      />
+      <h3>{t('Bug reports ({n})', { n: d.reports.length })}</h3>
+      {d.reports.length === 0 ? (
+        <p className="muted small">{t('None.')}</p>
+      ) : (
+        <ul className="adm-mini">
+          {d.reports.map((r) => (
+            <li key={r.id}>
+              <b>#{r.id}</b> {r.issue.slice(0, 140)}
+              <small> · {new Date(r.ts).toLocaleString()} · {t(STATUS_LABEL[r.status])}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h3>{t('Suggestions ({n})', { n: d.suggestions.length })}</h3>
+      {d.suggestions.length === 0 ? (
+        <p className="muted small">{t('None.')}</p>
+      ) : (
+        <ul className="adm-mini">
+          {d.suggestions.map((x) => (
+            <li key={x.id}>
+              {x.text.slice(0, 200)}
+              <small> · {new Date(x.ts).toLocaleString()} · {t(STATUS_LABEL[x.status])}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+      <h3>{t('Game history')}</h3>
+      <PlayerHistory id={id} />
+    </>
+  );
+}
+
 function Players({ players, guests }: { players: PlayerSummary[]; guests: number | null }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<PlayerSort>('newest');
@@ -479,10 +589,10 @@ function Players({ players, guests }: { players: PlayerSummary[]; guests: number
   const shown = players
     .filter((p) => !q || p.displayName.toLowerCase().includes(q) || p.loginName.toLowerCase().includes(q))
     .sort((a, b) =>
-      sort === 'games' ? b.gamesPlayed - a.gamesPlayed : sort === 'time' ? b.totalSeconds - a.totalSeconds : sort === 'recent' ? (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0) : b.createdAt - a.createdAt,
+      sort === 'games' ? b.gamesPlayed - a.gamesPlayed : sort === 'time' ? b.playSeconds - a.playSeconds : sort === 'recent' ? (b.lastSeenAt ?? b.lastPlayedAt ?? 0) - (a.lastSeenAt ?? a.lastPlayedAt ?? 0) : b.createdAt - a.createdAt,
     );
   const totalGames = players.reduce((n, p) => n + p.gamesPlayed, 0);
-  const totalSeconds = players.reduce((n, p) => n + p.totalSeconds, 0);
+  const totalSeconds = players.reduce((n, p) => n + p.playSeconds, 0);
   return (
     <Card title={t('Registered players')} wide>
       <p className="muted small">
@@ -508,14 +618,13 @@ function Players({ players, guests }: { players: PlayerSummary[]; guests: number
                 {p.displayName} <small>@{p.loginName} · {p.method === 'google' ? 'Google' : t('username')}</small>
               </span>
               <small>
-                {t(p.gamesPlayed === 1 ? '{n} game' : '{n} games', { n: p.gamesPlayed })} · {duration(p.totalSeconds)} · {t('joined {when}', { when: new Date(p.createdAt).toLocaleDateString() })}
-                {p.lastPlayedAt ? ` · ${t('last played {when}', { when: new Date(p.lastPlayedAt).toLocaleDateString() })}` : ''}
+                {p.emails[0] ?? t('no email')} · {t(p.gamesPlayed === 1 ? '{n} game' : '{n} games', { n: p.gamesPlayed })} · {duration(p.playSeconds)} · {t('joined {when}', { when: new Date(p.createdAt).toLocaleDateString() })}
+                {p.lastSeenAt ? ` · ${t('last seen {when}', { when: new Date(p.lastSeenAt).toLocaleDateString() })}` : ''}
               </small>
             </button>
             {openId === p.id && (
               <div className="adm-item-body">
-                <h3>{t('Game history')}</h3>
-                <PlayerHistory id={p.id} />
+                <PlayerDetailView id={p.id} />
               </div>
             )}
           </li>

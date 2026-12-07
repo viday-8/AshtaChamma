@@ -1,7 +1,7 @@
 import { API_BASE } from '../net/apiBase';
 import type { BugReport, EventValue, SuggestionCategory } from '../net/telemetryTypes';
 import { getLanguage } from '../i18n';
-import { deviceKind } from './analytics';
+import { deviceKind, signedInHeaders } from './analytics';
 import { currentClock, currentSnapshot, lastSteps, REPORT_STEPS } from './stepLog';
 
 /** Where the person is, so a report says which screen it came from. Set by the App and the game screen. */
@@ -41,7 +41,7 @@ export type SendResult = { ok: true } | { ok: false; error: string };
 
 async function post(path: string, body: unknown): Promise<SendResult> {
   try {
-    const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: signedInHeaders(), body: JSON.stringify(body) });
     if (res.ok) return { ok: true };
     const detail = (await res.json().catch(() => null)) as { error?: string } | null;
     return { ok: false, error: detail?.error ?? 'The server could not take that. Please try again.' };

@@ -154,7 +154,6 @@ export function HomeScreen(props: {
           <span className="icon-svg">{Icon.rules}</span>
         </button>
         {/* Desktop and tablet: the rest of the buttons sit in the bar, as normal buttons */}
-        <button type="button" className="text-btn desktop-only" onClick={props.onGuide}>How to play</button>
         <button type="button" className="text-btn desktop-only" onClick={props.onPreview}>Board and routes</button>
         <button type="button" className="text-btn desktop-only" onClick={props.onAbout}>About</button>
         {/* The account menu has its own icon on wide screens; on phones its entries are in the burger menu */}

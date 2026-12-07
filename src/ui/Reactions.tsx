@@ -1,8 +1,19 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { ATTACKS, EMOJI_REACTIONS, PHRASES, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
+import { ATTACKS, EMOJI_REACTIONS, PHRASES, VOICE_CLIPS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
 import { THROW_VALUES } from '../game/seedEngine';
 import { t } from '../i18n';
+
+/** A clean speaker with sound waves: the voice button's icon. */
+export function SpeakerIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" stroke="none" />
+      <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
+      <path d="M18.2 6.5a8 8 0 0 1 0 11" />
+    </svg>
+  );
+}
 
 /** The reactions button on a name card, and the panel it opens: emoji, a number needed, and attacks. */
 export function ReactionTray({
@@ -19,6 +30,7 @@ export function ReactionTray({
   direct?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   // In fullscreen only the fullscreen element is drawn, so the panel must open inside it, not in the page body.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -26,19 +38,49 @@ export function ReactionTray({
     return () => document.removeEventListener('fullscreenchange', redraw);
   }, []);
   useEffect(() => {
-    if (!open) return;
+    if (!open && !voiceOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        setVoiceOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, [open, voiceOpen]);
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
     <div className="reaction-tray" onClick={stop}>
-      <button type="button" className="reaction-toggle" aria-label="Reactions" aria-expanded={open} title="Send a reaction" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="reaction-toggle" aria-label="Reactions" aria-expanded={open} title="Send a reaction" onClick={() => { setVoiceOpen(false); setOpen((o) => !o); }}>
         {t('React')}
       </button>
+      <button type="button" className="voice-toggle" aria-label={t('Voice reactions')} aria-expanded={voiceOpen} title={t('Voice reactions')} onClick={() => { setOpen(false); setVoiceOpen((o) => !o); }}>
+        <SpeakerIcon />
+      </button>
+      {voiceOpen &&
+        createPortal(
+          <div className="reaction-scrim" onClick={() => setVoiceOpen(false)}>
+            <div className="reaction-panel voice-panel" role="group" aria-label={t('Voice reactions')} onClick={(e) => e.stopPropagation()}>
+              <div className="voice-list">
+                {VOICE_CLIPS.map((clip) => (
+                  <button
+                    key={clip.id}
+                    type="button"
+                    className="voice-clip"
+                    onClick={() => {
+                      onSend({ kind: 'voice', clip: clip.id });
+                      setVoiceOpen(false);
+                    }}
+                  >
+                    <SpeakerIcon size={16} />
+                    <span>{t(clip.label)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>,
+          document.fullscreenElement ?? document.body,
+        )}
       {open &&
         createPortal(
           <>
@@ -99,6 +141,15 @@ export function ReactionBadges({ items }: { items: ReactionEvent[] }) {
         if (r.kind === 'need') return <span key={item.id} className="rx-need">{t('I need {n}', { n: r.value })}</span>;
         if (r.kind === 'phrase') return <span key={item.id} className="rx-phrase">{t(PHRASES[r.index] ?? '')}</span>;
         if (r.kind === 'emoji') return <span key={item.id} className="rx-emoji">{r.emoji}</span>;
+        if (r.kind === 'voice') {
+          // Shows who is speaking, and what they said, on their own name.
+          const label = VOICE_CLIPS.find((c) => c.id === r.clip)?.label ?? '';
+          return (
+            <span key={item.id} className="rx-voice">
+              <SpeakerIcon size={14} /> {t(label)}
+            </span>
+          );
+        }
         return <span key={item.id} className="rx-emoji">{attackIcon(r.attack)}</span>;
       })}
     </div>

@@ -127,7 +127,7 @@ export function ThrowField({ seeds, value, kind, viewBox }: ThrowFieldProps) {
   }, []);
 
   const brightCount = seeds.filter((s) => s.bright).length;
-  // Shadows under seeds in the air, to make the height read.
+  // No shadows under the seeds: they only made the seeds look blurry and faded.
   return (
     <svg
       viewBox={viewBox ?? `0 0 ${VIEW} ${VIEW}`}
@@ -148,23 +148,6 @@ export function ThrowField({ seeds, value, kind, viewBox }: ThrowFieldProps) {
           <stop offset="100%" stopColor="#d7bb7a" />
         </radialGradient>
       </defs>
-
-      {seeds.map((s, i) => {
-        const st = seedState(s, t);
-        const height = Math.max(0, s.landY - st.y);
-        const inAir = t - s.delayMs < FLIGHT_MS && t >= s.delayMs;
-        return inAir ? (
-          <ellipse
-            key={`shadow-${i}`}
-            cx={s.landX}
-            cy={s.landY}
-            rx={s.rx * 0.9}
-            ry={s.ry * 0.5}
-            fill="#000"
-            opacity={Math.min(0.3, height / 260)}
-          />
-        ) : null;
-      })}
 
       {seeds.map((s, i) => (
         <Seed key={i} s={s} t={t} />

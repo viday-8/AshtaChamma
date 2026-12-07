@@ -129,7 +129,8 @@ export function SignInScreen({ onBack, onDone }: { onBack: () => void; onDone: (
   const [error, setError] = useState<string | null>(null);
   const creating = tab === 'create';
 
-  const ready = !!username.trim() && !!password && (!creating || password.length >= 8);
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const ready = !!username.trim() && !!password && (!creating || (password.length >= 8 && emailOk));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,7 +172,10 @@ export function SignInScreen({ onBack, onDone }: { onBack: () => void; onDone: (
           <input className="online-name-input" aria-label={t('Username')} placeholder={t('Username')} value={username} maxLength={80} autoComplete="username" autoCapitalize="none" onChange={(e) => setUsername(e.target.value)} />
           <PasswordField label={t('Password')} placeholder={creating ? t('Password (at least 8 characters)') : t('Password')} value={password} autoComplete={creating ? 'new-password' : 'current-password'} onChange={setPassword} />
           {creating && (
-            <input className="online-name-input" type="email" inputMode="email" aria-label={t('Email (optional)')} placeholder={t('Email (optional)')} value={email} maxLength={120} autoComplete="email" onChange={(e) => setEmail(e.target.value)} />
+            <>
+              <input className="online-name-input" type="email" inputMode="email" required aria-label={t('Email')} placeholder={t('Email')} value={email} maxLength={120} autoComplete="email" onChange={(e) => setEmail(e.target.value)} />
+              <small className="muted">{t('We keep your email only to reach you about your account. We never spam.')}</small>
+            </>
           )}
           <button type="submit" className="online-primary" disabled={busy || !ready}>
             {busy ? (creating ? t('Creating…') : t('Logging in…')) : creating ? t('Create account') : t('Sign in')}
@@ -301,7 +305,7 @@ export function ProfileScreen({ onBack, onAnalytics, onSignedOut }: { onBack: ()
         {!account.googleEmail && <GoogleButton mode="link" label={t('Link Google')} />}
 
         <label className="profile-field">
-          <span>{t('Contact email (optional)')}</span>
+          <span>{account.googleEmail ? t('Contact email (optional)') : t('Contact email')}</span>
           <input className="online-name-input" type="email" inputMode="email" value={contact} maxLength={120} autoComplete="email" onChange={(e) => setContact(e.target.value)} />
         </label>
 

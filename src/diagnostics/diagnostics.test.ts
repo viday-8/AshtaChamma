@@ -2,7 +2,7 @@ import { makeGame } from '../game/fixtures';
 import { legalOptions } from '../game/movementEngine';
 import { reportToMarkdown } from '../admin/reportMarkdown';
 import { buildReport } from './report';
-import { anonymiseLine, clearSteps, describeGame, describeOptions, lastSteps, recordStep, setClockProvider, setSnapshotProvider } from './stepLog';
+import { anonymiseLine, clearSteps, describeGame, describeOptions, describePositions, describeSituation, lastSteps, recordStep, setClockProvider, setSnapshotProvider } from './stepLog';
 
 beforeEach(() => {
   clearSteps();
@@ -34,6 +34,19 @@ describe('Describing the game for a report', () => {
     expect(text).not.toContain('Ravi');
     expect(text).toContain('Seat 1 threw 6');
     expect(anonymiseLine('Ravi throws again.', named)).toBe('Seat 2 throws again.');
+  });
+
+  it('says which box every coin is in, with its step number', () => {
+    const game = makeGame({ total: 2, humans: 2 });
+    const coins = game.coins.map((c) => (c.id === 's0-c0' ? { ...c, state: 'ON_BOARD' as const, pathIndex: 3 } : c.id === 's0-c1' ? { ...c, state: 'FINISHED' as const, pathIndex: 48 } : c));
+    const state = { ...game, coins };
+    const text = describePositions(state);
+    expect(text).toMatch(/Seat 1 \[[a-z]+\]: coin 1 [A-G][1-7] \(step 3\), coin 2 centre, coin 3 home/);
+    expect(text).toContain('Seat 2');
+    expect(describeSituation(state)).toContain('Coins: Seat 1');
+    const json = JSON.parse(describeGame(state));
+    expect(Object.values(json.boxes).flat()).toContain('Seat 1 coin 1');
+    expect(json.players[0].coins['coin 1']).toMatch(/\(step 3\)/);
   });
 
   it('lists the legal options in plain words', () => {

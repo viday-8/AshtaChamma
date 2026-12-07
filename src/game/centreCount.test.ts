@@ -42,15 +42,14 @@ describe('The last coin near the centre counts every box', () => {
     expect(r.state.log.some((l) => /3 has no move, so it is cancelled/.test(l.text))).toBe(true);
   });
 
-  it('a power throw that is too big is cancelled, and the player still gets the extra throw', () => {
-    const first = throwTest(lastCoinAt(44), 7);
-    expect(first.ok && first.state.phase).toBe('AWAIT_THROW');
-    if (!first.ok) return;
-    const second = applyAction(first.state, { type: 'THROW', seat: 0, source: { kind: 'test', value: 4 } });
-    expect(second.ok).toBe(true);
-    if (!second.ok) return;
-    // The 7 is cancelled and the 4 takes the last coin to the centre.
-    expect(second.state.coins.find((c) => c.id === 's0-c0')?.state).toBe('FINISHED');
+  it('a power throw that is too big is cancelled, and gives no extra throw either', () => {
+    const r = throwTest(lastCoinAt(44), 7);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.state.log.some((l) => /7 has no move, so it is cancelled/.test(l.text))).toBe(true);
+    expect(r.state.log.some((l) => /throws again/.test(l.text))).toBe(false);
+    expect(r.state.currentSeat).toBe(1);
+    expect(r.state.coins.find((c) => c.id === 's0-c0')?.pathIndex).toBe(44);
   });
 });
 
@@ -74,16 +73,12 @@ describe('With several coins near the centre, a number that fits none of them is
     expect(legalMovesFor(g, 0, 2)).toHaveLength(2); // the coin 2 away, or the other one a little closer
   });
 
-  it('a throw of 7 is cancelled by itself, and then the next throw can still be used', () => {
-    const first = throwTest(twoLeft(), 7);
-    expect(first.ok && first.state.phase).toBe('AWAIT_THROW'); // a power number: throw again
-    if (!first.ok) return;
-    const second = applyAction(first.state, { type: 'THROW', seat: 0, source: { kind: 'test', value: 3 } });
-    expect(second.ok).toBe(true);
-    if (!second.ok) return;
-    // Neither the 7 nor the 3 fits any coin: both are cancelled and the turn passes on
-    expect(second.state.currentSeat).toBe(1);
-    expect(second.state.log.filter((l) => /so it is cancelled/.test(l.text))).toHaveLength(2);
+  it('a throw of 7 that fits no coin is cancelled, with no extra throw, and the turn passes on', () => {
+    const r = throwTest(twoLeft(), 7);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.state.log.filter((l) => /so it is cancelled/.test(l.text))).toHaveLength(1);
+    expect(r.state.log.some((l) => /throws again/.test(l.text))).toBe(false);
+    expect(r.state.currentSeat).toBe(1);
   });
 });
-

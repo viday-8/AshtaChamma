@@ -9,7 +9,9 @@ compatibility_date = "2025-01-01"
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-# Files in dist/ are served directly. Any other path (the /api/* room calls) is handled by the Worker code.
+# Files in dist/ are served directly. Any other path goes to the Worker code: /api/* are the room, account and analytics
+# calls, and a page address like /rules or /settings opens the game (the Worker hands back index.html, and the game then
+# shows that screen), so refreshing any page stays on that page.
 
 # One Durable Object per room (PRD 11.3).
 [[durable_objects.bindings]]

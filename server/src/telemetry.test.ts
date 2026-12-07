@@ -1,4 +1,4 @@
-import { MemoryStore, summarize, validateEvent, validateReport, validateSuggestion } from './telemetry';
+import { MemoryStore, playerActivity, summarize, validateEvent, validateReport, validateSuggestion } from './telemetry';
 import type { StoredEvent } from '../../src/net/telemetryTypes';
 
 const HOUR = 3_600_000;
@@ -180,5 +180,118 @@ describe('Visits are counted once, and the window can be any day or span', () =>
     const hit = s.series.findIndex((b) => b.sessions === 1);
     expect(hit).toBe(3); // the 4th day of the span is 4 Dec in India
     expect(s.series[hit].t).toBe(fromLocalMidnight);
+  });
+});
+
+const ASHA = 'u_aaaaaaaaaaaaaaaaaaaaaaaa';
+const RAVI = 'u_bbbbbbbbbbbbbbbbbbbbbbbb';
+
+describe('Graphs in minutes', () => {
+  const store = new MemoryStore();
+  const start = Date.UTC(2026, 11, 6, 9, 0, 0);
+  store.addEvent(ev({ type: 'play_time', ts: start + 2 * 60_000, data: { seconds: 30 } }));
+  store.addEvent(ev({ type: 'play_time', ts: start + 2 * 60_000 + 20_000, data: { seconds: 30 } }));
+  store.addEvent(ev({ type: 'play_time', ts: start + 7 * 60_000, data: { seconds: 45 } }));
+
+  it('can show minute by minute, with the play time in the right minutes', () => {
+    const s = summarize(store, { from: start, to: start + HOUR }, NOW, 0, null, 1);
+    expect(s.bucketMs).toBe(60_000);
+    expect(s.series).toHaveLength(60);
+    expect(s.series[2].playSeconds).toBe(60);
+    expect(s.series[7].playSeconds).toBe(45);
+    expect(s.totals.playSeconds).toBe(105);
+  });
+
+  it('shows five minutes at a time when asked', () => {
+    const s = summarize(store, { from: start, to: start + HOUR }, NOW, 0, null, 5);
+    expect(s.series).toHaveLength(12);
+    expect(s.series[0].playSeconds).toBe(60);
+    expect(s.series[1].playSeconds).toBe(45);
+  });
+
+  it('never draws more than about 1500 points: a month in minutes is made coarser', () => {
+    const s = summarize(store, '30d', NOW, 0, null, 1);
+    expect(s.series.length).toBeLessThanOrEqual(1500);
+    expect(s.bucketMs).toBeGreaterThan(60_000);
+  });
+
+  it('ignores a step size that is not on the list', () => {
+    expect(summarize(store, { from: start, to: start + HOUR }, NOW, 0, null, 7).bucketMs).toBe(HOUR);
+  });
+});
+
+describe('One signed-in player', () => {
+  const store = new MemoryStore();
+  store.addEvent(ev({ type: 'session_start', account: ASHA, session: 'session-a1', ts: NOW - 2 * HOUR }));
+  store.addEvent(ev({ type: 'game_start', account: ASHA, session: 'session-a1', ts: NOW - 2 * HOUR + 1000 }));
+  for (let i = 0; i < 4; i++) store.addEvent(ev({ type: 'play_time', account: ASHA, session: 'session-a1', ts: NOW - 2 * HOUR + i * 30_000, data: { seconds: 30 } }));
+  store.addEvent(ev({ type: 'game_over', account: ASHA, session: 'session-a1', ts: NOW - HOUR }));
+  store.addEvent(ev({ type: 'play_time', account: RAVI, session: 'session-r1', ts: NOW - HOUR, data: { seconds: 30 } }));
+  store.addReport({ issue: 'The coin did not move', steps: [], env: {} }, NOW - HOUR, { id: ASHA, name: 'asha' });
+  store.addReport({ issue: 'A guest saw this', steps: [], env: {} }, NOW - HOUR);
+  store.addSuggestion({ text: 'More colours please', category: 'design' }, NOW - HOUR, { id: ASHA, name: 'asha' });
+
+  it('counts only their own play time, games and visits', () => {
+    const a = playerActivity(store, ASHA, NOW, 0);
+    expect(a).toMatchObject({ playSeconds: 120, gamesStarted: 1, gamesFinished: 1, visits: 1 });
+    expect(a.days).toHaveLength(30);
+    expect(a.days[29].playSeconds).toBe(120);
+    expect(playerActivity(store, RAVI, NOW, 0).playSeconds).toBe(30);
+  });
+
+  it('shows only the reports and suggestions they raised; a guest has none attached', () => {
+    const a = playerActivity(store, ASHA, NOW, 0);
+    expect(a.reports.map((r) => r.issue)).toEqual(['The coin did not move']);
+    expect(a.reports[0].by).toEqual({ id: ASHA, name: 'asha' });
+    expect(a.suggestions).toHaveLength(1);
+    expect(store.reports().find((r) => r.issue === 'A guest saw this')?.by).toBeUndefined();
+    expect(playerActivity(store, RAVI, NOW, 0).reports).toHaveLength(0);
+  });
+
+  it('a stranger with no history has empty totals', () => {
+    expect(playerActivity(store, 'u_cccccccccccccccccccccccc', NOW, 0)).toMatchObject({ playSeconds: 0, firstSeenAt: null, visits: 0 });
+  });
+});
+
+describe('The owner\'s own devices', () => {
+  const store = new MemoryStore();
+  // A real visitor, and the owner's laptop (seen as a guest first, then signed in as the owner).
+  store.addEvent(ev({ type: 'session_start', visitor: 'visitor-real-01', session: 'session-real-01' }));
+  store.addEvent(ev({ type: 'game_start', visitor: 'visitor-real-01', session: 'session-real-01', data: { mode: 'local' } }));
+  store.addEvent(ev({ type: 'session_start', visitor: 'visitor-owner-01', session: 'session-owner-01' }));
+  store.addEvent(ev({ type: 'screen', visitor: 'visitor-owner-01', session: 'session-owner-01', data: { screen: 'admin' } }));
+  store.addEvent(ev({ type: 'game_start', visitor: 'visitor-owner-01', session: 'session-owner-01', data: { mode: 'online' } }));
+  store.addEvent(ev({ type: 'game_over', visitor: 'visitor-owner-01', session: 'session-owner-01', data: { turns: 30, seconds: 300 } }));
+  store.addEvent(ev({ type: 'play_time', visitor: 'visitor-owner-01', session: 'session-owner-01', data: { seconds: 30 } }));
+  store.markOwner('visitor-owner-01');
+
+  it('are not counted as people, visits, guests, devices or screens', () => {
+    const s = summarize(store, '24h', NOW, 0);
+    expect(s.totals.visitors).toBe(1);
+    expect(s.totals.sessions).toBe(1);
+    expect(s.guests.total).toBe(1);
+    expect(s.byScreen).toEqual({});
+  });
+
+  it('but their games, game time and play time are kept in the analytics', () => {
+    const s = summarize(store, '24h', NOW, 0);
+    expect(s.totals.games).toBe(2);
+    expect(s.totals.gamesFinished).toBe(1);
+    expect(s.avgSecondsPerGame).toBe(300);
+    expect(s.totals.playSeconds).toBe(30);
+    expect(s.byMode).toEqual({ local: 1, online: 1 });
+  });
+
+  it('are marked once, and their earlier visits can be counted to take back from the totals', () => {
+    expect(store.markOwner('visitor-owner-01')).toBe(false);
+    expect(store.sessionCount('visitor-owner-01')).toBe(1);
+    expect(store.owners().has('visitor-owner-01')).toBe(true);
+  });
+
+  it('a counter never goes below zero', () => {
+    const s = new MemoryStore();
+    s.bump('visits', 1);
+    s.bump('visits', -5);
+    expect(s.counter('visits')).toBe(0);
   });
 });

@@ -3,10 +3,11 @@ import { API_BASE } from '../net/apiBase';
 import type { AppEvent, EventType, EventValue } from '../net/telemetryTypes';
 
 /**
- * Anonymous usage counts for the admin dashboard: a visit started, a game started or finished, a
- * screen opened, an error. No names, chat or account details are ever sent. Turn it off in
- * Settings → "Share anonymous usage". Sending never gets in the way of the game: it is quiet and
- * gives up silently if the server cannot be reached.
+ * Usage counts for the admin dashboard: a visit started, a game started or finished, time spent in a
+ * game, a screen opened, an error. No names, chat or game details are ever sent. For a signed-in player
+ * the login token goes along, so the server can count that player's own play time (the app never says
+ * who it is: the server works it out from the token). Turn it off in Settings → "Share anonymous usage".
+ * Sending never gets in the way of the game: it is quiet and gives up silently if the server cannot be reached.
  */
 const VISITOR_KEY = 'chintapikkala.visitor';
 const SESSION_KEY = 'chintapikkala.session';
@@ -53,9 +54,15 @@ export function deviceKind(width: number = typeof window === 'undefined' ? 1280 
 }
 
 function canSend(): boolean {
-  // Tests send nothing. Neither does the admin: looking at the dashboard must not change its own numbers.
+  // Tests send nothing. The owner's events are sent too: the server leaves them out of the visitor numbers
+  // and keeps only their games and play time.
+  return enabled && import.meta.env.MODE !== 'test';
+}
+
+/** The request headers: the login token too, when someone (a player or the owner) is signed in. */
+export function signedInHeaders(): Record<string, string> {
   const who = getSession();
-  return enabled && import.meta.env.MODE !== 'test' && !(who && who.role !== 'user');
+  return who ? { 'content-type': 'application/json', authorization: `Bearer ${who.token}` } : { 'content-type': 'application/json' };
 }
 
 function flush(): void {
@@ -68,7 +75,7 @@ function flush(): void {
   try {
     void fetch(`${API_BASE}/api/events`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: signedInHeaders(),
       body: JSON.stringify(batch),
       keepalive: true,
     }).catch(() => {});
@@ -104,4 +111,42 @@ export function startSession(info: { lang: string; theme: string }): void {
     theme: info.theme,
     viewport: typeof window === 'undefined' ? '' : `${window.innerWidth}x${window.innerHeight}`,
   });
+}
+
+/**
+ * Counts the time spent in a game, while the page is showing (a hidden tab or a sleeping phone does not count),
+ * and reports it every 30 seconds and when the game is left. Returns the function that stops it.
+ */
+export function startPlayTimer(): () => void {
+  if (typeof document === 'undefined') return () => {};
+  let last = Date.now();
+  let pending = 0;
+  const tick = () => {
+    const now = Date.now();
+    const dt = Math.min(now - last, 15_000);
+    last = now;
+    if (!document.hidden) pending += dt;
+  };
+  const send = () => {
+    tick();
+    const seconds = Math.round(pending / 1000);
+    if (seconds >= 1) {
+      pending -= seconds * 1000;
+      track('play_time', { seconds });
+    }
+  };
+  const every = setInterval(() => {
+    tick();
+    if (pending >= 30_000) send();
+  }, 5000);
+  const leaving = () => {
+    send();
+    flush();
+  };
+  window.addEventListener('pagehide', leaving);
+  return () => {
+    clearInterval(every);
+    window.removeEventListener('pagehide', leaving);
+    send();
+  };
 }

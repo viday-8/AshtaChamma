@@ -7,7 +7,7 @@ import type { StoredReport } from '../net/telemetryTypes';
 export function reportToMarkdown(report: StoredReport): string {
   const when = new Date(report.ts).toISOString();
   const lines: string[] = [];
-  lines.push(`# Bug report #${report.id}`, '', `Received: ${when}`, '', '## What the player said', '', report.issue, '');
+  lines.push(`# Bug report #${report.id}`, '', `Received: ${when}`, `Reported by: ${report.by ? report.by.name : 'Guest user'}`, '', '## What the player said', '', report.issue, '');
   lines.push('## Last steps (oldest first)', '');
   if (report.steps.length === 0) lines.push('_No steps were recorded._', '');
   for (const s of report.steps) {

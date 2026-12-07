@@ -4,6 +4,8 @@ import {
   type AppEvent,
   type BugReport,
   type EventValue,
+  type PlayerDetail,
+  type Reporter,
   type ItemStatus,
   type ReportStep,
   type StoredEvent,
@@ -53,7 +55,7 @@ function cleanStep(raw: unknown, index: number): ReportStep | null {
   const kind = STEP_KINDS.find((k) => k === s.kind);
   const text = clip(s.text, 400);
   if (!kind || !text) return null;
-  const detail = clip(s.detail, 1500);
+  const detail = clip(s.detail, 3000);
   const clock = /^\d{2,4}:\d{2}$/.test(String(s.clock ?? '')) ? String(s.clock) : '';
   return {
     n: Number.isInteger(s.n) ? (s.n as number) : index + 1,
@@ -94,9 +96,9 @@ export interface TelemetryStore {
   eventsSince(ts: number): StoredEvent[];
   /** The time of the first event of each visitor seen in `visitors`. */
   firstSeen(visitors: string[]): Map<string, number>;
-  addReport(r: BugReport, ts: number): number;
+  addReport(r: BugReport, ts: number, by?: Reporter): number;
   reports(): StoredReport[];
-  addSuggestion(s: SuggestionInput, ts: number): number;
+  addSuggestion(s: SuggestionInput, ts: number, by?: Reporter): number;
   suggestions(): StoredSuggestion[];
   setStatus(kind: 'report' | 'suggestion', id: number, status: ItemStatus): boolean;
   /** Has this visit (session) already been counted? */
@@ -104,22 +106,57 @@ export interface TelemetryStore {
   /** Has this device (visitor) ever been seen? */
   hasVisitor(visitor: string): boolean;
   /** Running totals that outlive the 90 days events are kept for. */
-  bump(key: 'visits' | 'people'): void;
+  bump(key: 'visits' | 'people', by?: number): void;
   counter(key: 'visits' | 'people'): number;
+  /** Devices the owner (admin) has signed in on. They are not players: their visits and device are left out of the visitor numbers. */
+  owners(): Set<string>;
+  /** Marks a device as the owner's. True the first time. */
+  markOwner(visitor: string): boolean;
+  /** How many visits (opened tabs) this device has made. */
+  sessionCount(visitor: string): number;
   /** Every visitor ever seen: whether they ever signed in, and when they were last seen. */
   visitors(): { visitor: string; signed: boolean; last: number }[];
   /** Removes events older than `ts`. */
   prune(ts: number): void;
+  /** Running totals for each signed-in player. They outlive the 90 days events are kept for. */
+  accountStats(): Map<string, AccountStats>;
+  /** Events sent by one signed-in player since `ts`. */
+  eventsFor(account: string, ts: number): StoredEvent[];
+}
+
+export interface AccountStats {
+  /** Seconds spent in games (counted while playing, so unfinished games count too). */
+  seconds: number;
+  games: number;
+  first: number;
+  last: number;
+}
+
+/** What one event adds to a player's running totals. */
+function statsAfter(old: AccountStats | undefined, e: StoredEvent): AccountStats {
+  const next = old ? { ...old } : { seconds: 0, games: 0, first: e.ts, last: e.ts };
+  next.last = Math.max(next.last, e.ts);
+  if (e.type === 'play_time' && typeof e.data?.seconds === 'number') next.seconds += Math.max(0, Math.min(120, Math.round(e.data.seconds)));
+  if (e.type === 'game_start') next.games += 1;
+  return next;
 }
 
 export class MemoryStore implements TelemetryStore {
   private events: StoredEvent[] = [];
+  private stats = new Map<string, AccountStats>();
   private reportList: StoredReport[] = [];
   private suggestionList: StoredSuggestion[] = [];
   private nextId = 1;
 
   addEvent(e: StoredEvent): void {
     this.events.push(e);
+    if (e.account) this.stats.set(e.account, statsAfter(this.stats.get(e.account), e));
+  }
+  accountStats(): Map<string, AccountStats> {
+    return this.stats;
+  }
+  eventsFor(account: string, ts: number): StoredEvent[] {
+    return this.events.filter((e) => e.account === account && e.ts >= ts);
   }
   eventsSince(ts: number): StoredEvent[] {
     return this.events.filter((e) => e.ts >= ts);
@@ -132,17 +169,17 @@ export class MemoryStore implements TelemetryStore {
     }
     return out;
   }
-  addReport(r: BugReport, ts: number): number {
+  addReport(r: BugReport, ts: number, by?: Reporter): number {
     const id = this.nextId++;
-    this.reportList.unshift({ ...r, id, ts, status: 'new' });
+    this.reportList.unshift({ ...r, ...(by ? { by } : {}), id, ts, status: 'new' });
     return id;
   }
   reports(): StoredReport[] {
     return this.reportList;
   }
-  addSuggestion(s: SuggestionInput, ts: number): number {
+  addSuggestion(s: SuggestionInput, ts: number, by?: Reporter): number {
     const id = this.nextId++;
-    this.suggestionList.unshift({ ...s, id, ts, status: 'new' });
+    this.suggestionList.unshift({ ...s, ...(by ? { by } : {}), id, ts, status: 'new' });
     return id;
   }
   suggestions(): StoredSuggestion[] {
@@ -162,8 +199,20 @@ export class MemoryStore implements TelemetryStore {
   hasVisitor(visitor: string): boolean {
     return this.events.some((e) => e.visitor === visitor);
   }
-  bump(key: 'visits' | 'people'): void {
-    this.counters[key] = (this.counters[key] ?? 0) + 1;
+  bump(key: 'visits' | 'people', by = 1): void {
+    this.counters[key] = Math.max(0, (this.counters[key] ?? 0) + by);
+  }
+  private ownerSet = new Set<string>();
+  owners(): Set<string> {
+    return this.ownerSet;
+  }
+  markOwner(visitor: string): boolean {
+    if (this.ownerSet.has(visitor)) return false;
+    this.ownerSet.add(visitor);
+    return true;
+  }
+  sessionCount(visitor: string): number {
+    return new Set(this.events.filter((e) => e.type === 'session_start' && e.visitor === visitor).map((e) => e.session)).size;
   }
   counter(key: 'visits' | 'people'): number {
     return this.counters[key] ?? 0;
@@ -187,6 +236,11 @@ export class MemoryStore implements TelemetryStore {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+/** The step sizes the admin can choose for the graphs, in minutes. */
+export const BUCKET_MINUTES = [1, 5, 15, 30, 60, 360, 1440] as const;
+/** A graph never draws more points than this, however fine a step was asked for. */
+const MAX_POINTS = 1500;
+
 export const RANGE_MS: Record<SummaryRange, number> = { '24h': DAY, '7d': 7 * DAY, '30d': 30 * DAY };
 const BUCKET_MS: Record<SummaryRange, number> = { '24h': HOUR, '7d': 6 * HOUR, '30d': DAY };
 
@@ -207,6 +261,7 @@ export function summarize(
   now: number,
   tzOffsetMinutes = 0,
   live: Summary['live'] = null,
+  bucketMinutes?: number,
 ): Summary {
   let from: number;
   let to: number;
@@ -219,13 +274,21 @@ export function summarize(
     if (!(from < to)) from = to - HOUR;
   }
   // A day or two shows hour by hour; anything longer shows day by day (days start at the viewer's midnight).
-  const bucketMs = to - from <= 48 * HOUR ? HOUR : DAY;
+  let bucketMs = to - from <= 48 * HOUR ? HOUR : DAY;
+  // A step chosen by the admin: as fine as asked, but coarser if that would draw too many points.
+  const asked = BUCKET_MINUTES.find((m) => m === bucketMinutes);
+  if (asked) {
+    const allowed = BUCKET_MINUTES.map((m) => m * 60_000).filter((ms) => (to - from) / ms <= MAX_POINTS);
+    bucketMs = Math.max(asked * 60_000, allowed[0] ?? DAY);
+  }
   const tzMs = tzOffsetMinutes * 60_000;
   const localFirst = Math.floor((from - tzMs) / bucketMs) * bucketMs;
   const events = store.eventsSince(from).filter((e) => e.ts <= to);
+  // The owner's own devices play like anyone, but they are not visitors: only their games and play time count.
+  const owners = store.owners();
   const series: Summary['series'] = [];
-  for (let t = localFirst; t + tzMs < to; t += bucketMs) series.push({ t: t + tzMs, sessions: 0, games: 0, errors: 0 });
-  if (series.length === 0) series.push({ t: localFirst + tzMs, sessions: 0, games: 0, errors: 0 });
+  for (let t = localFirst; t + tzMs < to; t += bucketMs) series.push({ t: t + tzMs, sessions: 0, games: 0, errors: 0, playSeconds: 0 });
+  if (series.length === 0) series.push({ t: localFirst + tzMs, sessions: 0, games: 0, errors: 0, playSeconds: 0 });
 
   const visitors = new Set<string>();
   const sessions = new Set<string>();
@@ -242,9 +305,12 @@ export function summarize(
   let seconds = 0;
   let secondGames = 0;
   let errors = 0;
+  let playSeconds = 0;
 
   for (const e of events) {
-    visitors.add(e.visitor);
+    const mine = owners.has(e.visitor);
+    if (mine && e.type !== 'game_start' && e.type !== 'game_over' && e.type !== 'play_time') continue;
+    if (!mine) visitors.add(e.visitor);
     const index = Math.min(series.length - 1, Math.max(0, Math.floor((e.ts - tzMs - localFirst) / bucketMs)));
     const bucket = series[index];
     const d = e.data ?? {};
@@ -281,10 +347,14 @@ export function summarize(
       errorGroups.set(message, g);
     } else if (e.type === 'screen') {
       bump(byScreen, d.screen);
+    } else if (e.type === 'play_time' && typeof d.seconds === 'number') {
+      const s = Math.max(0, Math.min(120, d.seconds));
+      playSeconds += s;
+      bucket.playSeconds += s;
     }
   }
 
-  const everyone = store.visitors();
+  const everyone = store.visitors().filter((v) => !owners.has(v.visitor));
   const guests = everyone.filter((v) => !v.signed);
   const first = store.firstSeen([...visitors]);
   let newVisitors = 0;
@@ -303,6 +373,7 @@ export function summarize(
       games,
       gamesFinished,
       errors,
+      playSeconds: Math.round(playSeconds),
     },
     series,
     hours,
@@ -334,6 +405,41 @@ const MAX_SUGGESTIONS = 1000;
 /** Most events one visitor may send in a minute (a loop in a buggy page must not fill the store). */
 const MAX_EVENTS_PER_MINUTE = 60;
 
+/** What the admin sees about one signed-in player's use of the game (the account details are added by the Worker). */
+export function playerActivity(
+  store: TelemetryStore,
+  id: string,
+  now: number,
+  tzOffsetMinutes = 0,
+): Pick<PlayerDetail, 'firstSeenAt' | 'lastSeenAt' | 'visits' | 'gamesStarted' | 'gamesFinished' | 'playSeconds' | 'days' | 'reports' | 'suggestions'> {
+  const tzMs = tzOffsetMinutes * 60_000;
+  const stats = store.accountStats().get(id);
+  const events = store.eventsFor(id, now - RETENTION_MS);
+  const firstLocal = Math.floor((now - tzMs) / DAY) * DAY - 29 * DAY;
+  const days = Array.from({ length: 30 }, (_, i) => ({ t: firstLocal + i * DAY + tzMs, playSeconds: 0, games: 0 }));
+  const sessions = new Set<string>();
+  let gamesFinished = 0;
+  for (const e of events) {
+    sessions.add(e.session);
+    if (e.type === 'game_over') gamesFinished += 1;
+    const day = days[Math.floor((e.ts - tzMs - firstLocal) / DAY)];
+    if (!day) continue;
+    if (e.type === 'game_start') day.games += 1;
+    if (e.type === 'play_time' && typeof e.data?.seconds === 'number') day.playSeconds += Math.max(0, Math.min(120, e.data.seconds));
+  }
+  return {
+    firstSeenAt: stats?.first ?? null,
+    lastSeenAt: stats?.last ?? null,
+    visits: sessions.size,
+    gamesStarted: stats?.games ?? 0,
+    gamesFinished,
+    playSeconds: stats?.seconds ?? 0,
+    days,
+    reports: store.reports().filter((r) => r.by?.id === id),
+    suggestions: store.suggestions().filter((x) => x.by?.id === id),
+  };
+}
+
 /** The SQL-backed store inside the Durable Object. */
 class SqlStore implements TelemetryStore {
   constructor(private readonly sql: SqlStorage) {
@@ -347,12 +453,59 @@ class SqlStore implements TelemetryStore {
     sql.exec(`CREATE INDEX IF NOT EXISTS events_visitor ON events (visitor)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)`);
     sql.exec(`CREATE INDEX IF NOT EXISTS events_session ON events (session)`);
+    try {
+      sql.exec(`ALTER TABLE events ADD COLUMN account TEXT`);
+    } catch {
+      // Already there.
+    }
+    sql.exec(`CREATE INDEX IF NOT EXISTS events_account ON events (account)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS owner_devices (visitor TEXT PRIMARY KEY)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS account_stats (account TEXT PRIMARY KEY, seconds INTEGER NOT NULL, games INTEGER NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS suggestions (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL)`);
   }
 
   addEvent(e: StoredEvent): void {
-    this.sql.exec('INSERT INTO events (ts, type, visitor, session, data, signed) VALUES (?, ?, ?, ?, ?, ?)', e.ts, e.type, e.visitor, e.session, JSON.stringify(e.data ?? {}), e.data?.signedIn === true ? 1 : 0);
+    this.sql.exec(
+      'INSERT INTO events (ts, type, visitor, session, data, signed, account) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      e.ts,
+      e.type,
+      e.visitor,
+      e.session,
+      JSON.stringify(e.data ?? {}),
+      e.data?.signedIn === true ? 1 : 0,
+      e.account ?? null,
+    );
+    if (e.account) {
+      const row = this.sql.exec('SELECT seconds, games, first, last FROM account_stats WHERE account = ?', e.account).toArray()[0];
+      const next = statsAfter(row ? { seconds: row.seconds as number, games: row.games as number, first: row.first as number, last: row.last as number } : undefined, e);
+      this.sql.exec(
+        'INSERT INTO account_stats (account, seconds, games, first, last) VALUES (?, ?, ?, ?, ?) ON CONFLICT(account) DO UPDATE SET seconds = ?, games = ?, last = ?',
+        e.account, next.seconds, next.games, next.first, next.last, next.seconds, next.games, next.last,
+      );
+    }
+  }
+
+  accountStats(): Map<string, AccountStats> {
+    const out = new Map<string, AccountStats>();
+    for (const r of this.sql.exec('SELECT account, seconds, games, first, last FROM account_stats').toArray()) {
+      out.set(r.account as string, { seconds: r.seconds as number, games: r.games as number, first: r.first as number, last: r.last as number });
+    }
+    return out;
+  }
+
+  eventsFor(account: string, ts: number): StoredEvent[] {
+    return this.sql
+      .exec('SELECT ts, type, visitor, session, data FROM events WHERE account = ? AND ts >= ? ORDER BY ts', account, ts)
+      .toArray()
+      .map((row) => ({
+        ts: row.ts as number,
+        type: row.type as StoredEvent['type'],
+        visitor: row.visitor as string,
+        session: row.session as string,
+        account,
+        data: JSON.parse(row.data as string) as Record<string, EventValue>,
+      }));
   }
 
   eventsSince(ts: number): StoredEvent[] {
@@ -388,10 +541,24 @@ class SqlStore implements TelemetryStore {
     return this.sql.exec('SELECT 1 AS x FROM events WHERE visitor = ? LIMIT 1', visitor).toArray().length > 0;
   }
 
-  bump(key: 'visits' | 'people'): void {
-    // Make sure the counter starts from what is already known, then add one.
-    const now = this.counter(key);
-    this.sql.exec('INSERT INTO counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = ?', key, now + 1, now + 1);
+  bump(key: 'visits' | 'people', by = 1): void {
+    // Make sure the counter starts from what is already known, then add to it.
+    const next = Math.max(0, this.counter(key) + by);
+    this.sql.exec('INSERT INTO counters (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = ?', key, next, next);
+  }
+
+  owners(): Set<string> {
+    return new Set(this.sql.exec('SELECT visitor FROM owner_devices').toArray().map((r) => r.visitor as string));
+  }
+
+  markOwner(visitor: string): boolean {
+    if (this.sql.exec('SELECT 1 AS x FROM owner_devices WHERE visitor = ?', visitor).toArray().length > 0) return false;
+    this.sql.exec('INSERT INTO owner_devices (visitor) VALUES (?)', visitor);
+    return true;
+  }
+
+  sessionCount(visitor: string): number {
+    return this.sql.exec("SELECT COUNT(DISTINCT session) AS n FROM events WHERE type = 'session_start' AND visitor = ?", visitor).one().n as number;
   }
 
   counter(key: 'visits' | 'people'): number {
@@ -413,8 +580,8 @@ class SqlStore implements TelemetryStore {
       .map((r) => ({ visitor: r.visitor as string, signed: (r.signed as number) === 1, last: r.last as number }));
   }
 
-  addReport(r: BugReport, ts: number): number {
-    this.sql.exec('INSERT INTO reports (ts, status, body) VALUES (?, ?, ?)', ts, 'new', JSON.stringify(r));
+  addReport(r: BugReport, ts: number, by?: Reporter): number {
+    this.sql.exec('INSERT INTO reports (ts, status, body) VALUES (?, ?, ?)', ts, 'new', JSON.stringify(by ? { ...r, by } : r));
     this.sql.exec(`DELETE FROM reports WHERE id NOT IN (SELECT id FROM reports ORDER BY id DESC LIMIT ${MAX_REPORTS})`);
     return this.sql.exec('SELECT last_insert_rowid() AS id').one().id as number;
   }
@@ -426,8 +593,8 @@ class SqlStore implements TelemetryStore {
       .map((row) => ({ ...(JSON.parse(row.body as string) as BugReport), id: row.id as number, ts: row.ts as number, status: row.status as ItemStatus }));
   }
 
-  addSuggestion(s: SuggestionInput, ts: number): number {
-    this.sql.exec('INSERT INTO suggestions (ts, status, body) VALUES (?, ?, ?)', ts, 'new', JSON.stringify(s));
+  addSuggestion(s: SuggestionInput, ts: number, by?: Reporter): number {
+    this.sql.exec('INSERT INTO suggestions (ts, status, body) VALUES (?, ?, ?)', ts, 'new', JSON.stringify(by ? { ...s, by } : s));
     this.sql.exec(`DELETE FROM suggestions WHERE id NOT IN (SELECT id FROM suggestions ORDER BY id DESC LIMIT ${MAX_SUGGESTIONS})`);
     return this.sql.exec('SELECT last_insert_rowid() AS id').one().id as number;
   }
@@ -470,8 +637,15 @@ export class Telemetry {
     const now = Date.now();
     const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
 
+    // Who the Worker says is behind this request (it checked the login token; the app cannot say it itself).
+    const accountParam = url.searchParams.get('account') ?? '';
+    const account = /^u_[a-f0-9]{24}$/.test(accountParam) ? accountParam : undefined;
+    const by: Reporter | undefined = account ? { id: account, name: clip(url.searchParams.get('name'), 80) || 'player' } : undefined;
+
     if (url.pathname === '/event' && request.method === 'POST') {
       const list = Array.isArray(body) ? body.slice(0, 20) : [body];
+      // The Worker says the owner (admin) is signed in on this request.
+      const staff = url.searchParams.get('staff') === '1';
       let kept = 0;
       for (const raw of list) {
         const e = validateEvent(raw);
@@ -479,9 +653,19 @@ export class Telemetry {
         // A visit counts once: a refreshed page sends the same visit again, and that is ignored.
         if (e.type === 'session_start' && this.store.hasSession(e.session)) continue;
         const newDevice = !this.store.hasVisitor(e.visitor);
-        this.store.addEvent({ ...e, ts: now });
-        if (e.type === 'session_start') this.store.bump('visits');
-        if (newDevice) this.store.bump('people');
+        // Start the running totals from what is already stored before this event changes anything (a fresh store counted the first one twice).
+        this.store.counter('visits');
+        this.store.counter('people');
+        if (staff && this.store.markOwner(e.visitor)) {
+          // First time this device is seen with the owner signed in: take back what it already added to the totals.
+          if (!newDevice) this.store.bump('people', -1);
+          this.store.bump('visits', -this.store.sessionCount(e.visitor));
+        }
+        this.store.addEvent({ ...e, ts: now, ...(account ? { account } : {}) });
+        // The owner's devices (signed in or not) are never counted as visitors.
+        const mine = staff || this.store.owners().has(e.visitor);
+        if (!mine && e.type === 'session_start') this.store.bump('visits');
+        if (!mine && newDevice) this.store.bump('people');
         kept += 1;
       }
       if (now - this.lastPrune > HOUR) {
@@ -494,17 +678,17 @@ export class Telemetry {
     if (url.pathname === '/report' && request.method === 'POST') {
       const report = validateReport(body);
       if (!report) return Response.json({ error: 'Describe the problem in a few words first.' }, { status: 400 });
-      return Response.json({ id: this.store.addReport(report, now) }, { status: 201 });
+      return Response.json({ id: this.store.addReport(report, now, by) }, { status: 201 });
     }
 
     if (url.pathname === '/suggestion' && request.method === 'POST') {
       const suggestion = validateSuggestion(body);
       if (!suggestion) return Response.json({ error: 'Write your idea in a few words first.' }, { status: 400 });
-      return Response.json({ id: this.store.addSuggestion(suggestion, now) }, { status: 201 });
+      return Response.json({ id: this.store.addSuggestion(suggestion, now, by) }, { status: 201 });
     }
 
     if (url.pathname === '/summary' && request.method === 'POST') {
-      const input = body as { range?: string; from?: number; to?: number; tz?: number; live?: Summary['live'] } | null;
+      const input = body as { range?: string; from?: number; to?: number; tz?: number; bucket?: number; live?: Summary['live'] } | null;
       const tz = Number.isFinite(input?.tz) ? Math.max(-840, Math.min(840, input!.tz as number)) : 0;
       // A chosen span of time, or one of the named ranges.
       const window: SummaryWindow =
@@ -513,11 +697,22 @@ export class Telemetry {
           : input?.range === '24h' || input?.range === '30d'
             ? input.range
             : '7d';
-      return Response.json(summarize(this.store, window, now, tz, input?.live ?? null));
+      return Response.json(summarize(this.store, window, now, tz, input?.live ?? null, input?.bucket));
     }
 
     // The totals the home screen shows to everyone.
     if (url.pathname === '/visits') return Response.json({ visits: this.store.counter('visits'), people: this.store.counter('people') });
+
+    // Running totals for every signed-in player (the admin's players list).
+    if (url.pathname === '/playstats') return Response.json(Object.fromEntries(this.store.accountStats()));
+
+    // One signed-in player's activity, reports and suggestions.
+    if (url.pathname === '/player' && request.method === 'POST') {
+      const input = body as { id?: string; tz?: number } | null;
+      if (typeof input?.id !== 'string' || !/^u_[a-f0-9]{24}$/.test(input.id)) return Response.json({ error: 'Bad request.' }, { status: 400 });
+      const tz = Number.isFinite(input.tz) ? Math.max(-840, Math.min(840, input.tz as number)) : 0;
+      return Response.json(playerActivity(this.store, input.id, now, tz));
+    }
 
     if (url.pathname === '/reports') return Response.json(this.store.reports());
     if (url.pathname === '/suggestions') return Response.json(this.store.suggestions());

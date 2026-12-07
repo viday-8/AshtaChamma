@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react';
 
 import { t } from '../i18n';
 /** The word shown for a kill: 1 is "Kill", 2 in a row "Double kill", and so on. */
-export function killWord(streak: number): string {
+export function killWord(streak: number, revenge = false): string {
+  if (revenge) return 'Revenge!';
   if (streak <= 1) return 'Kill';
   if (streak === 2) return 'Double kill';
   if (streak === 3) return 'Triple kill';

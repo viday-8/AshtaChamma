@@ -1,5 +1,8 @@
 import type { ReportStep } from '../net/telemetryTypes';
-import type { GameState, Move } from '../game/types';
+import type { Coin, GameState, Move } from '../game/types';
+import { HOME_SIDE_TURNS, type HomeSide } from '../game/boardConfig';
+import { BEFORE_CENTRE_INDEX, FINISHED_INDEX, routeForSide } from '../game/pathConfig';
+import { cellToId, idToCell, rotateCell } from '../game/coords';
 
 /**
  * A short memory of what the app did: screens opened, moves offered, the move chosen, and how the
@@ -21,7 +24,7 @@ let kept: Kept[] = [];
 
 export function recordStep(kind: ReportStep['kind'], text: string, detail?: string, now: number = Date.now()): void {
   const clock = currentClock();
-  kept.push({ at: now, ...(clock ? { clock } : {}), kind, text: text.slice(0, 400), ...(detail ? { detail: detail.slice(0, 1500) } : {}) });
+  kept.push({ at: now, ...(clock ? { clock } : {}), kind, text: text.slice(0, 400), ...(detail ? { detail: detail.slice(0, 3000) } : {}) });
   if (kept.length > MAX_KEPT) kept = kept.slice(kept.length - MAX_KEPT);
 }
 
@@ -76,10 +79,48 @@ export function describeOptions(moves: Move[]): string {
   return moves.length === 0 ? 'no legal move' : moves.map(describeMove).join('; ');
 }
 
+/** The board box (like "D5") a step on a player's route sits on. The box before the centre is D3 turned to that side. */
+function boxAt(side: HomeSide, index: number): string {
+  if (index === BEFORE_CENTRE_INDEX) return cellToId(rotateCell(idToCell('D3'), HOME_SIDE_TURNS[side]));
+  return routeForSide(side)[index] ?? '?';
+}
+
+/** Where one coin is, in words: home, a box with its step number, or the centre. */
+export function describeCoinPlace(coin: Coin, side: HomeSide): string {
+  if (coin.state === 'HOME' || coin.pathIndex < 0) return 'home';
+  if (coin.state === 'FINISHED' || coin.pathIndex >= FINISHED_INDEX) return 'centre';
+  return `${boxAt(side, coin.pathIndex)} (step ${coin.pathIndex})`;
+}
+
+/** Every coin of every player, with its box: "Seat 1: coin 1 D5 (step 12), coin 2 home; Seat 2: ...". */
+export function describePositions(state: GameState): string {
+  return state.config.seats
+    .map((seat) => {
+      const coins = state.coins
+        .filter((c) => c.seat === seat.seat)
+        .map((c) => `${coinLabel(c.id)} ${describeCoinPlace(c, seat.side)}`)
+        .join(', ');
+      return `Seat ${seat.seat + 1} [${seat.side}]: ${coins}`;
+    })
+    .join('; ');
+}
+
 /** The situation in one line: whose turn, what phase, which numbers are waiting. */
 export function describeSituation(state: GameState): string {
   const seat = state.config.seats[state.currentSeat];
-  return `Seat ${state.currentSeat + 1} (${seat?.kind ?? '?'}), phase ${state.phase}, numbers waiting [${state.pending.join(', ')}], thrown this turn [${state.turnThrows.join(', ')}], version ${state.version}`;
+  return `Seat ${state.currentSeat + 1} (${seat?.kind ?? '?'}), phase ${state.phase}, numbers waiting [${state.pending.join(', ')}], thrown this turn [${state.turnThrows.join(', ')}], version ${state.version}. Coins: ${describePositions(state)}`;
+}
+
+/** Which coins stand in each box: { "D5": ["Seat 1 coin 2", "Seat 3 coin 1"] }. Boxes with no coin are left out. */
+function boxOccupants(state: GameState): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const c of state.coins) {
+    if (c.state !== 'ON_BOARD') continue;
+    const seat = state.config.seats.find((s) => s.seat === c.seat);
+    if (!seat) continue;
+    (out[boxAt(seat.side, c.pathIndex)] ??= []).push(`Seat ${c.seat + 1} ${coinLabel(c.id)}`);
+  }
+  return out;
 }
 
 /** A compact JSON copy of the game for a report: positions, counts, the last log lines. No names. */
@@ -90,6 +131,7 @@ export function describeGame(state: GameState): string {
     side: seat.side,
     home: state.coins.filter((c) => c.seat === seat.seat && c.state === 'HOME').length,
     onTrack: state.coins.filter((c) => c.seat === seat.seat && c.state === 'ON_BOARD').map((c) => c.pathIndex),
+    coins: Object.fromEntries(state.coins.filter((c) => c.seat === seat.seat).map((c) => [coinLabel(c.id), describeCoinPlace(c, seat.side)])),
     centre: state.coins.filter((c) => c.seat === seat.seat && c.state === 'FINISHED').length,
     kills: state.captures[seat.seat] ?? 0,
   }));
@@ -106,6 +148,8 @@ export function describeGame(state: GameState): string {
       pivotEntries: state.pivotEntries,
       placings: state.placings,
       teamMode: state.config.teamMode,
+      positions: describePositions(state),
+      boxes: boxOccupants(state),
       players: coins,
       lastLog: state.log.slice(-12).map((l) => anonymise(l.text, state)),
     },

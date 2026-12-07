@@ -266,6 +266,10 @@ export function playerList(store: AccountStore): PlayerSummary[] {
       gamesPlayed: games.length,
       totalSeconds: games.reduce((n, g) => n + (g.seconds ?? 0), 0),
       lastPlayedAt: last || null,
+      emails: [...new Set([row.email, row.contactEmail].filter((e): e is string => !!e))],
+      // Filled in by the Worker from the usage records.
+      playSeconds: 0,
+      lastSeenAt: null,
     };
   });
 }
@@ -395,6 +399,9 @@ export class Accounts {
     if (op === 'update') {
       const checked = validatePatch(body?.patch);
       if (!checked.ok) return Response.json({ error: checked.error }, { status: 400 });
+      // An account always keeps an email: a password account cannot drop its only one.
+      const row = this.store.byId(id);
+      if (checked.patch.contactEmail === null && row && row.role === 'user' && !row.email) return Response.json({ error: 'Keep an email address on your account.' }, { status: 400 });
       return Response.json(updateProfile(this.store, id, checked.patch));
     }
     if (op === 'link' && typeof body?.email === 'string') {

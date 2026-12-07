@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { NEEDS_GAME, pathFor, routeName, type RouteName } from './routes';
 import { GameScreen } from './ui/screens/GameScreen';
 import { SetupScreen } from './ui/screens/SetupScreen';
 import { OnlineEntry, OnlineLobby } from './ui/screens/OnlineScreen';
@@ -63,18 +64,39 @@ type Screen =
   | { name: 'settings' }
   | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; inviteLink: string | null; presencePlayers?: number };
 
+/** The plain screens (no game or room behind them) for an address, used on load and for Back and Forward. */
+function plainScreen(name: RouteName | null): Screen | null {
+  if (!name || NEEDS_GAME.includes(name)) return null;
+  return { name } as Screen;
+}
+
+/** The room code in a screen's own data (a lobby, or an online game's invite link), for the address bar. */
+function roomOf(screen: Screen): string | null {
+  if (screen.name === 'lobby') return screen.roomId;
+  if (screen.name === 'game' && screen.mode === 'online' && screen.inviteLink) return new URL(screen.inviteLink).searchParams.get('room');
+  return null;
+}
+
+/** Puts a screen's address in the browser bar (a new history step, so Back works). */
+function pushRoute(screen: Screen): void {
+  const target = pathFor(screen.name, roomOf(screen));
+  if (`${window.location.pathname}${window.location.search}` !== target) window.history.pushState(null, '', target);
+}
+
 function roomFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get('room');
 }
 
 /** The link another player opens to join this room. */
 function inviteLink(roomId: string): string {
-  return `${window.location.origin}${window.location.pathname}?room=${roomId}`;
+  return `${window.location.origin}/?room=${roomId}`;
 }
 
 export default function App() {
   useLanguage(); // draw everything again when the language changes
-  const [screen, setScreen] = useState<Screen>(() => (roomFromUrl() ? { name: 'online' } : { name: 'home' }));
+  const [screen, setScreen] = useState<Screen>(() => (roomFromUrl() ? { name: 'online' } : (plainScreen(routeName(window.location.pathname)) ?? { name: 'home' })));
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
   const [settings, setSettings] = useState<Settings>(() => {
     const saved = loadSettings();
     setLanguage(saved.language ?? 'en'); // the first screen is already in the chosen language
@@ -97,7 +119,11 @@ export default function App() {
   const [devCrash, setDevCrash] = useState(false);
   const [gameLeaving, setGameLeaving] = useState(false);
   /** Every screen change animates: the old screen fades and slides out, the new one comes in. */
-  const navigate = (next: Screen) => withViewTransition(() => setScreen(next));
+  const navigate = (next: Screen) =>
+    withViewTransition(() => {
+      setScreen(next);
+      pushRoute(next);
+    });
 
   // Who is signed in. A guest has no session. The first time someone arrives (and on a shared link),
   // they are asked once: sign in with Google, or carry on as a guest. Only when Google sign-in is set up.
@@ -154,7 +180,6 @@ export default function App() {
     setError(null);
     if ((screen.name === 'game' && screen.mode === 'online') || screen.name === 'lobby') {
       void screen.transport.disconnect();
-      window.history.replaceState(null, '', window.location.pathname);
     }
     navigate({ name: 'home' });
     setSettings(loadSettings());
@@ -220,6 +245,7 @@ export default function App() {
       withViewTransition(() => {
         setGameLeaving(false);
         setScreen({ name: 'setup' });
+        pushRoute({ name: 'setup' });
       });
     }, GAME_EXIT_MS);
   };
@@ -231,7 +257,6 @@ export default function App() {
     try {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
       const info = await transport.createRoom(setup, name);
-      window.history.replaceState(null, '', `?room=${info.roomId}`);
       navigate({ name: 'lobby', transport, roomId: info.roomId, seat: info.seat, link: inviteLink(info.roomId) });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the room.');
@@ -247,7 +272,6 @@ export default function App() {
     try {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
       const info = await transport.joinRoom(roomId, undefined, name);
-      window.history.replaceState(null, '', `?room=${roomId}`);
       navigate({ name: 'lobby', transport, roomId, seat: info.seat, link: inviteLink(roomId) });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not join the room.');
@@ -260,6 +284,44 @@ export default function App() {
   const startOnline = (lobby: Extract<Screen, { name: 'lobby' }>, mySeat: number) => {
     navigate({ name: 'game', transport: lobby.transport, mode: 'online', mySeat, inviteLink: lobby.link });
   };
+
+  // Opened on /game (a refresh during a pass-and-play game): the saved game carries on; with none, go home.
+  useEffect(() => {
+    if (roomFromUrl() || routeName(window.location.pathname) !== 'game') return;
+    if (loadGame()) continueLocal();
+    else window.history.replaceState(null, '', '/');
+    // Runs once, on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // An address that is not one of ours opens the home page and says so in the address bar.
+  useEffect(() => {
+    if (!roomFromUrl() && routeName(window.location.pathname) === null) window.history.replaceState(null, '', '/');
+  }, []);
+
+  // The browser's Back and Forward buttons: show the screen of the address that came up. A game or room that is
+  // left this way is left properly (an online seat is given up like the Home button does).
+  useEffect(() => {
+    const onPop = () => {
+      const cur = screenRef.current;
+      if ((cur.name === 'game' && cur.mode === 'online') || cur.name === 'lobby') void cur.transport.disconnect();
+      const code = roomFromUrl();
+      const name = routeName(window.location.pathname);
+      if (code) {
+        withViewTransition(() => setScreen({ name: 'online' }));
+      } else if (name === 'game') {
+        const saved = loadGame();
+        if (saved) {
+          const transport = new LocalGameTransport({ state: saved, allowTestThrows: saved.config.allowTestThrows });
+          withViewTransition(() => setScreen({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null }));
+        } else withViewTransition(() => setScreen({ name: 'home' }));
+      } else {
+        withViewTransition(() => setScreen(plainScreen(name) ?? { name: 'home' }));
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // Opened from an invite link on a device that already has a seat in that room: rejoin it straight away.
   useEffect(() => {

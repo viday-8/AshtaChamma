@@ -574,3 +574,119 @@ Setup for Google sign-in (one time, done by the owner):
   image. The Cloudflare Worker is named `ashtachamma` in both `wrangler.toml` files (no "-api": one Worker serves the
   game and `/api/*`). Saved-data keys (`chintapikkala.*`) are kept so players do not lose saved games or sign-in.
 - **Manual test:** open the app: the tab, Home and About show Ashta Chamma; share a result and check the image title.
+
+#### [~] 7.1 Box numbers in reports, and fit to the visible page
+- Every step and snapshot in a bug report now says where each coin is: its box (like D5) and step number, "home" or
+  "centre", plus a box-by-box list of who stands where.
+- The page height follows the visible area between the browser's bars (dvh), so nothing hides behind them.
+- **Manual test:** play a few moves, open Report a problem, send it, and check the report in Admin shows the coin
+  boxes. On a phone and tablet, open the game in the browser (bars showing): the whole screen is visible, and the
+  bottom player and Throw button are not cut off.
+
+#### [~] 7.2 Finer graphs, emails, per-player analytics, who raised a report
+- Analytics: choose the graph detail (Auto, 1 min, 5 min, 15 min, Hour, Day); a new "Time spent playing" graph and a
+  "Time played" total. Very fine steps over a long range are made coarser automatically (at most about 1500 points).
+- Creating an account with a username now needs an email address (Google accounts already have one). We keep it only
+  to reach the player; the form says so. A password account cannot remove its only email.
+- Play time is counted per signed-in player while a game is on screen (a hidden tab does not count). The server works
+  out who it is from the login token; the app never sends who it is.
+- Reports and suggestions show who raised them: the login name (username or Google email), or a "Guest user" tag.
+- Players list shows email, play time and last seen. Opening a player shows time played, games, visits, last seen,
+  a 30-day graph, their reports and suggestions, and their game history.
+- Not done: sending an email or push notification after Google sign-in (needs a mail service). The sign-in message
+  inside the app now names the email.
+- **Manual test (after deploy):** create an account without an email (blocked), then with one. Play a game for a
+  minute, send a report and a suggestion, then sign out and send another as a guest. In Admin: Reports show your
+  login name and "Guest user"; Players shows your email and about a minute of play; open your row to see the detail.
+  In Overview, pick "1 min" and see the graph change.
+
+#### [~] 7.3 The owner's devices are not visitors
+- When the owner (admin) signs in on a device, that device is remembered as the owner's. From then on its visits, its
+  device and its screens are left out of People, Visits, Guests, Devices and the home "Total visits" (what it added
+  earlier is taken back once). Its games, game time and play time still count in the analytics.
+- Not by IP address: people on the same wifi would be hidden too.
+- **Manual test (after deploy):** note People, Visits and the home Total visits. Sign in as admin on a device, play a
+  game for a minute, sign out, open the game again as a guest. People and Visits do not go up (the first sign-in on a
+  device that was already counted lowers them by one). Games started and Time played include your game.
+
+#### [~] 7.4 Home tidy, sound timing, revenge kill, badges
+- Home: "How to play" now appears once, at the bottom (the desktop top-bar copy is gone).
+- The seeds clatter is timed to when the seeds hit the ground (about 1.8 s after the throw), not when the result shows.
+  The shadows under the seeds in the air are removed, so the seeds look sharp.
+- The kill sound plays when the killer's coin has reached the cell, not while it is still walking.
+- Revenge kill: the game keeps a kill matrix (who killed whose coins). A kill is a revenge kill when the victim has
+  killed more of the killer's coins than the killer has killed of theirs. It shows the word "Revenge!" and plays a
+  falling "faaah" (made with the browser's audio; no sound file). This is a label for sound and badges only: no rule.
+- Badges (recognition only, no effect on play): First to draw, First kill, First into the pivot, First to the centre
+  (one player each per game) and Revenge (once per player). A message appears when one is earned. The game-over screen
+  shows how many the winner earned and a star for each badge; hover (computer) or tap (phone) a star for the reason.
+- **Manual test:** play a game: listen that the clatter comes as the seeds land. Make a kill: the sound comes when your
+  coin lands. Get killed, then kill back: "Revenge!" and the long sound. Finish a game and check the stars and notes.
+
+#### [~] 7.5 Voice clips
+- The clips in `assets/audio clips` are in the game. They play on their own: a kill (Fahhhh), a double kill (Sairam
+  sairam), a triple or longer kill streak (Thaggedhe Le), a revenge kill (Sukhibava, instead of the other kill clip) and
+  the first coin to the centre in the game (Party leda pushpa; later coins keep the chime). The clip starts when the
+  killer's coin lands on the cell.
+- A new speaker icon beside React (online games, like React) opens a list of the other ten clips. Picking one closes the
+  list, plays it for everyone at the table (louder from the left or right side of the speaker), and shows the clip's name
+  with a speaker on the speaker's own name card for a few seconds. The game carries on.
+- Sound off in Settings silences the clips too. Four or more kills in a row also use the triple-kill clip (my choice).
+- **Manual test:** online with two devices: tap the speaker icon, pick a clip: both hear it and both see the name on the
+  sender's card. Make a kill, a double kill (two kills in one turn), a revenge kill, and bring the first coin to the
+  centre: each plays its clip.
+
+#### [~] 7.6 Even voice-clip levels
+- Every clip is played at its own measured volume so they all sound equally loud (about -22 LUFS, a calm speaking level),
+  with a safety limiter. Before: Fahhhh was at -2.9 LUFS (nearly full scale), Manchodivi at -25.6 LUFS. The sound files
+  are untouched; the levels are in `src/audio/clips.ts`.
+- **Manual test:** trigger every clip (kill, double kill, triple kill, revenge, first to the centre, and the ten from the
+  speaker list): none should be louder or quieter than the others.
+
+#### [~] 7.7 Smooth start and end of voice clips (the fade out was lengthened later: see 7.9)
+- Each clip fades in and out, but only over the quiet part at that end of the recording (more than 26 dB below the voice),
+  so no word is dimmed. Clips that start on the first syllable or stop right after the last get only a few milliseconds
+  (enough to remove the click). A clip cut by a newer one fades out in 60 ms. Values are in `src/audio/clips.ts`.
+- **Manual test:** play each clip (kill, double, triple, revenge, first to centre, and the speaker list): no click at the
+  start or end, and the first and last words are fully heard.
+
+#### [~] 7.8 Online Throw button beside the player's home (phone and tablet)
+- In an online game on a phone or tablet, the Throw button now sits beside the player's own home, the same place and
+  size as in pass and play, instead of the bottom-centre dock. Computers keep their place beside the home; a phone
+  on its side (very short screen) keeps the corner button.
+- **Manual test:** online on a phone and a tablet: on your turn, Throw appears beside your home on the home row, close to
+  the thumb, and does not cover the throw numbers or the board edge. Pressing it throws.
+
+#### [~] 7.9 A clear fade out on every voice clip
+- Every clip now ends with a 0.3 second fade out (at most a third of a very short clip), even if it dims the last
+  syllable a little: an abrupt end sounded bad. A clip cut by a newer one fades over 0.25 s while the new one starts.
+  The fade in is unchanged (short, so the first word stays whole).
+- **Manual test:** play several clips, and pick one clip right after another: every ending is smooth, with no cut.
+
+#### [~] 7.10 Fix: a queued number was cancelled before another number could make it usable
+- Bug report #2: with every coin at home, a 5 then a 4 were thrown. The game cancelled the 4 ("no move") before the
+  5 had drawn a coin, so the 4 was lost even though it could move the newly drawn coin. Now a number with no move is
+  kept while using the other queued numbers could make it usable, and is cancelled only when nothing can ever use it.
+- **Manual test:** get every coin back home (or use test throws), throw a 5 then a 4: the 5 draws a coin and the 4 moves
+  it. A lone 4 with every coin at home is still cancelled at once.
+
+#### [~] 7.11 No bonus throw for a power number that cannot be used
+- A power number now gives "throw again" only if it can be used somewhere: by a coin now, or after using the other
+  numbers already waiting (see 7.10). Otherwise it is cancelled ("has no move") and the turn passes on, with no bonus.
+  This works for every number, power or normal, and every position, not just a 5 and a 4.
+- Replaces the earlier behaviour (a cancelled power number still gave an extra throw); the tests were changed to match.
+- **Manual test:** bring your last coins to 4 boxes from the centre with nothing at home, then throw a 5, 6, 7, 11 or 14:
+  it is cancelled and the turn passes with no extra throw. With a coin still at home, a 5 or 6 still draws it and gives
+  the bonus throw.
+
+#### [~] 7.12 Every screen has its own web address
+- Each page now has its own address: /setup, /team-up, /team-up/choose, /team-up/online, /online, /board, /history,
+  /rules, /about, /how-to-play, /practice, /login, /admin, /profile, /settings, /game. Refreshing, opening a link and
+  the browser's Back and Forward buttons stay on (or return to) that page. Previously every refresh went home.
+- /game resumes the saved pass-and-play game (home if there is none). An online lobby or game keeps its room code in
+  the address (/online?room=CODE, /game?room=CODE), so a refresh rejoins it. Old invite links (/?room=CODE) still work.
+  Unknown addresses open home.
+- The Worker returns the game's page for page addresses (files and /api/* are untouched), and the build now uses an
+  absolute base ("/") so nested addresses find their files.
+- **Manual test (after deploy):** open the live site, go to Settings, Rules, About and others: refresh each: it stays.
+  Press Back and Forward. Refresh in a game. Open https://your-site/rules directly in a new tab.

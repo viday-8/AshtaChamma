@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { GameState } from '../game/types';
 import { throwKind } from '../game/seedEngine';
-import { play } from './sound';
+import { play, playClip, vibrateFor } from './sound';
+import type { AutoClipId } from '../game/reactions';
 
 interface Inputs {
   state: GameState | null;
@@ -9,8 +10,12 @@ interface Inputs {
   mySeat: number | null;
   /** The coin being walked along the track (a step sounds on each cell). */
   animIndex: number | null;
-  /** Id of the kill in progress. */
+  /** Id of the kill in progress, set once the killer's coin has arrived on the cell (not while it is still walking). */
   killId: number | null;
+  /** Which recorded clip the kill in progress plays: a kill, a double or triple kill, or a revenge kill. */
+  killClip?: AutoClipId;
+  /** The newest throw: its id, and how long until the seeds hit the ground (seconds), so the clatter lands with them. */
+  throwSound: { id: number; delay: number } | null;
   /** Id of the newest reaction badge (a new one pops). */
   badgeId: number | null;
   /** Id of the newest attack in flight. */
@@ -21,14 +26,18 @@ interface Inputs {
  * Turns what happens in the game into sounds. It only listens: it never changes the game.
  * Each sound is tied to one change in the state, so nothing plays twice.
  */
-export function useGameSounds({ state, mode, mySeat, animIndex, killId, badgeId, flightId }: Inputs): void {
+export function useGameSounds({ state, mode, mySeat, animIndex, killId, killClip, throwSound, badgeId, flightId }: Inputs): void {
   const seen = useRef<{ throwId: number | null; log: number; seat: number | null; over: boolean; finished: number; badges: number | null; flights: number | null; kill: number | null } | null>(null);
+
+  const lastBadges = useRef<GameState['badges']>(undefined);
 
   // Game events: throws, no-move, centre, turn, win.
   useEffect(() => {
     if (!state) return;
     const finished = state.coins.filter((c) => c.state === 'FINISHED').length;
     const prev = seen.current;
+    const prevBadges = lastBadges.current;
+    lastBadges.current = state.badges;
     const next = {
       throwId: state.lastThrow?.id ?? null,
       log: state.log.length,
@@ -43,17 +52,35 @@ export function useGameSounds({ state, mode, mySeat, animIndex, killId, badgeId,
     if (!prev) return; // the first look at a game makes no noise
 
     if (next.throwId !== null && next.throwId !== prev.throwId && state.lastThrow) {
-      play('seeds');
       if (throwKind(state.lastThrow.value) === 'power') play('power', 0.55);
     }
     for (const entry of state.log.slice(prev.log)) {
       if (/no move|no legal move/.test(entry.text)) play('nomove', 0.9);
     }
-    if (next.finished > prev.finished) play('centre');
+    if (next.finished > prev.finished) {
+      // The first coin to reach the centre in the whole game gets its own clip; later ones keep the chime.
+      const firstCentre = !(prevBadges ?? []).some((b) => b.id === 'first-centre') && (state.badges ?? []).some((b) => b.id === 'first-centre');
+      if (firstCentre) {
+        vibrateFor('centre');
+        playClip('centre');
+      } else play('centre');
+    }
     const myTurn = mode === 'online' ? state.currentSeat === mySeat : state.config.seats[state.currentSeat]?.kind === 'human';
     if (next.seat !== prev.seat && myTurn && !next.over && state.phase !== 'GAME_OVER') play('turn', 0.25);
     if (next.over && !prev.over) play('win', 0.4);
   }, [state, mode, mySeat]);
+
+  // The seeds clatter as they hit the ground (the screen shows the result later, once they have settled).
+  const lastThrowSound = useRef<number | null | undefined>(undefined);
+  useEffect(() => {
+    const id = throwSound?.id ?? null;
+    if (lastThrowSound.current === undefined) {
+      lastThrowSound.current = id; // the first look at a game makes no noise
+      return;
+    }
+    if (id !== null && id !== lastThrowSound.current) play('seeds', throwSound!.delay);
+    lastThrowSound.current = id;
+  }, [throwSound?.id]);
 
   // One chalk tap for each cell a coin walks.
   const lastStep = useRef<number | null>(null);
@@ -70,7 +97,8 @@ export function useGameSounds({ state, mode, mySeat, animIndex, killId, badgeId,
   useEffect(() => {
     if (killId === null) return;
     if (seen.current && seen.current.kill !== killId) {
-      play('kill');
+      vibrateFor(killClip === 'revenge' ? 'revenge' : 'kill');
+      playClip(killClip ?? 'kill');
       seen.current.kill = killId;
     }
   }, [killId]);

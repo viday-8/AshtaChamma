@@ -2,6 +2,8 @@ import { useState, type CSSProperties } from 'react';
 import { buildShareLines, shareResult } from './shareCard';
 import { t } from '../i18n';
 import type { GameAwards } from '../game/awards';
+import type { BadgeId } from '../game/types';
+import { BadgeStars } from './BadgeStars';
 
 export interface PodiumSeat {
   seat: number;
@@ -9,6 +11,8 @@ export interface PodiumSeat {
   color: string;
   centre: number;
   kills: number;
+  /** Badges this player earned in the game. */
+  badges?: BadgeId[];
 }
 
 interface GameOverScreenProps {
@@ -87,6 +91,12 @@ export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay,
           {winner ? t('{name} wins!', { name: winner.name }) : t('Game over')}
         </h2>
 
+        {winner && (winner.badges?.length ?? 0) > 0 && (
+          <p className="podium-badges-line">
+            {t(winner.badges!.length === 1 ? '{name} earned {n} badge' : '{name} earned {n} badges', { name: winner.name, n: winner.badges!.length })}
+          </p>
+        )}
+
         <ol className="podium-list">
           {placings.map((p, i) => {
             const place = i + 1;
@@ -109,6 +119,11 @@ export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay,
                   {isLast && <small> · {t('last')}</small>}
                 </span>
                 <span className="podium-stats">{t('Centre')} {p.centre} · {t('Kills')} {p.kills}</span>
+                {p.badges && p.badges.length > 0 && (
+                  <span className="podium-badges">
+                    <BadgeStars badges={p.badges} />
+                  </span>
+                )}
               </li>
             );
           })}
