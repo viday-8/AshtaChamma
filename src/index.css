@@ -11439,3 +11439,40 @@ body.layout-editing { overscroll-behavior: none; }
 .layout-row label { display: grid; gap: 2px; font-size: 0.75rem; }
 .layout-row select { min-height: 0; padding: 4px 6px; font-size: 0.8rem; }
 .layout-row input[type='range'] { width: 130px; min-height: 0; padding: 0; }
+
+/* Voice clips: side by side, each as wide as its name (up to a limit), wrapping onto new lines */
+.reaction-scrim .voice-panel { width: min(440px, 100%); }
+.kind-voice .reaction-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.4rem;
+}
+.kind-voice .fav-cell {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.kind-voice .fav-cell .voice-clip {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 13rem;
+}
+.clip-name {
+  display: block;
+  min-width: 0;
+  max-width: 9.5rem;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.clip-name { text-overflow: clip; }
+.clip-name-text { display: inline-block; }
+/* A name that does not fit slides to its end and back, so all of it can be read */
+.clip-name.is-long .clip-name-text { animation: clip-scroll var(--dur, 5s) ease-in-out infinite alternate; }
+@keyframes clip-scroll {
+  0%, 15% { transform: translateX(0); }
+  85%, 100% { transform: translateX(var(--shift, 0)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .clip-name.is-long { text-overflow: ellipsis; }
+  .clip-name.is-long .clip-name-text { display: inline; animation: none; }
+}

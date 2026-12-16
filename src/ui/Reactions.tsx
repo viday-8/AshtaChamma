@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { ATTACKS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
 import { toggleFavourite, useFavourites, useLoadFavourites } from '../catalog/favourites';
@@ -84,6 +84,30 @@ function ReactionList({
   );
 }
 
+/**
+ * A clip's name. It is as wide as its words, up to a limit; a longer name scrolls back and forth
+ * (and just shows "…" for someone who prefers no motion).
+ */
+function ClipName({ text }: { text: string }) {
+  const box = useRef<HTMLSpanElement | null>(null);
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setShift(Math.max(0, Math.ceil(el.scrollWidth - el.clientWidth)));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text]);
+  return (
+    <span ref={box} className={`clip-name${shift > 0 ? ' is-long' : ''}`} style={shift > 0 ? ({ '--shift': `-${shift}px`, '--dur': `${Math.max(3, shift / 22 + 2)}s` } as CSSProperties) : undefined}>
+      <span className="clip-name-text">{text}</span>
+    </span>
+  );
+}
+
 /** The reactions button on a name card, and the panel it opens: emoji, a number needed, and attacks. */
 export function ReactionTray({
   armed,
@@ -142,7 +166,7 @@ export function ReactionTray({
                 render={(item) => (
                   <>
                     <SpeakerIcon size={16} />
-                    <span>{t(item.text)}</span>
+                    <ClipName text={t(item.text)} />
                   </>
                 )}
                 onPick={(item) => {
