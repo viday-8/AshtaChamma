@@ -1,5 +1,5 @@
 import { adminFromRequest, issueUserToken, sessionFromRequest, signToken, toBase64Url } from './adminAuth';
-import { cleanFavouriteIds, MemoryAccounts, playerList, registrationStats, cleanDisplayName, cleanUsername, credentialsFor, passwordProblem, registerUser, deleteAccount, ensureAdmin, getAccount, linkGoogle, signInWithGoogle, updateProfile, validateHistoryItem, validatePatch } from './accounts';
+import { cleanFavouriteIds, cleanLayouts, LAYOUTS_MAX_CHARS, MemoryAccounts, playerList, registrationStats, cleanDisplayName, cleanUsername, credentialsFor, passwordProblem, registerUser, deleteAccount, ensureAdmin, getAccount, linkGoogle, signInWithGoogle, updateProfile, validateHistoryItem, validatePatch } from './accounts';
 import { verifyGoogleIdToken } from './google';
 
 const SECRET = 'a-test-secret-for-tokens';
@@ -232,5 +232,29 @@ describe('Favourite emojis, phrases and clips', () => {
     store.insert({ id: 'u1', role: 'user', username: 'a', passwordHash: 'h', email: null, contactEmail: null, displayName: 'A', avatar: null, loginName: 'a', createdAt: 1 });
     store.remove('u1');
     expect(store.favourites('u1')).toEqual({ emoji: [], phrase: [], voice: [] });
+  });
+});
+
+describe('Game layouts on the account', () => {
+  it('accept only a choice and a custom part, and not too much', () => {
+    expect(cleanLayouts({ choice: { phone: 'lefty' }, custom: { phone: { items: {}, groups: [] } } })).toBe('{"choice":{"phone":"lefty"},"custom":{"phone":{"items":{},"groups":[]}}}');
+    expect(cleanLayouts({})).toBe('{}');
+    expect(cleanLayouts(null)).toBeNull();
+    expect(cleanLayouts([])).toBeNull();
+    expect(cleanLayouts({ choice: 'x' })).toBeNull();
+    expect(cleanLayouts({ choice: {}, other: 1 })).toBeNull();
+    expect(cleanLayouts({ custom: { phone: 'x'.repeat(LAYOUTS_MAX_CHARS) } })).toBeNull();
+  });
+
+  it('belong to each player and go when the account is deleted', () => {
+    const store = new MemoryAccounts();
+    expect(store.layouts('u1')).toBeNull();
+    store.setLayouts('u1', '{"choice":{"phone":"thumb"}}');
+    store.setLayouts('u2', '{"choice":{"phone":"large"}}');
+    expect(store.layouts('u1')).toBe('{"choice":{"phone":"thumb"}}');
+    store.insert({ id: 'u1', role: 'user', username: 'a', passwordHash: 'h', email: null, contactEmail: null, displayName: 'A', avatar: null, loginName: 'a', createdAt: 1 });
+    store.remove('u1');
+    expect(store.layouts('u1')).toBeNull();
+    expect(store.layouts('u2')).toBe('{"choice":{"phone":"large"}}');
   });
 });

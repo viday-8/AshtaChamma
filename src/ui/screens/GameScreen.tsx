@@ -47,6 +47,8 @@ import { INACTIVE_MS, PAUSED_MAX_MS } from '../../game/inactivity';
 import { activeMemberIndex } from '../../game/teamSeats';
 import type { Coin, GameConfig, GameState, LogEntry, Move } from '../../game/types';
 import { tCommentary, tError, tLog } from '../../i18n/logText';
+import { LayoutEditor, LayoutStyle } from '../LayoutEditor';
+import { useLayoutSync } from '../../account/layoutSync';
 
 export interface GameScreenProps {
   transport: GameTransport;
@@ -95,9 +97,22 @@ interface KillEvent {
   y: number;
 }
 
-const WALK_HOME_STEP_MS = 80;
+const WALK_HOME_STEP_MS = 45;
 
-const STEP_MS = 140;
+const STEP_MS = 70;
+
+/** Already running as an installed app (home-screen icon): the browser bars are gone, so it is full screen. */
+function isStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = navigator as Navigator & { standalone?: boolean };
+  return nav.standalone === true || (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches);
+}
+
+/** iPhone (and iPad in a desktop-style browser): Safari there cannot make a page full screen, only an installed app can. */
+function isIos(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
 /** Time a player has to throw once the Throw button appears. After this, the game throws for them. */
 export const THROW_TIMEOUT_MS = 15000;
 /** The waiting timer (throw and move) only starts after this much quiet time. */
@@ -107,9 +122,9 @@ const MAX_SEQUENCE_SHOWN = 6;
 /** The strip beside a left or right home is short, so it shows fewer. */
 const MAX_SEQUENCE_SHOWN_SIDE = 3;
 /** Time from a throw until the seeds have landed, bounced and reached the tray. */
-const SETTLE_MS = 2400;
+const SETTLE_MS = 1200;
 /** Seconds from a throw until the seeds hit the ground (the clatter is timed to it). */
-const SEEDS_LAND_S = 1.82;
+const SEEDS_LAND_S = 0.9;
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' &&
@@ -192,6 +207,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const cornerLayout = useCornerLayout();
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editingLayout, setEditingLayout] = useState(false);
+  const [layoutVersion, setLayoutVersion] = useState(0);
+  useLayoutSync(() => setLayoutVersion((v) => v + 1));
   const [menuOpen, setMenuOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showFullscreenTip, setShowFullscreenTip] = useState(false);
@@ -220,6 +238,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else if (screenRef.current?.requestFullscreen) await screenRef.current.requestFullscreen();
+      else if (isStandalone()) notify(t('You are already playing full screen.'), 'info');
+      else if (isIos()) notify(t('On iPhone, add the game to your Home Screen for full screen: tap Share, then Add to Home Screen. Then open it from the icon.'), 'info');
       else setError(t('Fullscreen is not available in this browser.'));
     } catch {
       setError(t('Fullscreen is not available in this browser.'));
@@ -274,7 +294,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       !liveState ||
       liveState.phase === 'GAME_OVER' ||
       fullscreenTipShownRef.current ||
-      typeof screenRef.current?.requestFullscreen !== 'function'
+      isStandalone() ||
+      (typeof screenRef.current?.requestFullscreen !== 'function' && !isIos())
     ) return;
     fullscreenTipShownRef.current = true;
     setShowFullscreenTip(true);
@@ -1261,7 +1282,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
 
       {showFullscreenTip && !isFullscreen && (
         <div className="fullscreen-tip" role="status" aria-live="polite">
-          <span>{t('For a better experience, go fullscreen.')}</span>
+          <span>{typeof screenRef.current?.requestFullscreen === 'function' ? t('For a better experience, go fullscreen.') : t('For full screen, add the game to your Home Screen.')}</span>
           <button type="button" aria-label={t('Dismiss')} onClick={() => setShowFullscreenTip(false)}>×</button>
         </div>
       )}
@@ -1287,6 +1308,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             <MenuItem icon="suggest" label={t('Suggest an idea')} onClick={() => { setMenuOpen(false); openFeedback('suggestion'); }} />
             {!gameOver && <MenuItem icon="pause" label={t('Pause game')} onClick={() => { setMenuOpen(false); send({ type: 'PAUSE' }); }} />}
             <MenuItem icon="rules" label={t('Rules')} onClick={() => { setMenuOpen(false); setRulesFocus(0); }} />
+            <MenuItem icon="layout" label={t('Customize layout')} onClick={() => { setMenuOpen(false); setEditingLayout(true); }} />
             <MenuItem icon="settings" label={t('Settings')} onClick={() => { setMenuOpen(false); setShowSettings(true); }} />
             <MenuItem icon="log" label={t('Game log')} expanded={logOpen} onClick={() => setLogOpen((o) => !o)} />
           </nav>
@@ -1363,6 +1385,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       {rulesFocus !== null && (rulesFocus === 0 || rulesAll) && <RulesSheet focus={rulesFocus || null} onClose={() => { setRulesAll(false); setRulesFocus(null); }} />}
 
       {mode === 'online' && <OnlineChat transport={transport} />}
+      {editingLayout ? <LayoutEditor onDone={() => { setEditingLayout(false); setLayoutVersion((v) => v + 1); }} /> : <LayoutStyle key={layoutVersion} />}
 
       {askConfirm === 'home' && (
         <ConfirmDialog

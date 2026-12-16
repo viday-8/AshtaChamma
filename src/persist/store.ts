@@ -1,5 +1,6 @@
 import type { BotLevel } from '../game/playerConfig';
 import type { GameState } from '../game/types';
+import type { DeviceClass, LayoutChoice, LayoutPrefs } from '../ui/layoutPrefs';
 
 /**
  * Local storage helpers. Every call is wrapped so that a browser with storage
@@ -125,6 +126,11 @@ export interface Settings {
   hints: boolean;
   /** Seconds a player has to move before a move is played for them; 0 = no limit. */
   moveTimer: number;
+  /** The game screen's layout for each kind of device: the layout chosen, and the player's own (see ui/layoutPrefs.ts). */
+  layouts?: {
+    choice?: Partial<Record<DeviceClass, LayoutChoice>>;
+    custom?: Partial<Record<DeviceClass, LayoutPrefs>>;
+  };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -151,8 +157,17 @@ export function loadSettings(): Settings {
   return merged;
 }
 
+/**
+ * Saves the settings. Layouts are kept as they are stored: a screen that holds an older copy of the
+ * settings cannot wipe a layout changed in the meantime (layouts are saved with saveLayouts).
+ */
 export function saveSettings(settings: Settings): void {
-  write(SETTINGS_KEY, settings);
+  const layouts = read<Partial<Settings>>(SETTINGS_KEY)?.layouts;
+  write(SETTINGS_KEY, layouts ? { ...settings, layouts } : settings);
+}
+
+export function saveLayouts(layouts: Settings['layouts']): void {
+  write(SETTINGS_KEY, { ...loadSettings(), layouts });
 }
 
 /** Recently used player names, offered as suggestions in setup. */

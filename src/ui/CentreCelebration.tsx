@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 
 /** How long the celebration stays on screen (ms). */
-export const CELEBRATE_MS = 1800;
+export const CELEBRATE_MS = 1100;
 const PIECES = 20;
 const GOLD = '#e9b949';
 

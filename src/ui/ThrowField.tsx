@@ -18,11 +18,11 @@ export interface ThrowFieldProps {
   viewBox?: string;
 }
 
-const FLIGHT_MS = 1860; // time in the air, until landing
-const BOUNCE_MS = 340;
-const MOVE_START_MS = 2600;
-const MOVE_MS = 600;
-const END_MS = 3400;
+const FLIGHT_MS = 900; // time in the air, until landing
+const BOUNCE_MS = 200;
+const MOVE_START_MS = 1300;
+const MOVE_MS = 350;
+const END_MS = 1700;
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const easeInOut = (v: number) => (v < 0.5 ? 2 * v * v : 1 - Math.pow(-2 * v + 2, 2) / 2);
@@ -45,7 +45,7 @@ function seedState(s: SeedLayout, t: number) {
   const y = (1 - u) * (1 - u) * s.startY + 2 * (1 - u) * u * s.apexY + u * u * s.landY;
   const turn = s.turn * u;
   // A small wobble while in the air.
-  const sway = u < 1 ? Math.sin(lt / 110) * 0.12 : 0;
+  const sway = u < 1 ? Math.sin(lt / 60) * 0.12 : 0;
 
   let px = x;
   let py = y;

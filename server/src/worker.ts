@@ -286,6 +286,15 @@ export default {
         const r = await callAccounts({ op: 'setFavourites', id: me.uid, kind: body?.kind, ids: body?.ids });
         return json(r.data, r.status);
       }
+      if (url.pathname === '/api/me/layouts' && request.method === 'GET') {
+        const r = await callAccounts({ op: 'layouts', id: me.uid });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/me/layouts' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as { layouts?: unknown } | null;
+        const r = await callAccounts({ op: 'setLayouts', id: me.uid, layouts: body?.layouts });
+        return json(r.data, r.status);
+      }
       if (url.pathname === '/api/me/history' && request.method === 'GET') {
         const r = await callAccounts({ op: 'history', id: me.uid });
         return json(r.data, r.status);

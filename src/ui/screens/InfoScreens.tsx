@@ -6,6 +6,8 @@ import { LiveCount } from '../LiveCount';
 import { RulesList } from '../RulesList';
 import { AccountMenu, AccountMenuItems, LogoutItem } from '../AccountMenu';
 import { MenuItem } from '../MenuItems';
+import { useLayoutSync } from '../../account/layoutSync';
+import { DEVICES, EMPTY_LAYOUT, LAYOUT_CHOICES, currentDevice, isCustomised, loadChoice, loadLayout, saveChoice, saveLayout, type LayoutChoice } from '../layoutPrefs';
 import { useExclusiveMenu } from '../menuBus';
 import platformLogo from '../../assets/platform-logo.png';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -452,9 +454,43 @@ export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devIt
         {t('Test mode on by default')}
       </label>}
       {devItems}
+      <LayoutSettings />
       <div className="button-row">
         <button type="button" onClick={onBack}>{t('Back')}</button>
       </div>
     </main>
+  );
+}
+
+/** Settings: which game layout each kind of device uses. The game screen is the only one that can be customised. */
+function LayoutSettings() {
+  const [, bump] = useState(0);
+  useLayoutSync(() => bump((n) => n + 1));
+  const here = currentDevice();
+  return (
+    <section aria-labelledby="layout-settings">
+      <h2 id="layout-settings">{t('Game layout')}</h2>
+      <p className="muted small">{t('Choose a ready-made layout for the game screen, separately for phone, tablet and desktop. To make your own, open a game, then Menu, Customize layout. It is saved on this device.')}</p>
+      {DEVICES.map((d) => (
+        <div key={d.id} className="layout-settings-row">
+          <label>
+            {t(d.label)}
+            {d.id === here ? ` (${t('this device')})` : ''}{' '}
+            <select
+              value={loadChoice(d.id)}
+              onChange={(e) => {
+                saveChoice(d.id, e.target.value as LayoutChoice);
+                bump((n) => n + 1);
+              }}
+            >
+              {LAYOUT_CHOICES.filter((c) => c.id !== 'custom' || isCustomised(loadLayout(d.id))).map((c) => (
+                <option key={c.id} value={c.id}>{t(c.label)}</option>
+              ))}
+            </select>
+          </label>
+          <button type="button" disabled={!isCustomised(loadLayout(d.id))} onClick={() => { saveLayout(d.id, EMPTY_LAYOUT); if (loadChoice(d.id) === 'custom') saveChoice(d.id, 'classic'); bump((n) => n + 1); }}>{t('Delete my layout')}</button>
+        </div>
+      ))}
+    </section>
   );
 }

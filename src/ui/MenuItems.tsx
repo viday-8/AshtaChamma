@@ -11,6 +11,7 @@ const PATHS: Record<string, ReactNode> = {
     </>
   ),
   pause: <path d="M8 5v14M16 5v14" />,
+  layout: <path d="M4 5h7v6H4zM13 5h7v3h-7zM13 11h7v8h-7zM4 14h7v5H4z" />,
   rules: <path d="M5 4.5h8.5a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3V4.5zM5 17a3 3 0 0 1 3-3h8.5M9 8.5h4.5" />,
   analytics: <path d="M5 19.5V11M10 19.5V5M15 19.5v-6.5M20 19.5V9" />,
   reactions: (

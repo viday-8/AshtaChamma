@@ -22,7 +22,8 @@ export function notify(text: string, kind: Toast['kind'] = 'ok'): void {
   // Only the latest few stay on screen, so a burst of messages cannot pile up.
   toasts = [...toasts.slice(-2), toast];
   emit();
-  setTimeout(() => dismissToast(toast.id), TOAST_MS);
+  // A long message stays long enough to read.
+  setTimeout(() => dismissToast(toast.id), Math.max(TOAST_MS, Math.min(9000, text.length * 70)));
 }
 
 export function dismissToast(id: number): void {

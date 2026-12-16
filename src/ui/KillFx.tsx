@@ -12,8 +12,8 @@ export function killWord(streak: number, revenge = false): string {
 }
 
 /** Time the word takes to pop up on the cell, then to fly to the killed player's card (ms). */
-const POP_MS = 900;
-const FLY_MS = 650;
+const POP_MS = 550;
+const FLY_MS = 400;
 
 interface KillFxProps {
   word: string;
