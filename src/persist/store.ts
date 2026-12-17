@@ -126,6 +126,8 @@ export interface Settings {
   hints: boolean;
   /** Seconds a player has to move before a move is played for them; 0 = no limit. */
   moveTimer: number;
+  /** Draw every player's path on the board as arrows in their colour. On unless turned off. */
+  showPaths?: boolean;
   /** The game screen's layout for each kind of device: the layout chosen, and the player's own (see ui/layoutPrefs.ts). */
   layouts?: {
     choice?: Partial<Record<DeviceClass, LayoutChoice>>;

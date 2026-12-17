@@ -554,4 +554,8 @@ export const TE: Record<string, string> = {
   'You are already playing full screen.': 'మీరు ఇప్పటికే ఫుల్‌స్క్రీన్‌లో ఆడుతున్నారు.',
   'On iPhone, add the game to your Home Screen for full screen: tap Share, then Add to Home Screen. Then open it from the icon.': 'ఐఫోన్‌లో ఫుల్‌స్క్రీన్ కోసం ఆటను హోమ్ స్క్రీన్‌కు చేర్చండి: షేర్ నొక్కి, ఆపై హోమ్ స్క్రీన్‌కు జోడించు నొక్కండి. తర్వాత ఐకాన్ నుండి తెరవండి.',
   'For full screen, add the game to your Home Screen.': 'ఫుల్‌స్క్రీన్ కోసం ఆటను హోమ్ స్క్రీన్‌కు చేర్చండి.',
+  'Hide paths': 'దారులను దాచు',
+  'Show paths': 'దారులను చూపు',
+  '{name}, it is your turn: tap a coin to move.': '{name}, ఇది మీ వంతు: కదపడానికి ఒక పావును నొక్కండి.',
+  'Your turn: tap a coin to move.': 'మీ వంతు: కదపడానికి ఒక పావును నొక్కండి.',
 };

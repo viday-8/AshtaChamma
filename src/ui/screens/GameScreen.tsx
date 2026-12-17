@@ -100,6 +100,8 @@ interface KillEvent {
 const WALK_HOME_STEP_MS = 45;
 
 const STEP_MS = 70;
+/** Seconds after the throw, with no coin moved, before the game reminds the player to move. */
+export const MOVE_REMINDER_MS = 5000;
 
 /** Already running as an installed app (home-screen icon): the browser bars are gone, so it is full screen. */
 function isStandalone(): boolean {
@@ -223,6 +225,12 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const [rulesAll, setRulesAll] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(() => loadSettings().sound !== false);
+  const [showPaths, setShowPaths] = useState(() => loadSettings().showPaths !== false);
+  const togglePaths = () => {
+    const on = !showPaths;
+    setShowPaths(on);
+    saveSettings({ ...loadSettings(), showPaths: on });
+  };
   /** A question waiting for the player's answer in the game's own dialog (see ConfirmDialog). */
   const [askConfirm, setAskConfirm] = useState<'home' | 'new' | null>(null);
   useEffect(() => {
@@ -562,6 +570,21 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canMoveNow, state?.version, moveSeconds]);
 
+  // The seeds were thrown but no coin has moved for a while: remind the player it is their turn to move.
+  const [remind, setRemind] = useState(false);
+  const waitingToMove = humanToThrow && !!state && state.phase === 'AWAIT_MOVE' && state.pending.length > 0 && anim === null && kill === null && !holding && !paused && handoverReady && askConfirm === null;
+  useEffect(() => {
+    setRemind(false);
+    if (!waitingToMove) return;
+    const t = setTimeout(() => {
+      setRemind(true);
+      playSound('turn');
+    }, MOVE_REMINDER_MS);
+    return () => clearTimeout(t);
+    // Starts again for each new decision (each new state version).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingToMove, state?.version]);
+
   // The Hint button's suggestion: a coin to pulse and a line of text. It goes away on the next change in the game.
   const [hint, setHint] = useState<{ coinId: string | null; text: string } | null>(null);
   useEffect(() => {
@@ -856,6 +879,30 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     [state],
   );
 
+  /**
+   * Other players are told when someone earns a bonus or kill throw: a pop-up at that player's name for a few seconds.
+   * (The thrower sees the tag beside their own throw numbers, so the pop-up is for the other players.)
+   */
+  const [throwPop, setThrowPop] = useState<{ key: number; seat: number; kind: 'Bonus throw' | 'Kill throw' } | null>(null);
+  const throwPopKey = useRef(0);
+  const popKind: 'Bonus throw' | 'Kill throw' | null = !state || state.phase === 'GAME_OVER' || state.phase !== 'AWAIT_THROW'
+    ? null
+    : state.rolling && state.turnThrows.length > 0
+      ? (state.killThrow ? 'Kill throw' : 'Bonus throw')
+      : state.killThrow
+        ? 'Kill throw'
+        : null;
+  const popSeat = state?.currentSeat ?? -1;
+  const popVersion = state?.version ?? 0;
+  useEffect(() => {
+    // Online only, and not for your own throw: on one device the tag beside the throw numbers is seen by everyone.
+    if (!popKind || mode !== 'online' || popSeat === mySeat) return;
+    throwPopKey.current += 1;
+    setThrowPop({ key: throwPopKey.current, seat: popSeat, kind: popKind });
+    const id = setTimeout(() => setThrowPop(null), 2600);
+    return () => clearTimeout(id);
+  }, [popKind, popSeat, popVersion, mode, mySeat]);
+
   if (!state) {
     return (
       <main className="screen">
@@ -1019,6 +1066,11 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               </svg>
             </button>
           )}
+          {throwPop?.seat === cfg.seat && (
+            <span key={throwPop.key} className={`throw-kind-pop${throwPop.kind === 'Kill throw' ? ' is-kill' : ''}`} role="status">
+              {t(throwPop.kind)}!
+            </span>
+          )}
           <div className="seat-namerow">
             <header className="home-card-head">
               <span className="home-name">
@@ -1127,7 +1179,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   };
 
   return (
-    <main ref={screenRef} className={`game-screen is-${mode}${state?.config.teamMode ? ' has-teams' : ''}${leaving ? ' is-leaving' : ''}${mode === 'online' ? ' has-chat' : ''}`}>
+    <main ref={screenRef} className={`game-screen is-${mode}${state?.config.teamMode ? ' has-teams' : ''}${leaving ? ' is-leaving' : ''}${remind ? ' is-reminding' : ''}${mode === 'online' ? ' has-chat' : ''}`}>
       <div className="stage" ref={stageRef}>
       <section ref={boardRef} className="board-wrap" aria-label={t('Board')} style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
           <Board
@@ -1135,6 +1187,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             seats={seats}
             coins={state.coins}
             displayIndex={displayIndex}
+            spotlightSeat={gameOver ? null : state.currentSeat}
+            pathSeats={showPaths ? state.config.seats.map((s) => s.seat) : undefined}
             legal={isMyTurn && !busy && !holding ? legal : {}}
             selectedCoinId={choiceCoinId}
             hintCoinId={hint?.coinId ?? null}
@@ -1211,6 +1265,11 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           {hint && (
             <div className="hint-toast" role="status">
               💡 {hint.text}
+            </div>
+          )}
+          {!hint && remind && choiceCoinId === null && (
+            <div className="hint-toast move-reminder" role="status">
+              {mode === 'local' ? t('{name}, it is your turn: tap a coin to move.', { name: current.name }) : t('Your turn: tap a coin to move.')}
             </div>
           )}
           {armed && (
@@ -1308,6 +1367,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             <MenuItem icon="suggest" label={t('Suggest an idea')} onClick={() => { setMenuOpen(false); openFeedback('suggestion'); }} />
             {!gameOver && <MenuItem icon="pause" label={t('Pause game')} onClick={() => { setMenuOpen(false); send({ type: 'PAUSE' }); }} />}
             <MenuItem icon="rules" label={t('Rules')} onClick={() => { setMenuOpen(false); setRulesFocus(0); }} />
+            <MenuItem icon="path" label={showPaths ? t('Hide paths') : t('Show paths')} onClick={() => { setMenuOpen(false); togglePaths(); }} />
             <MenuItem icon="layout" label={t('Customize layout')} onClick={() => { setMenuOpen(false); setEditingLayout(true); }} />
             <MenuItem icon="settings" label={t('Settings')} onClick={() => { setMenuOpen(false); setShowSettings(true); }} />
             <MenuItem icon="log" label={t('Game log')} expanded={logOpen} onClick={() => setLogOpen((o) => !o)} />
@@ -1367,15 +1427,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             seat={c.seat}
             name={seats.find((s) => s.seat === c.seat)?.name ?? 'Player'}
             color={SEAT_COLORS[c.seat]}
-            onDone={() => setCelebrations((list) => list.filter((x) => x.key !== c.key))}
-          />
-          <CentreCelebration
-            seat={c.seat}
-            name={seats.find((s) => s.seat === c.seat)?.name ?? 'Player'}
-            color={SEAT_COLORS[c.seat]}
             place="board"
             count={c.count}
-            onDone={() => {}}
+            onDone={() => setCelebrations((list) => list.filter((x) => x.key !== c.key))}
           />
         </Fragment>
       ))}

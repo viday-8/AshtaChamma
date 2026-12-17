@@ -222,7 +222,7 @@ export function HowToPlayGuide({ onBack, onRules, onStart, onPractice }: { onBac
           <button type="button" className="throw-button guide-throw-btn" onClick={throwSeeds}>{t('Throw')}</button>
         )}
         <div className="guide-board">
-          <Board seats={BOARD_SEATS} coins={state.coins} degrees={TURNS * 90} legal={legal} hintCoinId={options[0]?.coinId ?? null} onCoinClick={options.length ? tapCoin : undefined} />
+          <Board seats={BOARD_SEATS} coins={state.coins} pathSeats={[0, 1]} degrees={TURNS * 90} legal={legal} hintCoinId={options[0]?.coinId ?? null} onCoinClick={options.length ? tapCoin : undefined} />
         </div>
 
       </article>

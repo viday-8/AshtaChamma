@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 import { HOME_SIDE_TURNS, SAFE_CELL_IDS, isSafeCell, type HomeSide } from '../game/boardConfig';
 import { BEFORE_CENTRE_INDEX, FINISHED_INDEX, routeForSide } from '../game/pathConfig';
 import { cellToId, idToCell, rotateCell } from '../game/coords';
@@ -28,6 +28,10 @@ export interface BoardProps {
   displayIndex?: (coin: Coin) => number;
   /** Show the numbered route of one seat. */
   routeSeat?: number | null;
+  /** Seats whose path is drawn as arrows in the seat's colour (everyone's, so each player can see where the others go). */
+  pathSeats?: number[];
+  /** The seat whose turn it is: a spotlight rests on its home and glides to the next player's home. */
+  spotlightSeat?: number | null;
   selectedCoinId?: string | null;
   /** The coin the Hint button suggests moving: it pulses. */
   hintCoinId?: string | null;
@@ -70,56 +74,153 @@ function chalkDashProps(frac: number) {
   return { pathLength: 1, strokeDasharray: '1 1', strokeDashoffset: 1 - frac } as const;
 }
 
+/** A colour (#rrggbb) mixed towards white (amount > 0) or black (amount < 0). */
+export function shade(hex: string, amount: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const target = amount >= 0 ? 255 : 0;
+  const k = Math.abs(amount);
+  const mix = (c: number) => Math.round(c + (target - c) * k);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+}
+
+/** The gradients that make a seat's coins look solid: a shaded face, a bevelled rim and a side. Ids carry the board's own prefix. */
+function CoinGradients({ prefix, seat, color }: { prefix: string; seat: number; color: string }) {
+  return (
+    <>
+      <radialGradient id={`${prefix}-face-${seat}`} cx="36%" cy="30%" r="80%">
+        <stop offset="0%" stopColor={shade(color, 0.5)} />
+        <stop offset="30%" stopColor={shade(color, 0.14)} />
+        <stop offset="70%" stopColor={color} />
+        <stop offset="100%" stopColor={shade(color, -0.5)} />
+      </radialGradient>
+      <linearGradient id={`${prefix}-rim-${seat}`} x1="0.1" y1="0" x2="0.9" y2="1">
+        <stop offset="0%" stopColor={shade(color, 0.85)} />
+        <stop offset="30%" stopColor={shade(color, 0.25)} />
+        <stop offset="60%" stopColor={shade(color, -0.2)} />
+        <stop offset="100%" stopColor={shade(color, -0.7)} />
+      </linearGradient>
+      <linearGradient id={`${prefix}-side-${seat}`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor={shade(color, -0.3)} />
+        <stop offset="100%" stopColor={shade(color, -0.78)} />
+      </linearGradient>
+    </>
+  );
+}
+
 /**
- * Each player's coins have their own shape, so a player is known by the shape as well as the colour.
- * Eight shapes: a new player automatically gets the next one.
+ * One coin, round and solid, like a real enamelled coin: a thick side, a bevelled and milled rim, a dished face
+ * lit from the top left, a bright edge light, a soft reflection and a shadow on the board. Every player's coins are
+ * the same shape; the colour tells them apart.
  */
-export const COIN_SHAPES = ['ellipse', 'circle', 'rect', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star'] as const;
-export type CoinShapeKind = (typeof COIN_SHAPES)[number];
-
-/** Points of a regular polygon (or star) around the origin, first point at the top. */
-function polyPoints(n: number, r: number, innerR?: number): string {
-  const pts: string[] = [];
-  const total = innerR !== undefined ? n * 2 : n;
-  for (let i = 0; i < total; i++) {
-    const rad = i % 2 === 1 && innerR !== undefined ? innerR : r;
-    const a = -Math.PI / 2 + (i * 2 * Math.PI) / total;
-    pts.push(`${(rad * Math.cos(a)).toFixed(2)},${(rad * Math.sin(a)).toFixed(2)}`);
-  }
-  return pts.join(' ');
+function Coin3D({ prefix, seat, color, scale, selected, movable }: { prefix: string; seat: number; color: string; scale: number; selected: boolean; movable: boolean }) {
+  const ring = selected || movable;
+  const dark = shade(color, -0.7);
+  return (
+    <g transform={`scale(${scale})`}>
+      <g>
+        {/* Soft shadow on the board, darkest right under the coin */}
+        <ellipse cx={2.6} cy={12.6} rx={13.4} ry={4.8} fill="#000" opacity={0.12} />
+        <ellipse cx={2.2} cy={12} rx={12} ry={4} fill="#000" opacity={0.2} />
+        <ellipse cx={1.6} cy={11.2} rx={10.4} ry={3} fill="#000" opacity={0.3} />
+        {/* Thickness: the side of the coin */}
+        <rect x={-11.7} y={0} width={23.4} height={3.6} fill={`url(#${prefix}-side-${seat})`} />
+        <circle cx={0} cy={3.6} r={11.7} fill={`url(#${prefix}-side-${seat})`} />
+        <path d="M -11.2 1.6 Q 0 5.4 11.2 1.6" fill="none" stroke="#000" strokeOpacity={0.2} strokeWidth={0.6} />
+        {/* Bevelled rim, lit from the top left */}
+        <circle cx={0} cy={0} r={11.7} fill={`url(#${prefix}-rim-${seat})`} stroke={dark} strokeWidth={0.6} />
+        {/* Milled edge */}
+        <circle cx={0} cy={0} r={10.6} fill="none" stroke="#000" strokeOpacity={0.3} strokeWidth={1.1} strokeDasharray="0.9 1.1" />
+        {/* The dish: a step down from the rim to the face */}
+        <circle cx={0} cy={0} r={9.2} fill={shade(color, -0.55)} />
+        <circle cx={0.5} cy={0.6} r={8.7} fill={`url(#${prefix}-face-${seat})`} />
+        {/* Inner edge: shadow on the top left (the wall of the dish), light on the bottom right */}
+        <path d="M -6.2 -6.4 A 8.9 8.9 0 0 1 6.6 -6" fill="none" stroke="#000" strokeOpacity={0.35} strokeWidth={1} strokeLinecap="round" />
+        <path d="M 6.4 6.2 A 8.9 8.9 0 0 1 -6 6.8" fill="none" stroke="#fff" strokeOpacity={0.3} strokeWidth={0.9} strokeLinecap="round" />
+        {/* Bright light along the rim, top left, and a faint bounce light bottom right */}
+        <path d="M -9.4 -4.6 A 10.6 10.6 0 0 1 -3.6 -10" fill="none" stroke="#fff" strokeOpacity={0.85} strokeWidth={1.5} strokeLinecap="round" />
+        <path d="M 8 7.4 A 10.6 10.6 0 0 1 3.4 10.2" fill="none" stroke="#fff" strokeOpacity={0.3} strokeWidth={1} strokeLinecap="round" />
+        {/* Glossy reflection on the face */}
+        <ellipse cx={-3.1} cy={-4.6} rx={4.4} ry={2.1} transform="rotate(-35 -3.1 -4.6)" fill="#fff" opacity={0.42} />
+        <ellipse cx={-3.6} cy={-5.2} rx={1.8} ry={0.8} transform="rotate(-35 -3.6 -5.2)" fill="#fff" opacity={0.7} />
+        {ring && <circle cx={0} cy={1.4} r={13.6} fill="none" stroke="#e9b949" strokeWidth={selected ? 1.9 : 1.5} />}
+      </g>
+    </g>
+  );
 }
 
-/** One coin: its shape in the player's colour, a white edge, and a thin gold edge when selected. */
-function CoinShape({ kind, scale, fill, selected }: { kind: CoinShapeKind; scale: number; fill: string; selected: boolean }) {
-  const stroke = selected ? '#e9b949' : '#ffffff';
-  const sw = (selected ? 1.6 : 2.2) / Math.max(scale, 0.5);
-  const common = { fill, stroke, strokeWidth: sw, strokeLinejoin: 'round' as const };
-  const body = (() => {
-    switch (kind) {
-      case 'circle':
-        return <circle r={11} {...common} />;
-      case 'rect':
-        return <rect x={-9} y={-12} width={18} height={24} rx={4} {...common} />;
-      case 'triangle':
-        return <polygon points={polyPoints(3, 13)} {...common} />;
-      case 'diamond':
-        return <polygon points={polyPoints(4, 14)} {...common} />;
-      case 'pentagon':
-        return <polygon points={polyPoints(5, 13)} {...common} />;
-      case 'hexagon':
-        return <polygon points={polyPoints(6, 13)} {...common} />;
-      case 'star':
-        return <polygon points={polyPoints(5, 14, 6)} {...common} />;
-      case 'ellipse':
-      default:
-        return <ellipse rx={COIN_RX} ry={COIN_RY} transform="rotate(20)" {...common} />;
-    }
-  })();
-  return <g transform={`scale(${scale})`}>{body}</g>;
+/**
+ * The way into the centre, drawn like a coach's sketch: three thin arrows for each seat, in the seat's colour, one for each step
+ * inward: outer to middle layer, middle to inner layer, inner layer to the centre. Each runs from the middle of one box to the middle of the next. Seats that share a box are drawn side by side.
+ */
+const PATH_ARROWS: readonly (readonly [number, number])[] = [
+  [23, 24], // outer layer to the middle layer: E1 to F2
+  [39, 40], // middle layer to the inner layer: E2 to E3
+  [47, 48], // inner layer to the centre: D3 to D4
+];
+
+function PathArrows({ seats, pathSeats }: { seats: BoardSeat[]; pathSeats: number[] }) {
+  const shown = seats.filter((s) => pathSeats.includes(s.seat));
+  const unit = (a: Point, b: Point): Point => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+  };
+  return (
+    <g className="path-arrows" aria-hidden="true" filter="url(#chalk-colour)">
+      {shown.map((seat) => {
+        const turns = HOME_SIDE_TURNS[seat.side];
+        const ids = routeForSide(seat.side);
+        // Box centres: the route, then D3 turned to this side, then the centre.
+        const boxes: Point[] = [
+          ...ids.map((id) => cellCentre(id)),
+          cellCentre(cellToId(rotateCell(idToCell('D3'), turns))),
+          { x: CENTRE, y: CENTRE },
+        ];
+        const color = SEAT_COLORS[seat.seat % SEAT_COLORS.length];
+        const spread = 0; // arrows run exactly through the middle of the boxes
+        return (
+          <g key={seat.seat} style={{ '--arrow': color } as CSSProperties}>
+            {PATH_ARROWS.map(([from, to], n) => {
+              const pts = boxes.slice(from, to + 1);
+              if (pts.length < 2) return null;
+              // Slide the arrow sideways so another seat's arrow on the same boxes stays visible.
+              const dir = unit(pts[0], pts[1]);
+              const dx = -dir.y * spread;
+              const dy = dir.x * spread;
+              // Half a step long, sitting in the middle of the two boxes: from a quarter to three quarters of the way.
+              const at = (t: number) => ({
+                x: pts[0].x + (pts[1].x - pts[0].x) * t + dx,
+                y: pts[0].y + (pts[1].y - pts[0].y) * t + dy,
+              });
+              const start = at(0.25);
+              const tip = at(0.75);
+              const headLen = 9;
+              const base = { x: tip.x - dir.x * headLen, y: tip.y - dir.y * headLen };
+              const f = (v: number) => v.toFixed(1);
+              // An open chalk "V" head: two strokes back from the tip.
+              const head =
+                `M ${f(base.x - dir.y * 6)} ${f(base.y + dir.x * 6)} ` +
+                `L ${f(tip.x)} ${f(tip.y)} ` +
+                `L ${f(base.x + dir.y * 6)} ${f(base.y - dir.x * 6)}`;
+              const shaft = { x1: f(start.x), y1: f(start.y), x2: f(tip.x), y2: f(tip.y) };
+              return (
+                <g key={n}>
+                  <line {...shaft} className="path-smudge" />
+                  <path d={head} className="path-smudge" />
+                  <line {...shaft} className="path-shaft" />
+                  <path d={head} className="path-head" />
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
+    </g>
+  );
 }
 
-const COIN_RX = 10;
-const COIN_RY = 14;
 /** Every chalk segment of the 7x7 grid, with the key used by chalkWear.ts. */
 function chalkEdges(gx: number, gy: number) {
   const out: { key: string; x1: number; y1: number; x2: number; y2: number }[] = [];
@@ -189,6 +290,8 @@ export function Board({
   coins,
   displayIndex,
   routeSeat = null,
+  spotlightSeat = null,
+  pathSeats,
   selectedCoinId = null,
   hintCoinId = null,
   legal = {},
@@ -218,6 +321,7 @@ export function Board({
   const routeIds =
     routeSeat !== null && seats[routeSeat] ? routeForSide(seats[routeSeat].side) : null;
   const colorOf = (seat: number) => SEAT_COLORS[seat % SEAT_COLORS.length];
+  const gradId = useId().replace(/:/g, '');
 
   // Coins that share a safe cell are spread out so none hides another.
   const stackOffset = new Map<string, Point>();
@@ -330,6 +434,25 @@ export function Board({
       preserveAspectRatio="xMidYMid meet"
     >
       <defs>
+        {/* Coloured chalk: the same rough, powdery look as the board lines, over the whole board. */}
+        <filter id="chalk-colour" filterUnits="userSpaceOnUse" x="0" y="0" width={VIEW} height={VIEW}>
+          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="11" result="edge" />
+          <feDisplacementMap in="SourceGraphic" in2="edge" scale="1.6" xChannelSelector="R" yChannelSelector="G" result="rough" />
+          <feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="2" seed="5" result="grain" />
+          <feColorMatrix in="grain" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.6 2.1" result="speckle" />
+          <feComposite in="rough" in2="speckle" operator="in" />
+        </filter>
+        {[...new Set(seats.map((x) => x.seat))].map((seat) => (
+          <CoinGradients key={seat} prefix={gradId} seat={seat} color={colorOf(seat)} />
+        ))}
+        {[...new Set(seats.map((x) => x.seat))].map((seat) => (
+          <radialGradient key={`sp${seat}`} id={`${gradId}-spot-${seat}`}>
+            <stop offset="0%" stopColor="#fff6d6" stopOpacity="0.3" />
+            <stop offset="30%" stopColor={shade(colorOf(seat), 0.35)} stopOpacity="0.2" />
+            <stop offset="65%" stopColor={colorOf(seat)} stopOpacity="0.07" />
+            <stop offset="100%" stopColor={colorOf(seat)} stopOpacity="0" />
+          </radialGradient>
+        ))}
         <linearGradient id="chalkStick" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor="#fffdf6" />
           <stop offset="55%" stopColor="#ece5d0" />
@@ -362,6 +485,21 @@ export function Board({
           })}
         </g>
       )}
+
+      {/* Everyone's path, as arrows in each player's colour */}
+      {spotlightSeat !== null && seats.some((x) => x.seat === spotlightSeat) && (() => {
+        // The middle of the home tab of the player whose turn it is. The light glides here when the turn changes.
+        const side = sideOf(seats, spotlightSeat);
+        const slots = [0, 1, 2, 3, 4, 5, 6].map((n) => homeSlot(side, n));
+        const hx = slots.reduce((a, q) => a + q.x, 0) / slots.length;
+        const hy = slots.reduce((a, q) => a + q.y, 0) / slots.length;
+        return (
+          <g className="spotlight" aria-hidden="true" style={{ transform: `translate(${hx.toFixed(1)}px, ${hy.toFixed(1)}px)` }}>
+            <circle r="105" fill={`url(#${gradId}-spot-${spotlightSeat})`} className="spotlight-pool" />
+          </g>
+        );
+      })()}
+      {pathSeats && pathSeats.length > 0 && <PathArrows seats={seats} pathSeats={pathSeats} />}
 
       {/* Where the selected coin would land */}
 
@@ -402,7 +540,7 @@ export function Board({
                 : undefined
             }
           >
-            <CoinShape kind={COIN_SHAPES[coin.seat % COIN_SHAPES.length]} scale={scale} fill={colorOf(coin.seat)} selected={isSelected} />
+            <Coin3D prefix={gradId} seat={coin.seat} color={colorOf(coin.seat)} scale={scale} selected={isSelected} movable={isLegal} />
             <text textAnchor="middle" dominantBaseline="central" className="coin-num" fontSize={11 * scale} style={upright}>
               {index >= FINISHED_INDEX ? (centreTop.get(coin.seat) === coin.id ? centreCount.get(coin.seat) : '') : coinNumber(coin.id)}
             </text>

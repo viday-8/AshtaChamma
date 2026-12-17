@@ -554,4 +554,8 @@ export const HI: Record<string, string> = {
   'You are already playing full screen.': 'आप पहले से फ़ुलस्क्रीन में खेल रहे हैं।',
   'On iPhone, add the game to your Home Screen for full screen: tap Share, then Add to Home Screen. Then open it from the icon.': 'iPhone पर फ़ुलस्क्रीन के लिए खेल को होम स्क्रीन पर जोड़ें: शेयर दबाएँ, फिर होम स्क्रीन में जोड़ें। फिर आइकन से खोलें।',
   'For full screen, add the game to your Home Screen.': 'फ़ुलस्क्रीन के लिए खेल को होम स्क्रीन पर जोड़ें।',
+  'Hide paths': 'रास्ते छिपाएँ',
+  'Show paths': 'रास्ते दिखाएँ',
+  '{name}, it is your turn: tap a coin to move.': '{name}, आपकी बारी है: चलाने के लिए एक गोटी दबाएँ।',
+  'Your turn: tap a coin to move.': 'आपकी बारी: चलाने के लिए एक गोटी दबाएँ।',
 };

@@ -11476,3 +11476,165 @@ body.layout-editing { overscroll-behavior: none; }
   .clip-name.is-long { text-overflow: ellipsis; }
   .clip-name.is-long .clip-name-text { display: inline; animation: none; }
 }
+
+/* ───────── Path arrows (each player's route, in the player's colour) and the round 3D coins ───────── */
+.path-arrows { pointer-events: none; }
+.path-arrow-halo { fill: none; stroke: rgba(0, 0, 0, 0.55); stroke-width: 4.6; stroke-linecap: round; stroke-linejoin: round; }
+.path-arrow { fill: none; stroke: var(--arrow); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; opacity: 0.95; }
+.coin-num { stroke: rgba(0, 0, 0, 0.6); stroke-width: 2.4px; paint-order: stroke; stroke-linejoin: round; }
+.board .coin.is-legal > g > g { stroke: none; }
+
+.path-line-halo { fill: none; stroke: rgba(0, 0, 0, 0.45); stroke-width: 4.6; stroke-linejoin: round; }
+.path-line { fill: none; stroke: var(--arrow); stroke-width: 2; stroke-linejoin: round; opacity: 0.55; }
+.path-arrow-halo { stroke-width: 5.6; }
+.path-arrow { stroke-width: 2.8; }
+
+/* Path arrows, sketched: bold strokes in the player's colour on a dark outline */
+.path-stroke-halo { fill: none; stroke: rgba(0, 0, 0, 0.6); stroke-width: 7.4; stroke-linecap: round; stroke-linejoin: round; }
+.path-stroke { fill: none; stroke: var(--arrow); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.path-arrows { opacity: 0.92; }
+
+/* A reminder to move: the movable coins pulse faster and the message stays until a coin moves */
+.move-reminder { border-color: #ffd34d; box-shadow: 0 0 0 3px rgba(255, 211, 77, 0.22), 0 6px 18px rgba(0, 0, 0, 0.5); }
+.game-screen.is-reminding .board .coin.is-legal > g { animation-duration: 0.6s; }
+
+/* Thin, straight-line path arrows */
+.path-stroke-halo { stroke-width: 4; stroke-linejoin: miter; stroke-linecap: round; }
+.path-stroke { stroke-width: 1.9; stroke-linejoin: miter; stroke-linecap: round; }
+
+/* Path arrows: a dotted tail, a solid shaft and a filled head, with a dark outline so they read on any theme */
+.path-halo { stroke: rgba(0,0,0,.65); stroke-width: 5.2; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.path-head-halo { fill: rgba(0,0,0,.65); }
+.path-dot-halo { fill: rgba(0,0,0,.65); stroke: none; }
+.path-shaft { stroke: var(--arrow); stroke-width: 2.8; stroke-linecap: round; fill: none; }
+.path-head { fill: var(--arrow); stroke: #fff; stroke-width: .9; stroke-linejoin: round; paint-order: stroke; }
+.path-dot { fill: #fff; stroke: var(--arrow); stroke-width: 1.2; }
+
+/* Path arrows drawn in coloured chalk (the roughness comes from the chalk-colour filter) */
+.path-arrows { opacity: 1; }
+.path-smudge { stroke: var(--arrow); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; fill: none; opacity: .3; }
+.path-shaft { stroke: var(--arrow); stroke-width: 3.6; stroke-linecap: round; fill: none; }
+.path-head { stroke: var(--arrow); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+
+/* Thin, solid chalk arrows in the full coin colour */
+.path-smudge { stroke-width: 4.5; opacity: .35; }
+.path-shaft, .path-head { stroke-width: 2.2; }
+
+/* Path arrows: a little faded so they guide without competing with the coins */
+.path-arrows { opacity: 0.62; }
+
+/* ───────── Realistic Throw button: a glossy gold push button with a thick edge that presses down ───────── */
+.throw-button,
+html[data-theme] .throw-button,
+.game-screen button.throw-button {
+  isolation: isolate;
+  background: linear-gradient(180deg, #ffeaa6 0%, #f8cd5c 36%, #e3a82b 64%, #cf8f16 100%);
+  border: 1px solid #7c4e07;
+  border-radius: 999px;
+  color: #2b1b03;
+  text-shadow: 0 1px 0 rgba(255, 244, 205, 0.75);
+  box-shadow:
+    inset 0 2px 1px rgba(255, 255, 255, 0.8),
+    inset 0 -4px 5px rgba(130, 70, 0, 0.45),
+    inset 0 0 0 1px rgba(255, 224, 140, 0.35),
+    0 4px 0 #8c5a0a,
+    0 5px 0 #5a3704,
+    0 10px 14px rgba(0, 0, 0, 0.5);
+  transition: box-shadow 110ms ease, filter 110ms ease;
+}
+
+/* The glossy reflection across the top half, under the label */
+.throw-button::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 7%;
+  right: 7%;
+  top: 3px;
+  height: 46%;
+  border-radius: 999px 999px 60% 60% / 999px 999px 40% 40%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.08));
+  pointer-events: none;
+}
+
+.throw-button:hover:not(:disabled),
+html[data-theme] .throw-button:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fff0bd 0%, #ffd870 36%, #ecb535 64%, #d89a1f 100%);
+  border-color: #7c4e07;
+}
+
+/* Pressed: the button sinks into its edge */
+.throw-button:active:not(:disabled),
+html[data-theme] .throw-button:active:not(:disabled) {
+  filter: brightness(0.97);
+  box-shadow:
+    inset 0 4px 7px rgba(110, 60, 0, 0.6),
+    inset 0 -1px 2px rgba(255, 230, 150, 0.4),
+    0 1px 0 #8c5a0a,
+    0 2px 0 #5a3704,
+    0 3px 5px rgba(0, 0, 0, 0.45);
+}
+
+.throw-button:disabled {
+  filter: grayscale(0.6) brightness(0.85);
+}
+
+/* Small Throw buttons beside the seat names get a thinner edge */
+.seat-info .throw-button {
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.8),
+    inset 0 -3px 4px rgba(130, 70, 0, 0.45),
+    0 3px 0 #8c5a0a,
+    0 4px 0 #5a3704,
+    0 7px 9px rgba(0, 0, 0, 0.45);
+}
+
+/* The countdown bar sits as a dark groove at the bottom of the button */
+.throw-timer {
+  background: #5a3704;
+  opacity: 0.5;
+  height: 3px;
+  bottom: 2px;
+  left: 14%;
+  width: 72%;
+  border-radius: 3px;
+}
+
+/* The turn spotlight: a pool of light that glides from one player's home to the next player's */
+.spotlight { transition: transform 0.75s cubic-bezier(0.45, 0, 0.2, 1); pointer-events: none; }
+.spotlight-pool { animation: spot-breathe 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes spot-breathe { 0%, 100% { opacity: 0.8; transform: scale(0.96); } 50% { opacity: 1; transform: scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { .spotlight { transition: none; } .spotlight-pool { animation: none; } }
+
+/* A pop-up at a player's name when they earn a bonus or kill throw, so the other players know */
+.throw-kind-pop {
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  z-index: 6;
+  transform: translate(-50%, -100%);
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+  pointer-events: none;
+  color: var(--accent);
+  border: 1px solid rgba(233, 185, 73, 0.8);
+  background: rgba(8, 6, 4, 0.88);
+  box-shadow: 0 0 14px rgba(233, 185, 73, 0.5);
+  animation: throw-kind-pop-in 2600ms ease-out forwards;
+}
+.throw-kind-pop.is-kill {
+  color: #14100a;
+  border-color: #f3cd6b;
+  background: linear-gradient(180deg, #f3cd6b, #b98424);
+}
+@keyframes throw-kind-pop-in {
+  0% { opacity: 0; transform: translate(-50%, -60%) scale(0.6); }
+  12% { opacity: 1; transform: translate(-50%, -100%) scale(1.12); }
+  22% { transform: translate(-50%, -100%) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, -115%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -135%) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .throw-kind-pop { animation: none; } }
