@@ -4,6 +4,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { t } from '../i18n';
 import type { Account } from '../net/accountTypes';
 import { chooseGuest, chosenDisplayName, createAccount, deleteMyAccount, pictureToAvatar, saveProfile, signInWithPassword, startGoogle, useAccount } from './account';
+import { Ico } from '../ui/Ico';
 
 /* ───────── Small pieces ───────── */
 
@@ -149,7 +150,7 @@ export function SignInScreen({ onBack, onDone }: { onBack: () => void; onDone: (
     <main className="online">
       <section className="online-card" aria-labelledby="login-title">
         <button type="button" className="online-back" onClick={onBack} aria-label={t('Back')}>
-          ‹ {t('Back')}
+          <Ico name="back" size={18} />
         </button>
         <h1 id="login-title">{creating ? t('Create an account') : t('Sign in')}</h1>
 
@@ -265,7 +266,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
     <main className="online">
       <section className="online-card profile-card" aria-labelledby="profile-title">
         <button type="button" className="online-back" onClick={onBack} aria-label={t('Back')}>
-          ‹ {t('Back')}
+          <Ico name="back" size={18} />
         </button>
         <h1 id="profile-title">{t('Profile')}</h1>
 

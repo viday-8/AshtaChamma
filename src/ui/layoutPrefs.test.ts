@@ -97,8 +97,8 @@ describe('Layout storage', () => {
     expect(stored.layouts?.choice?.phone).toBe('custom');
     expect(window.localStorage.getItem('chintapikkala.layout.v1.phone')).toBeNull();
     // A settings screen with an old copy cannot wipe the layout.
-    saveSettings({ ...stored, layouts: undefined, theme: 'night' });
-    expect(loadSettings().theme).toBe('night');
+    saveSettings({ ...stored, layouts: undefined, palette: 'mint' });
+    expect(loadSettings().palette).toBe('mint');
     expect(loadLayout('phone').items.throw.x).toBe(5);
     expect(loadChoice('phone')).toBe('custom');
   });

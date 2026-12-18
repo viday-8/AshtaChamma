@@ -95,12 +95,15 @@ export function clearHistory(): void {
   remove(HISTORY_KEY);
 }
 
-export type ThemeName = 'chalkboard' | 'wood' | 'festival' | 'night';
-export const THEMES: { name: ThemeName; label: string }[] = [
-  { name: 'chalkboard', label: 'Chalkboard' },
-  { name: 'wood', label: 'Wooden board' },
-  { name: 'festival', label: 'Festival' },
-  { name: 'night', label: 'Night' },
+/** The colour palette of the whole app (the buttons for Throw and the bonus stay gold in every palette). */
+export type PaletteName = 'violet' | 'gold' | 'ocean' | 'mint' | 'rose' | 'sunset';
+export const PALETTES: { name: PaletteName; label: string; swatch: string }[] = [
+  { name: 'violet', label: 'Violet', swatch: '#8177ff' },
+  { name: 'gold', label: 'Classic gold', swatch: '#e9b949' },
+  { name: 'ocean', label: 'Ocean', swatch: '#3b8ff0' },
+  { name: 'mint', label: 'Mint', swatch: '#17b890' },
+  { name: 'rose', label: 'Rose', swatch: '#ec5b7a' },
+  { name: 'sunset', label: 'Sunset', swatch: '#f07a3a' },
 ];
 
 export interface Settings {
@@ -120,8 +123,8 @@ export interface Settings {
   analytics: boolean;
   /** The language of the game's text. */
   language: 'en' | 'te' | 'hi';
-  /** The look of the board and background. */
-  theme: ThemeName;
+  /** The colour palette, kept on this device. */
+  palette: PaletteName;
   /** Show the Hint button when there is a choice of move. */
   hints: boolean;
   /** Seconds a player has to move before a move is played for them; 0 = no limit. */
@@ -146,7 +149,7 @@ export const DEFAULT_SETTINGS: Settings = {
   largeText: false,
   hints: true,
   moveTimer: 0,
-  theme: 'chalkboard',
+  palette: 'violet',
   language: 'en',
   analytics: true,
 };

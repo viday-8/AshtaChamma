@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import { Ico } from './Ico';
 import { ATTACKS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
 import { toggleFavourite, useFavourites, useLoadFavourites } from '../catalog/favourites';
 import { FAVOURITE_MAX, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
@@ -160,6 +161,7 @@ export function ReactionTray({
         createPortal(
           <div className="reaction-scrim" onClick={() => setVoiceOpen(false)}>
             <div className="reaction-panel voice-panel" role="group" aria-label={t('Voice reactions')} onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="panel-close" aria-label={t('Close')} title={t('Close')} onClick={() => setVoiceOpen(false)}><Ico name="x" size={18} /></button>
               <ReactionList
                 kind="voice"
                 className="voice-clip"
@@ -183,6 +185,7 @@ export function ReactionTray({
           <>
             <div className="reaction-scrim" onClick={() => setOpen(false)}>
             <div className="reaction-panel" role="group" aria-label="Reactions" onClick={(e) => e.stopPropagation()}>
+          <button type="button" className="panel-close" aria-label={t('Close')} title={t('Close')} onClick={() => setOpen(false)}><Ico name="x" size={18} /></button>
           <ReactionList
             kind="emoji"
             className="reaction-emoji"

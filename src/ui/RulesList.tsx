@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useOverlayRoot } from './overlayRoot';
 import { RULES } from '../game/rules';
 import { t } from '../i18n';
 import { HAS_DEMO, RuleDemo } from './RuleDemos';
@@ -42,6 +43,7 @@ export function RulesList({ focus }: { focus?: number | null }) {
 
 /** The rules over the game, so a player never has to leave the board to check one. */
 export function RulesSheet({ focus, onClose }: { focus?: number | null; onClose: () => void }) {
+  const root = useOverlayRoot();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -62,7 +64,7 @@ export function RulesSheet({ focus, onClose }: { focus?: number | null; onClose:
         </div>
       </section>
     </div>,
-    document.body,
+    root,
   );
 }
 
@@ -71,6 +73,7 @@ export function RulesSheet({ focus, onClose }: { focus?: number | null; onClose:
  * Tapping a "Rule N" chip opens this. "All rules" opens the whole list.
  */
 export function RulePopup({ n, onClose, onAll }: { n: number; onClose: () => void; onAll?: () => void }) {
+  const root = useOverlayRoot();
   const rule = RULES.find((r) => r.n === n);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -96,6 +99,6 @@ export function RulePopup({ n, onClose, onAll }: { n: number; onClose: () => voi
         </div>
       </section>
     </div>,
-    document.body,
+    root,
   );
 }

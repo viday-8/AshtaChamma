@@ -5,7 +5,7 @@ import { SetupScreen } from './ui/screens/SetupScreen';
 import { OnlineEntry, OnlineLobby } from './ui/screens/OnlineScreen';
 import { LocalTeamSetup } from './ui/screens/TeamBoard';
 import type { TeamLayout } from './game/teamLayout';
-import { BoardPreviewScreen, HistoryScreen, HomeScreen, RulesScreen, SettingsScreen } from './ui/screens/InfoScreens';
+import { BoardPreviewScreen, HistoryScreen, HomeScreen, RulesScreen, SettingsPopup, SettingsScreen } from './ui/screens/InfoScreens';
 import { HowToPlayGuide } from './ui/screens/HowToPlayGuide';
 import { PracticeScreen } from './ui/screens/PracticeScreen';
 import { TeamUpChoice } from './ui/screens/TeamUpChoice';
@@ -38,6 +38,7 @@ import { setReportContext } from './diagnostics/report';
 import { ScreenBar } from './ui/ScreenBar';
 import { GAME_EXIT_MS, navKind, withViewTransition } from './ui/viewTransition';
 import { tError } from './i18n/logText';
+import { Ico } from './ui/Ico';
 
 /** Where the room server runs. Dev defaults to the local Worker; production can set VITE_API_URL. */
 const WS_BASE: string = API_BASE
@@ -97,6 +98,7 @@ function inviteLink(roomId: string): string {
 
 export default function App() {
   useLanguage(); // draw everything again when the language changes
+  const [settingsPopup, setSettingsPopup] = useState<{ x: number } | null>(null);
   const [screen, setScreen] = useState<Screen>(() => (roomFromUrl() ? { name: 'online' } : (plainScreen(routeName(window.location.pathname)) ?? { name: 'home' })));
   const screenRef = useRef(screen);
   screenRef.current = screen;
@@ -111,7 +113,7 @@ export default function App() {
     setLanguage(settings.language ?? 'en');
     setAnalyticsEnabled(settings.analytics !== false);
     bindAudioUnlock();
-    startSession({ lang: settings.language ?? 'en', theme: settings.theme ?? 'chalkboard' });
+    startSession({ lang: settings.language ?? 'en', palette: settings.palette ?? 'violet' });
   }, [settings]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -370,6 +372,7 @@ export default function App() {
     <>
       {page}
       {!hasOwnBar && <ScreenBar onHome={home} />}
+      {settingsPopup && screen.name === 'home' && <SettingsPopup originX={settingsPopup.x} onClose={() => setSettingsPopup(null)} devItems={devItems} />}
       <FeedbackHost />
       <ToastHost />
       {gate && (
@@ -407,7 +410,7 @@ export default function App() {
           onRules={() => navigate({ name: 'rules' })}
           onGuide={() => navigate({ name: 'guide' })}
           onAbout={() => navigate({ name: 'about' })}
-          onSettings={() => navigate({ name: 'settings' })}
+          onSettings={(x) => ((typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1024px)').matches) ? setSettingsPopup({ x: x ?? window.innerWidth / 2 }) : navigate({ name: 'settings' }))}
           liveTotal={live ? live.total : null}
           totalVisits={visitTotals ? visitTotals.visits : null}
         />
@@ -430,7 +433,7 @@ export default function App() {
           <main className="online">
             <section className="online-card online-card-wide" aria-labelledby="team-local-title">
               <button type="button" className="online-back" onClick={() => navigate({ name: 'teamchoice' })} aria-label={t('Back')}>
-                ‹ {t('Back')}
+                <Ico name="back" size={18} />
               </button>
               <h1 id="team-local-title">{t('Team Up on one device')}</h1>
               {error && <p role="alert" className="online-error">{tError(error)}</p>}

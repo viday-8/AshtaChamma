@@ -11,7 +11,7 @@ afterEach(() => {
   clearToasts();
   closeAllMenus();
   window.localStorage.clear();
-  delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.palette;
 });
 
 function Pair() {
@@ -66,14 +66,14 @@ describe('Messages that tell what happened', () => {
 });
 
 describe('Settings inside a game', () => {
-  it('change the theme, sound and vibration on the spot, and keep them', () => {
+  it('change the colour palette, sound and vibration on the spot, and keep them', () => {
     let last = loadSettings();
     render(<GameSettingsSheet onClose={() => {}} onChanged={(s) => (last = s)} />);
-    fireEvent.click(screen.getByRole('button', { name: /Festival/ }));
-    expect(document.documentElement.dataset.theme).toBe('festival');
-    expect(last.theme).toBe('festival');
+    fireEvent.click(screen.getByRole('button', { name: /Rose/ }));
+    expect(document.documentElement.dataset.palette).toBe('rose');
+    expect(last.palette).toBe('rose');
     fireEvent.click(screen.getByLabelText(/Game sounds/));
     fireEvent.click(screen.getByLabelText(/Vibration/));
-    expect(loadSettings()).toMatchObject({ theme: 'festival', sound: false, vibration: false });
+    expect(loadSettings()).toMatchObject({ palette: 'rose', sound: false, vibration: false });
   });
 });

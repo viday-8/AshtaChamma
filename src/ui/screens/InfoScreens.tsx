@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAdminSession, useSession } from '../../admin/session';
 import { formatClock } from '../../game/gameClock';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
 import { RulesList } from '../RulesList';
 import { AccountMenu, AccountMenuItems, LogoutItem } from '../AccountMenu';
-import { MenuItem } from '../MenuItems';
+import { MenuIcon, MenuItem } from '../MenuItems';
 import { useLayoutSync } from '../../account/layoutSync';
 import { DEVICES, EMPTY_LAYOUT, LAYOUT_CHOICES, currentDevice, isCustomised, loadChoice, loadLayout, saveChoice, saveLayout, type LayoutChoice } from '../layoutPrefs';
 import { useExclusiveMenu } from '../menuBus';
@@ -20,37 +20,38 @@ import { applyFeedbackSettings, play } from '../sound';
 import { applyAccessibility } from '../accessibility';
 import { LANGUAGES, setLanguage, t } from '../../i18n';
 import { setAnalyticsEnabled } from '../../diagnostics/analytics';
-import { clearHistory, loadHistory, loadSettings, saveSettings, THEMES, type Settings } from '../../persist/store';
+import { clearHistory, loadHistory, loadSettings, saveSettings, PALETTES, type Settings } from '../../persist/store';
 import { HOME_SIDES } from '../../game/boardConfig';
+import { Ico, type IcoName } from '../Ico';
 
 /* ── Home-screen icons (inline, no dependency) ── */
 export const Icon = {
   rules: (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h8.5a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3V4.5zM5 17a3 3 0 0 1 3-3h8.5M9 8.5h4.5" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v14" /><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" /></svg>
   ),
   online: (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.6" /><circle cx="18" cy="6" r="2.6" /><circle cx="18" cy="18" r="2.6" /><path d="M8.3 10.8 15.8 7.2M8.3 13.2l7.5 3.6" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98" /></svg>
   ),
   team: (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="3" /><circle cx="16" cy="9" r="3" /><path d="M3 19c.8-3 2.8-4.5 5-4.5s4.2 1.5 5 4.5M11 19c.8-3 2.8-4.5 5-4.5s4.2 1.5 5 4.5" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>
   ),
   board: (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2" /><path d="M9.5 3.5v17M14.5 3.5v17M3.5 9.5h17M3.5 14.5h17" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></svg>
   ),
   history: (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7" /><path d="M4 4v4h4M12 8v4.5l3 2" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></svg>
   ),
   howto: (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M9.6 9.6a2.4 2.4 0 1 1 3.4 2.2c-.6.3-1 .9-1 1.6v.4M12 17h.01" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><path d="M12 17h.01" /></svg>
   ),
   settings: (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M12 2.8v2.4M12 18.8v2.4M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M2.8 12h2.4M18.8 12h2.4M4.9 19.1l1.7-1.7M17.4 6.6l1.7-1.7" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>
   ),
   play: (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.8v16.4a1 1 0 0 0 1.5.86l14-8.2a1 1 0 0 0 0-1.72l-14-8.2A1 1 0 0 0 6 3.8z" fill="currentColor" stroke="none" /></svg>
   ),
   resume: (
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7" /><path d="M4 4v4h4" /><path d="M10 9v6l4.5-3z" fill="currentColor" stroke="none" /></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="m10 8 6 4-6 4z" /></svg>
   ),
 };
 
@@ -61,6 +62,29 @@ const DRIFT_SEEDS: { x: number; y: number; s: number; d: number; r: number }[] =
   { x: 50, y: 88, s: 0.6, d: 3.1, r: 60 }, { x: 93, y: 40, s: 0.55, d: 1.9, r: 8 },
   { x: 4, y: 44, s: 0.6, d: 2.7, r: -50 },
 ];
+
+/** A light chalk doodle behind the home screen: the board draws itself, and a few coins wander over it. Only CSS animation. */
+function HomeDoodle() {
+  const cells = [0, 1, 2, 3, 4, 5, 6, 7];
+  return (
+    <div className="home-doodle" aria-hidden="true">
+      <svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice">
+        <g className="chalk">
+          {cells.map((i) => <path key={`h${i}`} d={`M60 ${60 + i * 40}H340`} pathLength="1" style={{ animationDelay: `${i * 0.18}s` }} />)}
+          {cells.map((i) => <path key={`v${i}`} d={`M${60 + i * 40} 60V340`} pathLength="1" style={{ animationDelay: `${1.4 + i * 0.18}s` }} />)}
+          <path d="M100 100 180 180M180 100 100 180" pathLength="1" style={{ animationDelay: '3s' }} />
+          <path d="M220 220 300 300M300 220 220 300" pathLength="1" style={{ animationDelay: '3.4s' }} />
+          <path d="M20 372q40-14 70 0t70 0" pathLength="1" className="scribble" style={{ animationDelay: '4s' }} />
+          <path d="M250 30q40 14 70 0t60 0" pathLength="1" className="scribble" style={{ animationDelay: '4.4s' }} />
+        </g>
+        <circle className="wander w1" cx="100" cy="100" r="9" />
+        <circle className="wander w2" cx="300" cy="140" r="9" />
+        <circle className="wander w3" cx="140" cy="300" r="9" />
+        <circle className="wander w4" cx="260" cy="260" r="9" />
+      </svg>
+    </div>
+  );
+}
 
 function DriftSeed({ s }: { s: (typeof DRIFT_SEEDS)[number] }) {
   return (
@@ -99,7 +123,7 @@ export function HomeScreen(props: {
   onRules: () => void;
   onGuide: () => void;
   onAbout: () => void;
-  onSettings: () => void;
+  onSettings: (originX?: number) => void;
   /** Developer tools, shown inside the menu (development builds only). */
   devItems?: React.ReactNode;
 }) {
@@ -143,6 +167,7 @@ export function HomeScreen(props: {
 
   return (
     <main className="home-page home-gold">
+      <HomeDoodle />
       <div className="drift-layer" aria-hidden="true">
         {DRIFT_SEEDS.map((s, i) => (
           <DriftSeed key={i} s={s} />
@@ -157,8 +182,12 @@ export function HomeScreen(props: {
           <span className="icon-svg">{Icon.rules}</span>
         </button>
         {/* Desktop and tablet: the rest of the buttons sit in the bar, as normal buttons */}
-        <button type="button" className="text-btn desktop-only" onClick={props.onPreview}>{t('Board and routes')}</button>
-        <button type="button" className="text-btn desktop-only" onClick={props.onAbout}>{t('About')}</button>
+        <button type="button" className="icon-round desktop-only" aria-label={t('Board and routes')} title={t('Board and routes')} onClick={props.onPreview}>
+          <span className="icon-svg"><MenuIcon name="board" /></span>
+        </button>
+        <button type="button" className="icon-round desktop-only" aria-label={t('About')} title={t('About')} onClick={props.onAbout}>
+          <span className="icon-svg"><MenuIcon name="about" /></span>
+        </button>
         {/* The account menu has its own icon on wide screens; on phones its entries are in the burger menu */}
         <span className="desktop-only account-desktop">
           <AccountMenu />
@@ -219,14 +248,14 @@ export function HomeScreen(props: {
           <span className="choice-label">{t('Play online')}</span>
         </button>
         <button type="button" className="choice" onClick={props.onGuide}>
-          <span className="choice-icon"><span className="icon-glyph">?</span></span>
+          <span className="choice-icon">{Icon.howto}</span>
           <span className="choice-label">{t('How to play')}</span>
         </button>
         <button type="button" className="choice" onClick={props.onTeamUp}>
           <span className="choice-icon">{Icon.team}</span>
           <span className="choice-label">{t('Team Up')}</span>
         </button>
-        <button type="button" className="choice" onClick={props.onSettings}>
+        <button type="button" className="choice" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); props.onSettings(r.left + r.width / 2); }}>
           <span className="choice-icon">{Icon.settings}</span>
           <span className="choice-label">{t('Settings')}</span>
         </button>
@@ -275,7 +304,7 @@ export function BoardPreviewScreen({ onBack }: { onBack: () => void }) {
         Homes: {HOME_SIDES.join(', ')}.
       </p>
       <div className="button-row">
-        <button type="button" onClick={onBack}>{t('Back')}</button>
+        <button type="button" className="icon-only" aria-label={t('Back')} title={t('Back')} onClick={onBack}><Ico name="back" size={18} /></button>
       </div>
     </main>
   );
@@ -328,7 +357,7 @@ export function HistoryScreen({ onBack }: { onBack: () => void }) {
         </table>
       )}
       <div className="button-row">
-        <button type="button" onClick={onBack}>{t('Back')}</button>
+        <button type="button" className="icon-only" aria-label={t('Back')} title={t('Back')} onClick={onBack}><Ico name="back" size={18} /></button>
         {entries.length > 0 && (
           <button type="button" onClick={() => setAskClear(true)}>
             {t('Clear history')}
@@ -360,13 +389,29 @@ export function RulesScreen({ onBack }: { onBack: () => void }) {
       <RulesList />
       <p className="muted small">{t('Some details are still pending: how many coins 5, 6 and 7 bring out (assumed one each).')}</p>
       <div className="button-row">
-        <button type="button" onClick={onBack}>{t('Back')}</button>
+        <button type="button" className="icon-only" aria-label={t('Back')} title={t('Back')} onClick={onBack}><Ico name="back" size={18} /></button>
       </div>
     </main>
   );
 }
 
-export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devItems?: React.ReactNode }) {
+/** On phones and tablets, Settings opens as a pop-up over the home screen, rising from the Settings button. */
+export function SettingsPopup({ originX, onClose, devItems }: { originX: number; onClose: () => void; devItems?: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="settings-popup-overlay" onClick={onClose}>
+      <div className="settings-popup-wrap" style={{ '--ox': `${Math.round(originX)}px` } as React.CSSProperties} onClick={(e) => e.stopPropagation()}>
+        <SettingsScreen popup onBack={onClose} devItems={devItems} />
+      </div>
+    </div>
+  );
+}
+
+export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void; devItems?: React.ReactNode; popup?: boolean }) {
   const [settings, setSettings] = useState<Settings>(loadSettings());
   const isAdmin = !!useAdminSession();
   const update = (patch: Partial<Settings>) => {
@@ -379,84 +424,135 @@ export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devIt
     setLanguage(next.language);
     if (patch.sound) play('tap');
   };
+  const [section, setSection] = useState('gameplay');
+  const go = (id: string) => setSection(id);
+  // On phones and tablets the card grows and shrinks to fit the chosen tab, smoothly.
+  const cardRef = useRef<HTMLDivElement>(null);
+  const lastHeight = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.transition = 'none';
+    el.style.height = '';
+    const target = el.offsetHeight;
+    const from = lastHeight.current;
+    lastHeight.current = target;
+    if (from === null || from === target || typeof window.matchMedia !== 'function' || !window.matchMedia('(max-width: 1024px)').matches || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    el.style.height = `${from}px`;
+    void el.offsetHeight;
+    el.style.transition = 'height 320ms cubic-bezier(0.32, 0.72, 0, 1)';
+    el.style.height = `${target}px`;
+    const done = () => {
+      el.style.transition = '';
+      el.style.height = '';
+      el.removeEventListener('transitionend', done);
+    };
+    el.addEventListener('transitionend', done);
+  }, [section]);
+  const toggle = (icon: IcoName, label: string, key: 'sound' | 'vibration' | 'analytics' | 'hints' | 'colorBlind' | 'largeText' | 'animate' | 'defaultTestMode') => (
+    <label className="setting-row">
+      <span className="setting-label"><Ico name={icon} size={18} />{t(label)}</span>
+      <input type="checkbox" className="switch" checked={settings[key]} onChange={(e) => update({ [key]: e.target.checked } as Partial<Settings>)} />
+    </label>
+  );
+  const NAV = [
+    { id: 'gameplay', label: 'Gameplay', icon: 'gamepad' as IcoName },
+    { id: 'appearance', label: 'Appearance', icon: 'palette' as IcoName },
+    { id: 'access', label: 'Accessibility', icon: 'access' as IcoName },
+    { id: 'privacy', label: 'Privacy', icon: 'shield' as IcoName },
+    { id: 'layout', label: 'Game layout', icon: 'layout' as IcoName },
+  ];
   return (
-    <main className="screen">
-      <h1>{t('Settings')}</h1>
-      <fieldset className="theme-picker language-picker">
-        <legend>{t('Language')}</legend>
-        {LANGUAGES.map((l) => (
-          <button
-            key={l.code}
-            type="button"
-            lang={l.code}
-            className={`theme-chip${settings.language === l.code ? ' is-on' : ''}`}
-            aria-pressed={settings.language === l.code}
-            onClick={() => update({ language: l.code })}
-          >
-            {l.label}
+    <main className={`screen settings-page${popup ? ' is-popup' : ''}`} role={popup ? 'dialog' : undefined} aria-modal={popup ? true : undefined} aria-label={popup ? t('Settings') : undefined}>
+      <div className="settings-card" ref={cardRef}>
+      <header className="settings-head">
+        <h1>{t('Settings')}</h1>
+        <p className="muted small">{t('Saved on this device as you change them.')}</p>
+      </header>
+      <div className="settings-body">
+        <div className="settings-pane" key={section}>
+        {section === 'appearance' && <section id="set-appearance" className="settings-group" aria-labelledby="g-appearance">
+          <h2 id="g-appearance">{t('Appearance')}</h2>
+          <fieldset className="theme-picker language-picker">
+            <legend>{t('Language')}</legend>
+            {LANGUAGES.map((l) => (
+              <button
+                key={l.code}
+                type="button"
+                lang={l.code}
+                className={`theme-chip${settings.language === l.code ? ' is-on' : ''}`}
+                aria-pressed={settings.language === l.code}
+                onClick={() => update({ language: l.code })}
+              >
+                {l.label}
+              </button>
+            ))}
+          </fieldset>
+          <fieldset className="theme-picker palette-picker">
+            <legend>{t('Colour palette')}</legend>
+            {PALETTES.map((pl) => (
+              <button
+                key={pl.name}
+                type="button"
+                className={`theme-chip${settings.palette === pl.name ? ' is-on' : ''}`}
+                aria-pressed={settings.palette === pl.name}
+                onClick={() => update({ palette: pl.name })}
+              >
+                <span className="theme-swatch" aria-hidden="true" style={{ background: pl.swatch }} />
+                {t(pl.label)}
+              </button>
+            ))}
+          </fieldset>
+        </section>}
+
+        {section === 'gameplay' && <section id="set-gameplay" className="settings-group" aria-labelledby="g-gameplay">
+          <h2 id="g-gameplay">{t('Gameplay')}</h2>
+          {toggle('volume', 'Game sounds', 'sound')}
+          {toggle('vibrate', 'Vibration on phones', 'vibration')}
+          {toggle('bulb', 'Hint button', 'hints')}
+          {toggle('move', 'Animate coin moves', 'animate')}
+          <label className="setting-row">
+            <span className="setting-label"><Ico name="timer" size={18} />{t('Move timer')}</span>
+            <select value={settings.moveTimer} onChange={(e) => update({ moveTimer: Number(e.target.value) })} aria-label={t('Move timer')}>
+              <option value={0}>{t('Off')}</option>
+              <option value={20}>{t('20 seconds')}</option>
+              <option value={30}>{t('30 seconds')}</option>
+              <option value={45}>{t('45 seconds')}</option>
+            </select>
+          </label>
+          {isAdmin && toggle('flask', 'Test mode on by default', 'defaultTestMode')}
+          {devItems}
+        </section>}
+
+        {section === 'access' && <section id="set-access" className="settings-group" aria-labelledby="g-access">
+          <h2 id="g-access">{t('Accessibility')}</h2>
+          {toggle('eye', 'Colour-blind friendly colours', 'colorBlind')}
+          {toggle('type', 'Larger text', 'largeText')}
+        </section>}
+
+        {section === 'privacy' && <section id="set-privacy" className="settings-group" aria-labelledby="g-privacy">
+          <h2 id="g-privacy">{t('Privacy')}</h2>
+          {toggle('shield', 'Share anonymous usage (no names or chat)', 'analytics')}
+        </section>}
+
+        {section === 'layout' && <div id="set-layout" className="settings-group">
+          <LayoutSettings />
+        </div>}
+        </div>
+      </div>
+      <div className="settings-dock">
+      <div className="button-row settings-actions">
+        <button type="button" className="icon-only" aria-label={popup ? t('Close') : t('Back')} title={popup ? t('Close') : t('Back')} onClick={onBack}><Ico name={popup ? 'x' : 'back'} size={18} /></button>
+      </div>
+      <nav className="settings-nav" aria-label={t('Settings sections')} style={{ '--i': NAV.findIndex((n) => n.id === section), '--n': NAV.length } as React.CSSProperties}>
+        {NAV.map((n) => (
+          <button key={n.id} type="button" className={section === n.id ? 'is-on' : ''} aria-current={section === n.id ? 'true' : undefined} aria-label={t(n.label)} title={t(n.label)} onClick={() => go(n.id)}>
+            <Ico name={n.icon} size={18} />
+            <span className="tab-label">{t(n.label)}</span>
           </button>
         ))}
-      </fieldset>
-      <fieldset className="theme-picker">
-        <legend>{t('Theme')}</legend>
-        {THEMES.map((th) => (
-          <button
-            key={th.name}
-            type="button"
-            className={`theme-chip theme-${th.name}${settings.theme === th.name ? ' is-on' : ''}`}
-            aria-pressed={settings.theme === th.name}
-            onClick={() => update({ theme: th.name })}
-          >
-            <span className="theme-swatch" aria-hidden="true" />
-            {t(th.label)}
-          </button>
-        ))}
-      </fieldset>
-      <label className="checkbox">
-        <input type="checkbox" checked={settings.sound} onChange={(e) => update({ sound: e.target.checked })} />{' '}
-        {t('Game sounds')}
-      </label>
-      <label className="checkbox">
-        <input type="checkbox" checked={settings.vibration} onChange={(e) => update({ vibration: e.target.checked })} />{' '}
-        {t('Vibration on phones')}
-      </label>
-      <label className="checkbox">
-        <input type="checkbox" checked={settings.analytics} onChange={(e) => update({ analytics: e.target.checked })} />{' '}
-        {t('Share anonymous usage (no names or chat)')}
-      </label>
-      <label className="checkbox">
-        <input type="checkbox" checked={settings.hints} onChange={(e) => update({ hints: e.target.checked })} />{' '}
-        {t('Hint button')}
-      </label>
-      <label className="checkbox">
-        <input type="checkbox" checked={settings.colorBlind} onChange={(e) => update({ colorBlind: e.target.checked })} />{' '}
-        {t('Colour-blind friendly colours')}
-      </label>
-      <label className="checkbox">
-        <input type="checkbox" checked={settings.largeText} onChange={(e) => update({ largeText: e.target.checked })} />{' '}
-        {t('Larger text')}
-      </label>
-      <label className="checkbox">
-        {t('Move timer')}{' '}
-        <select value={settings.moveTimer} onChange={(e) => update({ moveTimer: Number(e.target.value) })} aria-label={t('Move timer')}>
-          <option value={0}>{t('Off')}</option>
-          <option value={20}>{t('20 seconds')}</option>
-          <option value={30}>{t('30 seconds')}</option>
-          <option value={45}>{t('45 seconds')}</option>
-        </select>
-      </label>
-      <label className="checkbox">
-        <input type="checkbox" checked={settings.animate} onChange={(e) => update({ animate: e.target.checked })} />{' '}
-        {t('Animate coin moves')}
-      </label>
-      {isAdmin && <label className="checkbox">
-        <input type="checkbox" checked={settings.defaultTestMode} onChange={(e) => update({ defaultTestMode: e.target.checked })} />{' '}
-        {t('Test mode on by default')}
-      </label>}
-      {devItems}
-      <LayoutSettings />
-      <div className="button-row">
-        <button type="button" onClick={onBack}>{t('Back')}</button>
+      </nav>
+      </div>
       </div>
     </main>
   );
@@ -466,17 +562,26 @@ export function SettingsScreen({ onBack, devItems }: { onBack: () => void; devIt
 function LayoutSettings() {
   const [, bump] = useState(0);
   useLayoutSync(() => bump((n) => n + 1));
+  // Follow the window: turning the device or resizing it changes which layout is shown.
+  useEffect(() => {
+    const on = () => bump((n) => n + 1);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
   const here = currentDevice();
   return (
     <section aria-labelledby="layout-settings">
       <h2 id="layout-settings">{t('Game layout')}</h2>
-      <p className="muted small">{t('Choose a ready-made layout for the game screen, separately for phone, tablet and desktop. To make your own, open a game, then Menu, Customize layout. It is saved on this device.')}</p>
-      {DEVICES.map((d) => (
-        <div key={d.id} className="layout-settings-row">
-          <label>
-            {t(d.label)}
-            {d.id === here ? ` (${t('this device')})` : ''}{' '}
+      <div className="layout-list">
+        {DEVICES.filter((d) => d.id === here).map((d) => (
+          <div key={d.id} className={`layout-device${d.id === here ? ' is-here' : ''}`}>
+            <span className="layout-device-icon"><Ico name={d.id === 'phone' ? 'phone' : d.id === 'tablet' ? 'tablet' : 'monitor'} size={20} /></span>
+            <span className="layout-device-name">
+              {t(d.label)}
+              {d.id === here && <small>{t('this device')}</small>}
+            </span>
             <select
+              aria-label={t(d.label)}
               value={loadChoice(d.id)}
               onChange={(e) => {
                 saveChoice(d.id, e.target.value as LayoutChoice);
@@ -487,10 +592,11 @@ function LayoutSettings() {
                 <option key={c.id} value={c.id}>{t(c.label)}</option>
               ))}
             </select>
-          </label>
-          <button type="button" disabled={!isCustomised(loadLayout(d.id))} onClick={() => { saveLayout(d.id, EMPTY_LAYOUT); if (loadChoice(d.id) === 'custom') saveChoice(d.id, 'classic'); bump((n) => n + 1); }}>{t('Delete my layout')}</button>
-        </div>
-      ))}
+            <button type="button" className="icon-only is-danger" aria-label={t('Delete my layout')} title={t('Delete my layout')} disabled={!isCustomised(loadLayout(d.id))} onClick={() => { saveLayout(d.id, EMPTY_LAYOUT); if (loadChoice(d.id) === 'custom') saveChoice(d.id, 'classic'); bump((n) => n + 1); }}><Ico name="trash" /></button>
+          </div>
+        ))}
+      </div>
+      <p className="layout-hint"><Ico name="bulb" size={14} />{t('Make your own in a game: Menu, then Customize layout.')}</p>
     </section>
   );
 }

@@ -140,7 +140,10 @@ export type ClientAction =
   | { type: 'ACK_PASS' }
   | { type: 'TEST_FINISH_COIN'; coinId: string };
 
-export type GameAction = ClientAction & { seat: number };
+/** Server only: the turn of a player who is not connected passes without a throw or a move. Clients cannot send it. */
+export type SkipTurnAction = { type: 'SKIP_TURN'; seat: number };
+
+export type GameAction = (ClientAction & { seat: number }) | SkipTurnAction;
 
 export interface Move {
   coinId: string;

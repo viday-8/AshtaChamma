@@ -96,7 +96,7 @@ export function track(type: EventType, data: Record<string, EventValue> = {}): v
 const COUNTED_KEY = 'chintapikkala.visit-counted';
 
 /** Counts this visit once per tab: a refresh of the page is the same visit, not a new one. */
-export function startSession(info: { lang: string; theme: string }): void {
+export function startSession(info: { lang: string; palette: string }): void {
   if (started) return;
   started = true;
   try {
@@ -108,7 +108,7 @@ export function startSession(info: { lang: string; theme: string }): void {
   track('session_start', {
     device: deviceKind(),
     lang: info.lang,
-    theme: info.theme,
+    palette: info.palette,
     viewport: typeof window === 'undefined' ? '' : `${window.innerWidth}x${window.innerHeight}`,
   });
 }

@@ -192,6 +192,7 @@ export const HI: Record<string, string> = {
   'Game log': 'खेल लॉग',
   'Done': 'हो गया',
   // Pause, auto, disconnect, inactivity
+  'reconnecting': 'फिर से जुड़ रहे हैं',
   'auto': 'ऑटो',
   'disconnected': 'कनेक्शन टूटा',
   'Pause game': 'खेल रोकें',

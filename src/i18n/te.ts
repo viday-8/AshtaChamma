@@ -192,6 +192,7 @@ export const TE: Record<string, string> = {
   'Game log': 'ఆట లాగ్',
   'Done': 'పూర్తయింది',
   // Pause, auto, disconnect, inactivity
+  'reconnecting': 'మళ్లీ కనెక్ట్ అవుతోంది',
   'auto': 'ఆటో',
   'disconnected': 'డిస్\u200cకనెక్ట్ అయ్యారు',
   'Pause game': 'ఆటను ఆపండి',

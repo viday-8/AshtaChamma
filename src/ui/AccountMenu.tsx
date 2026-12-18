@@ -83,9 +83,9 @@ export function AccountMenu() {
           <Avatar src={account.avatar} name={account.displayName} size={38} />
         ) : (
           <span className="icon-svg" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-              <circle cx="12" cy="8" r="3.6" />
-              <path d="M4.5 20c.8-4 3.7-6 7.5-6s6.7 2 7.5 6" />
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
             </svg>
           </span>
         )}

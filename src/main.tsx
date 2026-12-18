@@ -4,10 +4,6 @@ import App from './App';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { installErrorReporting } from './diagnostics/errors';
 import './index.css';
-import boardBackground from './assets/board-bg.jpg';
-
-// The stone photo is the background of the whole app.
-document.documentElement.style.setProperty('--app-bg', `url(${boardBackground})`);
 
 // The app always fits the area that is really visible (the page between the browser's top and bottom bars).
 // Modern browsers do this by themselves with the dvh unit (see :root in index.css), which follows the bars as they

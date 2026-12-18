@@ -52,7 +52,9 @@ type AudioCtor = typeof AudioContext;
 
 function audio(): AudioContext | null {
   if (typeof window === 'undefined') return null;
-  if (ctx) return ctx;
+  if (ctx && ctx.state !== 'closed') return ctx;
+  ctx = null;
+  master = null;
   const Ctor: AudioCtor | undefined =
     window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext;
   if (!Ctor) return null;
@@ -71,11 +73,16 @@ function audio(): AudioContext | null {
 export function bindAudioUnlock(): void {
   if (unlockBound || typeof window === 'undefined') return;
   unlockBound = true;
+  // A long game can leave the audio engine asleep ("suspended", or "interrupted" on iPhones): wake it on any touch,
+  // and when the player comes back to the tab.
   const wake = () => {
     const c = audio();
-    if (c && c.state === 'suspended') void c.resume();
+    if (c && c.state !== 'running') void c.resume().catch(() => {});
   };
   for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, wake, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') wake();
+  });
 }
 
 function tone(c: AudioContext, at: number, freq: number, dur: number, type: OscillatorType, gain: number, slideTo?: number): void {
@@ -356,6 +363,15 @@ export function playClip(id: string, pan = 0, edits?: ClipPlaybackEdits): void {
       if (progressFrame) cancelAnimationFrame(progressFrame);
       notifyStop();
       graphCleanup();
+      // Let go of the audio element. Without this every clip played leaves a media element and its decoder behind,
+      // and after a long game the browser runs out of them and clips stop playing.
+      try {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+      } catch {
+        /* nothing to release */
+      }
     };
     const startAt = Math.max(0, edits?.trimStart ?? clip.trimStart);
     const requestedEnd = edits?.trimEnd ?? clip.trimEnd;
@@ -367,7 +383,7 @@ export function playClip(id: string, pan = 0, edits?: ClipPlaybackEdits): void {
     let panner: StereoPannerNode | null = null;
     let limiter: DynamicsCompressorNode | null = null;
     if (c && master && typeof c.createStereoPanner === 'function') {
-      if (c.state === 'suspended') void c.resume();
+      if (c.state !== 'running') void c.resume().catch(() => {});
       source = c.createMediaElementSource(el);
       panner = c.createStereoPanner();
       panner.pan.value = Math.max(-1, Math.min(1, pan));

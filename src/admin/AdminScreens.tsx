@@ -7,6 +7,7 @@ import { adminFetch, useAdminSession } from './session';
 import { BarChart, CHART_COLORS, Donut, HBars, LineChart } from './charts';
 import { reportToMarkdown } from './reportMarkdown';
 import { t } from '../i18n';
+import { Ico } from '../ui/Ico';
 
 /* ───────── The analytics dashboard ───────── */
 
@@ -146,7 +147,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
     <main className="adm" aria-labelledby="adm-title">
       <header className="adm-head">
         <button type="button" className="online-back" onClick={onBack} aria-label={t('Back')}>
-          ‹ {t('Back')}
+          <Ico name="back" size={18} />
         </button>
         <h1 id="adm-title">{t('Analytics')}</h1>
         <span className="adm-live" title={t('Players in a game right now')}>
@@ -532,6 +533,12 @@ function PlayerDetailView({ id }: { id: string }) {
   }, [id]);
   if (d === null) return <p className="muted">{t('Loading…')}</p>;
   if (d === 'failed') return <p className="muted">{t('Could not load this player.')}</p>;
+  // Older or partial answers from the server must not break the screen: fill in anything missing.
+  const detail = { ...d, emails: d.emails ?? [], days: d.days ?? [], reports: d.reports ?? [], suggestions: d.suggestions ?? [] };
+  return <PlayerDetailBody d={detail} id={id} />;
+}
+
+function PlayerDetailBody({ d, id }: { d: PlayerDetail; id: string }) {
   return (
     <>
       <div className="adm-kpis adm-kpis-small">
@@ -618,7 +625,7 @@ function Players({ players, guests }: { players: PlayerSummary[]; guests: number
                 {p.displayName} <small>@{p.loginName} · {p.method === 'google' ? 'Google' : t('username')}</small>
               </span>
               <small>
-                {p.emails[0] ?? t('no email')} · {t(p.gamesPlayed === 1 ? '{n} game' : '{n} games', { n: p.gamesPlayed })} · {duration(p.playSeconds)} · {t('joined {when}', { when: new Date(p.createdAt).toLocaleDateString() })}
+                {p.emails?.[0] ?? t('no email')} · {t(p.gamesPlayed === 1 ? '{n} game' : '{n} games', { n: p.gamesPlayed })} · {duration(p.playSeconds)} · {t('joined {when}', { when: new Date(p.createdAt).toLocaleDateString() })}
                 {p.lastSeenAt ? ` · ${t('last seen {when}', { when: new Date(p.lastSeenAt).toLocaleDateString() })}` : ''}
               </small>
             </button>

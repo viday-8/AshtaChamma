@@ -555,6 +555,24 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const throwRef = useRef<() => void>(() => {});
   /** The game throwing for an away player (online only). */
   const autoThrowRef = useRef<() => void>(() => {});
+  // Online: how long each absent seat has been gone. For 30 seconds the name is faded and says "reconnecting";
+  // after that it stays faded (the player keeps their seat and can still come back).
+  const [offlineSince, setOfflineSince] = useState<Record<number, number>>({});
+  const [, setNowTick] = useState(0);
+  const offlineKey = (update?.offlineSeats ?? []).join(',');
+  useEffect(() => {
+    const now = Date.now();
+    const away = update?.offlineSeats ?? [];
+    setOfflineSince((prev) => {
+      const next: Record<number, number> = {};
+      for (const seat of away) next[seat] = prev[seat] ?? now;
+      return next;
+    });
+    if (!away.length) return;
+    const id = setInterval(() => setNowTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offlineKey]);
   const paused = !!state?.paused;
   const humanToThrow = !!state && (mode === 'local' ? state.config.seats[state.currentSeat]?.kind === 'human' : memberMayAct(state, mySeat, myPlayer));
   const canThrowNow = humanToThrow && !!state && state.phase === 'AWAIT_THROW' && anim === null && kill === null && !holding && !paused && handoverReady && askConfirm === null;
@@ -757,15 +775,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     });
   }, [liveState?.version]);
 
-  // The game clock: minutes and seconds since the game started. It ticks each second while the game is on.
-  const [clockNow, setClockNow] = useState(() => Date.now());
+  // The game clock lives in its own small component (GameClock), so its once-a-second tick does not redraw the whole board.
+  const clockShown = !!liveState && liveState.startedAt !== undefined;
   const clockRunning = !!liveState && liveState.phase !== 'GAME_OVER';
-  useEffect(() => {
-    if (!clockRunning) return;
-    const id = setInterval(() => setClockNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [clockRunning]);
-  const clockText = liveState?.startedAt !== undefined ? formatClock(gameElapsedMs(liveState, clockNow + clockOffset.current)) : null;
   // Bug reports carry the clock of the moment, so a problem can be placed in the game.
   const clockTextRef = useRef<string | null>(null);
   clockTextRef.current = liveState?.startedAt !== undefined ? formatClock(gameElapsedMs(liveState, Date.now() + clockOffset.current)) : null;
@@ -902,6 +914,34 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     const id = setTimeout(() => setThrowPop(null), 2600);
     return () => clearTimeout(id);
   }, [popKind, popSeat, popVersion, mode, mySeat]);
+
+  /**
+   * A number that cannot be used is shown for a moment at the player's name: the "skip" sign and the number.
+   * It only watches the game log, so it never slows the game down.
+   */
+  const [skipPop, setSkipPop] = useState<{ key: number; seat: number; value: string } | null>(null);
+  const skipKey = useRef(0);
+  const seenLog = useRef<number | null>(null);
+  const logLength = state?.log.length ?? 0;
+  useEffect(() => {
+    if (!state) return;
+    const before = seenLog.current;
+    seenLog.current = state.log.length;
+    if (before === null || state.log.length <= before) return;
+    let found: { seat: number; value: string } | null = null;
+    for (const e of state.log.slice(before)) {
+      const one = /^.+'s (\d+) has no move, so it is cancelled\.$/.exec(e.text);
+      const all = /^.+ has no legal move with ([\d, ]+)\.$/.exec(e.text);
+      const value = one ? one[1] : all ? all[1].replace(/\s*,\s*/g, ' · ').trim() : null;
+      if (value && e.seat !== null) found = { seat: e.seat, value };
+    }
+    if (!found) return;
+    skipKey.current += 1;
+    setSkipPop({ key: skipKey.current, ...found });
+    const id = setTimeout(() => setSkipPop(null), 1500);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [logLength]);
 
   if (!state) {
     return (
@@ -1044,12 +1084,14 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
         : null;
     const hasKillPass = state.captures[cfg.seat] > 0;
     const color = SEAT_COLORS[cfg.seat];
+    const isAway = mode === 'online' && !!update?.offlineSeats?.includes(cfg.seat);
+    const reconnecting = isAway && Date.now() - (offlineSince[cfg.seat] ?? Date.now()) < 30000;
     const initial = (cfg.name.trim().charAt(0) || String(cfg.seat + 1)).toUpperCase();
     return (
       <Fragment key={cfg.seat}>
         {/* The player's card: Throw on top, then the initial badge and name (name on the right), then the counts */}
         <section
-          className={`seat-info pos-${side}${isCurrent ? ' current' : ''}${isAttackTarget ? ' is-target' : ''}`}
+          className={`seat-info pos-${side}${isCurrent ? ' current' : ''}${isAttackTarget ? ' is-target' : ''}${isAway ? (reconnecting ? ' is-away is-reconnecting' : ' is-away') : ''}`}
           data-seat-card={cfg.seat}
           onClick={isAttackTarget ? () => sendAttack(cfg.seat) : undefined}
           style={{ '--seat': color } as React.CSSProperties}
@@ -1060,11 +1102,21 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           {settings.hints !== false && isCurrent && canPick && legalMoves.length > 1 && (
             <button type="button" className="hint-bulb" onClick={(e) => { e.stopPropagation(); showHint(); }} aria-label={t('Hint')} title={t('Hint')}>
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-                <path d="M12 2.5a6.5 6.5 0 0 0-3.7 11.84c.5.36.7.8.7 1.36V17h6v-1.3c0-.56.2-1 .7-1.36A6.5 6.5 0 0 0 12 2.5z" fill="currentColor" />
-                <rect x="9" y="18.2" width="6" height="1.8" rx="0.9" fill="currentColor" />
-                <rect x="10" y="20.6" width="4" height="1.6" rx="0.8" fill="currentColor" />
+                <g fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+                  <path d="M9 18h6M10 22h4" />
+                </g>
               </svg>
             </button>
+          )}
+          {skipPop?.seat === cfg.seat && (
+            <span key={skipPop.key} className="skip-pop" role="status" aria-label={t('{n} cannot be used', { n: skipPop.value })}>
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="3" />
+                <path d="M5.6 18.4 18.4 5.6" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+              </svg>
+              <b>{skipPop.value}</b>
+            </span>
           )}
           {throwPop?.seat === cfg.seat && (
             <span key={throwPop.key} className={`throw-kind-pop${throwPop.kind === 'Kill throw' ? ' is-kill' : ''}`} role="status">
@@ -1077,7 +1129,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
                 <span className="seat-initial" aria-hidden="true">{initial}</span>
                 {cfg.name}
                 <small>{cfg.kind === 'bot' ? ` · ${t('bot')}` : mode === 'online' && cfg.seat === mySeat ? ` · ${t('you')}` : ''}</small>
-                {mode === 'online' && update?.offlineSeats?.includes(cfg.seat) ? <small className="off-tag"> · {t('disconnected')}</small> : mode === 'online' && state.autoSeats?.includes(cfg.seat) && <small className="auto-tag"> · {t('auto')}</small>}
+                {reconnecting && <small className="off-tag"> · {t('reconnecting')}…</small>}
+                {!isAway && mode === 'online' && state.autoSeats?.includes(cfg.seat) && <span className="auto-badge" role="img" aria-label={t('auto')} title={t('Playing automatically until you play yourself')}>A</span>}
               </span>
             </header>
           </div>
@@ -1303,11 +1356,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
         <span className="icon-svg"><HomeIcon /></span>
       </button>
 
-      {clockText && (
-        <div className="game-clock" role="timer" aria-label="Game time">
-          {clockText}
-        </div>
-      )}
+      {clockShown && liveState && <GameClock state={liveState} offset={clockOffset} running={clockRunning} />}
 
       {/* Sound on or off: one tap, always in the top bar */}
       <button
@@ -1319,8 +1368,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
         onClick={toggleSound}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" />
-          {soundOn ? <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" /> : <path d="M15.5 9.5l5 5m0-5l-5 5" />}
+          <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
+          {soundOn ? <><path d="M16 9a5 5 0 0 1 0 6" /><path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></> : <path d="m22 9-6 6m0-6 6 6" />}
         </svg>
       </button>
 
@@ -1334,8 +1383,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           {isFullscreen
-            ? <path d="M8 3v5H3M16 3v5h5M8 21v-5H3m13 5v-5h5" />
-            : <path d="M3 8V3h5m8 0h5v5M3 16v5h5m13-5v5h-5" />}
+            ? <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />
+            : <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />}
         </svg>
       </button>
 
@@ -1355,9 +1404,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           onClick={() => setMenuOpen((o) => !o)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <circle cx="12" cy="5" r="1.9" />
-            <circle cx="12" cy="12" r="1.9" />
-            <circle cx="12" cy="19" r="1.9" />
+            <circle cx="12" cy="5" r="1.4" fill="currentColor" />
+            <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+            <circle cx="12" cy="19" r="1.4" fill="currentColor" />
           </svg>
         </button>
         <aside className="drawer" aria-label={t('Game menu')}>
@@ -1507,6 +1556,21 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       {/* Keep the last log line available for screen readers without a visible notice. */}
       <span className="sr-only" aria-live="polite">{lastLog ? tLog(lastLog.text) : ''}</span>
     </main>
+  );
+}
+
+/** The game time at the top. It ticks once a second by itself, so only this small piece is redrawn. */
+function GameClock({ state, offset, running }: { state: GameState; offset: { current: number }; running: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+  return (
+    <div className="game-clock" role="timer" aria-label="Game time">
+      {formatClock(gameElapsedMs(state, now + offset.current))}
+    </div>
   );
 }
 

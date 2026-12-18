@@ -434,6 +434,7 @@ export class RoomCore {
       return { ok: false, error: 'Out of date: the board changed. Your move was not applied.' };
     }
     // PRD 11.4: the server, not the client, rolls the seeds.
+    if ((action as { type: string }).type === 'SKIP_TURN') return { ok: false, error: 'Not allowed.' };
     if (action.type === 'TEST_FINISH_COIN') {
       return { ok: false, error: 'Test actions are not available in online games.' };
     }
@@ -471,12 +472,21 @@ export class RoomCore {
     return this.data.config.seats[this.data.game.currentSeat]?.kind !== 'bot' && this.absentTurn(connected);
   }
 
+  private config_isHuman(seat: number): boolean {
+    return this.data.config.seats[seat]?.kind === 'human';
+  }
+
   /** Plays one bot action through the same engine as humans. */
   botStep(now: number = Date.now(), connected?: readonly string[]): boolean {
     if (!this.needsBotStep(connected)) return false;
     const game = this.data.game;
     const seat = game.currentSeat;
-    if (game.phase === 'AWAIT_THROW') {
+    if (this.config_isHuman(seat)) {
+      // A player who is not connected neither throws nor moves: the turn passes, their coins stay where they are.
+      const result = applyAction(game, { type: 'SKIP_TURN', seat });
+      if (!result.ok) return false;
+      this.data.game = result.state;
+    } else if (game.phase === 'AWAIT_THROW') {
       const source = chooseBotThrow(game);
       const result = applyAction(game, { type: 'THROW', seat, source });
       if (!result.ok) return false;

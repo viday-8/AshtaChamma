@@ -7,6 +7,7 @@ import { gainFor } from '../audio/loudness';
 import { clipFade, clipUrl } from '../audio/clips';
 import { CATALOG_LIMITS, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
 import { t } from '../i18n';
+import { Ico } from '../ui/Ico';
 
 /** The longest clip that may be uploaded (a reaction should be a moment, not a song). */
 const MAX_CLIP_SECONDS = CATALOG_LIMITS.maxClipSeconds;
@@ -57,7 +58,7 @@ export function ReactionsPage({ onBack }: { onBack: () => void }) {
     <main className="adm" aria-labelledby="reactions-title">
       <header className="adm-head">
         <button type="button" className="online-back" onClick={onBack} aria-label={t('Back')}>
-          ‹ {t('Back')}
+          <Ico name="back" size={18} />
         </button>
         <h1 id="reactions-title">{t('Reactions')}</h1>
       </header>
@@ -201,8 +202,8 @@ function ItemsCard({
         }}
       >
         <input className="online-name-input" aria-label={placeholder} placeholder={placeholder} value={value} maxLength={maxLength ?? 24} onChange={(e) => setValue(e.target.value)} />
-        <button type="submit" className="btn-primary" disabled={busy || !value.trim() || items.length >= limit}>
-          {t('Add')}
+        <button type="submit" className="btn-primary icon-only" aria-label={t('Add')} title={t('Add')} disabled={busy || !value.trim() || items.length >= limit}>
+          <Ico name="plus" size={18} />
         </button>
       </form>
       <ul className={`adm-catalog kind-${kind}`}>
@@ -235,24 +236,25 @@ function ItemRow({
     <li className={`adm-catalog-item${item.enabled ? '' : ' is-off'}`}>
       <span className="adm-catalog-main">
         {children}
-        <small className="muted">{item.builtin ? t('built in') : t('added by you')}</small>
+        <small className={item.builtin ? 'adm-tag is-quiet' : 'adm-tag'}>{item.builtin ? t('built in') : t('added by you')}</small>
       </span>
       <span className="adm-catalog-actions">
         {extra}
-        <button type="button" aria-pressed={item.enabled} disabled={busy} onClick={() => void onToggle(item)} title={item.enabled ? t('Take out of the list') : t('Put back in the list')}>
-          {item.enabled ? t('Shown') : t('Hidden')}
+        <button type="button" className="icon-only" aria-pressed={item.enabled} aria-label={item.enabled ? t('Shown') : t('Hidden')} disabled={busy} onClick={() => void onToggle(item)} title={item.enabled ? t('Shown: click to take it out of the list') : t('Hidden: click to put it back in the list')}>
+          <Ico name={item.enabled ? 'eye' : 'eyeOff'} />
         </button>
         {!item.builtin && (
           <button
             type="button"
-            className="is-danger"
+            className="is-danger icon-only"
             disabled={busy}
+            title={t('Delete')}
             aria-label={t('Delete {name}', { name: item.text })}
             onClick={() => {
               if (window.confirm(t('Delete "{name}" for good?', { name: item.text }))) void onDelete(item);
             }}
           >
-            {t('Delete')}
+            <Ico name="trash" />
           </button>
         )}
       </span>
@@ -315,8 +317,9 @@ function VoiceCard({
       <p className="muted small">{t('Upload an audio clip (mp3, m4a, wav or ogg, up to {s} seconds). Edit any clip to trim it, set fade-in and fade-out, and adjust its volume.', { s: MAX_CLIP_SECONDS })}</p>
       <div className="adm-add">
         <input className="online-name-input" aria-label={t('Name of the new clip')} placeholder={t('Name of the new clip')} value={label} maxLength={CATALOG_LIMITS.labelMax} onChange={(e) => setLabel(e.target.value)} />
-        <label className={`btn-primary adm-file${working || busy ? ' is-disabled' : ''}`}>
-          {working ? t('Uploading…') : t('Choose audio file')}
+        <label className={`btn-primary icon-only adm-file${working || busy ? ' is-disabled' : ''}`} title={working ? t('Uploading…') : t('Choose audio file')}>
+          <Ico name="upload" size={18} />
+          <span className="sr-only">{working ? t('Uploading…') : t('Choose audio file')}</span>
           <input
             ref={file}
             type="file"
@@ -343,7 +346,7 @@ function VoiceCard({
                   <button type="button" className="adm-play" aria-label={t('Play {name}', { name: item.text })} title={t('Play')} onClick={() => playClip(item.id)}>
                     <SpeakerIcon size={16} />
                   </button>
-                  <button type="button" disabled={busy || working} aria-expanded={editingId === item.id} onClick={() => { setSavedNote(null); setEditingId((current) => current === item.id ? null : item.id); }}>{editingId === item.id ? t('Close editor') : t('Edit audio')}</button>
+                  <button type="button" className="icon-only" disabled={busy || working} aria-expanded={editingId === item.id} aria-label={editingId === item.id ? t('Close editor') : t('Edit audio')} title={editingId === item.id ? t('Close editor') : t('Edit audio')} onClick={() => { setSavedNote(null); setEditingId((current) => current === item.id ? null : item.id); }}><Ico name={editingId === item.id ? 'x' : 'pencil'} /></button>
                 </>
               }
             >
@@ -586,8 +589,8 @@ function ClipEditor({
             <input type="range" min="0" max="2" step="0.05" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
           </label>
           <div className="adm-clip-editor-actions">
-            <button type="button" disabled={busy || segmentSeconds <= 0} onClick={() => playClip(item.id, 0, playbackEdits)}>{t('Preview')}</button>
-            <button type="button" className="btn-primary" disabled={busy || segmentSeconds <= 0} onClick={() => { onError(null); void onSave(settings); }}>{t('Save edits')}</button>
+            <button type="button" className="icon-only" aria-label={t('Preview')} title={t('Preview')} disabled={busy || segmentSeconds <= 0} onClick={() => playClip(item.id, 0, playbackEdits)}><Ico name="play" /></button>
+            <button type="button" className="btn-primary icon-only" aria-label={t('Save edits')} title={t('Save edits')} disabled={busy || segmentSeconds <= 0} onClick={() => { onError(null); void onSave(settings); }}><Ico name="check" size={18} /></button>
           </div>
           {savedNote && <p role="status" className="profile-saved">{savedNote}</p>}
         </>

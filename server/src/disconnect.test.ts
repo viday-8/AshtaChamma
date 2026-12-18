@@ -22,6 +22,24 @@ describe('Online rooms: a player disconnects', () => {
     expect(room.botStep(2000, [t[1], t[2]])).toBe(true);
   });
 
+  it('a player who is away neither throws nor moves: the turn passes and their coins stay', () => {
+    const { room, t } = room3();
+    const coinsBefore = JSON.stringify(room.state().coins);
+    expect(room.state().currentSeat).toBe(0);
+    expect(room.botStep(2000, [t[1], t[2]])).toBe(true);
+    expect(room.state().currentSeat).toBe(1);
+    expect(room.state().phase).toBe('AWAIT_THROW');
+    expect(room.state().lastThrow).toBeFalsy();
+    expect(JSON.stringify(room.state().coins)).toBe(coinsBefore);
+    expect(room.state().autoSeats ?? []).toEqual([]);
+  });
+
+  it('clients cannot ask for a skipped turn', () => {
+    const { room, t } = room3();
+    const r = room.actionFor(t[0], room.state().version, { type: 'SKIP_TURN' } as never);
+    expect(r.ok).toBe(false);
+  });
+
   it('waits for an invited player when only one is left', () => {
     const { room, t } = room3();
     expect(room.stalled([t[0]])).toBe(true);

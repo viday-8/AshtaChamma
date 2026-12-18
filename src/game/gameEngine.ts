@@ -480,12 +480,18 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
       const pausedMs = (state.pausedMs ?? 0) + Math.max(0, Date.now() - state.paused.at);
       return ok({ ...state, paused: null, pausedMs });
     }
+    case 'SKIP_TURN': {
+      if (action.seat !== state.currentSeat) return fail('It is not that seat\'s turn.');
+      if (state.phase !== 'AWAIT_THROW' && state.phase !== 'AWAIT_MOVE') return fail('That turn cannot be skipped now.');
+      const name = seatOf(state, action.seat).name;
+      return ok(endTurn(addLog(state, `${name} is not connected. The turn passes.`, action.seat)));
+    }
     case 'THROW':
       return resolveThrow(state, action);
     case 'MOVE':
-      return state.paused ? fail('The game is paused.') : resolveMove(state, action);
+      return state.paused ? fail('The game is paused.') : clearAuto(resolveMove(state, action), action.seat);
     case 'ENTER':
-      return state.paused ? fail('The game is paused.') : resolveEnter(state, action);
+      return state.paused ? fail('The game is paused.') : clearAuto(resolveEnter(state, action), action.seat);
     case 'ACK_PASS':
       return resolvePassAck(state, action);
     case 'TEST_FINISH_COIN':
@@ -493,6 +499,12 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
     default:
       return fail('Unknown action.');
   }
+}
+
+/** Playing a coin yourself ends the "auto" mark that an automatic throw left on your seat. */
+function clearAuto(result: ApplyResult, seat: number): ApplyResult {
+  if (!result.ok || !result.state.autoSeats?.includes(seat)) return result;
+  return { ...result, state: { ...result.state, autoSeats: result.state.autoSeats.filter((s) => s !== seat) } };
 }
 
 function seatExists(state: GameState, seat: number): boolean {

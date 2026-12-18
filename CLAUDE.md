@@ -5,6 +5,13 @@
 - Work plan: `TASKS.md`. Work one task at a time, in order. Mark a task `[x]` only
   after its manual test has been confirmed by the user.
 
+## Design persona
+- For any UI/UX work, adopt the persona in `DESIGN_PERSONA.md` (with `DESIGN_BRIEF.md`).
+- Do not redesign the whole app blindly. Understand existing functionality first,
+  preserve the functional architecture, and improve the visuals incrementally.
+- The persona mentions Tailwind and Material UI, but this project does not use them.
+  Stay with React, TypeScript and the existing CSS.
+
 ## Commands
 - `npm run dev`: run the app
 - `npm test`: run automated tests (must pass before any task is reported done)

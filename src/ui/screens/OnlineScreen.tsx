@@ -7,6 +7,7 @@ import { LobbyBoard } from './LobbyBoard';
 import { usePresenceBeat } from '../../net/presence';
 import { t } from '../../i18n';
 import { tError } from '../../i18n/logText';
+import { Ico } from '../Ico';
 
 /* ───────── Entry: create a room, or join one with its code ───────── */
 
@@ -47,7 +48,7 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
     <main className="online">
       <section className="online-card" aria-labelledby="online-title">
         <button type="button" className="online-back" onClick={back} aria-label={t('Back')}>
-          ‹ {t('Back')}
+          <Ico name="back" size={18} />
         </button>
 
         {step === 'choose' && (
@@ -60,12 +61,18 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
             </p>
             <div className="online-choices">
               <button type="button" className="online-choice" onClick={() => setStep('setup')}>
-                <span className="online-choice-title">{t('Create a room')}</span>
+                <span className="online-choice-icon"><Ico name="plus" size={20} /></span>
+                <span className="online-choice-text">
+                  <span className="online-choice-title">{t('Create a room')}</span>
                 <span className="online-choice-sub">{t('Get a code and a link to share')}</span>
+                </span>
               </button>
               <button type="button" className="online-choice" onClick={() => setStep('code')}>
-                <span className="online-choice-title">{t('Join a room')}</span>
+                <span className="online-choice-icon"><Ico name="logIn" size={20} /></span>
+                <span className="online-choice-text">
+                  <span className="online-choice-title">{t('Join a room')}</span>
                 <span className="online-choice-sub">{t('Enter the code you were sent')}</span>
+                </span>
               </button>
             </div>
           </>
