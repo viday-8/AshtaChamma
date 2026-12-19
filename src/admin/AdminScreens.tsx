@@ -8,11 +8,10 @@ import { BarChart, CHART_COLORS, Donut, HBars, LineChart } from './charts';
 import { reportToMarkdown } from './reportMarkdown';
 import { t } from '../i18n';
 import { Ico } from '../ui/Ico';
-import { ThemesAdmin } from './ThemesAdmin';
 
 /* ───────── The analytics dashboard ───────── */
 
-type Tab = 'overview' | 'players' | 'errors' | 'reports' | 'suggestions' | 'themes';
+type Tab = 'overview' | 'players' | 'errors' | 'reports' | 'suggestions';
 const PRESETS: { id: Preset; label: string }[] = [
   { id: 'today', label: 'Today' },
   { id: 'yesterday', label: 'Yesterday' },
@@ -142,7 +141,6 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
     { id: 'errors', label: 'Errors', badge: summary?.totals.errors },
     { id: 'reports', label: 'Reports', badge: summary?.counts.reportsNew },
     { id: 'suggestions', label: 'Suggestions', badge: summary?.counts.suggestionsNew },
-    { id: 'themes', label: 'Themes' },
   ];
 
   return (
@@ -166,7 +164,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
             </button>
           ))}
         </div>
-        {tab !== 'themes' && <div className="adm-ranges" role="group" aria-label={t('Time range')}>
+        <div className="adm-ranges" role="group" aria-label={t('Time range')}>
           {PRESETS.map((r) => (
             <button key={r.id} type="button" aria-pressed={preset === r.id} className={preset === r.id ? 'is-on' : ''} onClick={() => setPreset(r.id)}>
               {t(r.label)}
@@ -175,7 +173,7 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
           <button type="button" className="adm-refresh" onClick={() => void load()} aria-label={t('Refresh')} title={loadedAt ? new Date(loadedAt).toLocaleTimeString() : ''}>
             ↻
           </button>
-        </div>}
+        </div>
       </div>
 
       {tab === 'overview' && (
@@ -218,7 +216,6 @@ export function AdminDashboard({ onBack }: { onBack: () => void }) {
       {tab === 'players' && <Players players={players} guests={summary?.guests.total ?? null} />}
       {summary && tab === 'errors' && <Errors summary={summary} />}
       {tab === 'reports' && <Reports reports={reports} onStatus={(id, s) => void setStatus('report', id, s)} />}
-      {tab === 'themes' && <ThemesAdmin />}
       {tab === 'suggestions' && <Suggestions items={suggestions} onStatus={(id, s) => void setStatus('suggestion', id, s)} />}
     </main>
   );

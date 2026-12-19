@@ -78,6 +78,11 @@ export async function loadSiteTheme(): Promise<void> {
   }
 }
 
+/** Shows a theme on this screen only, without saving it or telling anyone (the admin's preview). */
+export function previewSiteTheme(id: SiteThemeId | null): void {
+  apply(id, false);
+}
+
 /** The admin changed the setting: show it at once (the page does not wait for the next check). */
 export function showSiteThemeNow(state: SiteThemeState): void {
   apply(state.theme, themeForEveryone(state) !== null || state.theme === null);

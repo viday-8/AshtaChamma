@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Ico } from './Ico';
+import { Collapse } from './Collapse';
 import { ATTACKS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
 import { toggleFavourite, useFavourites, useLoadFavourites } from '../catalog/favourites';
 import { FAVOURITE_MAX, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
@@ -186,46 +187,53 @@ export function ReactionTray({
             <div className="reaction-scrim" onClick={() => setOpen(false)}>
             <div className="reaction-panel" role="group" aria-label="Reactions" onClick={(e) => e.stopPropagation()}>
           <button type="button" className="panel-close" aria-label={t('Close')} title={t('Close')} onClick={() => setOpen(false)}><Ico name="x" size={18} /></button>
-          <ReactionList
-            kind="emoji"
-            className="reaction-emoji"
-            render={(item) => item.text}
-            onPick={(item) => {
-              onSend({ kind: 'emoji', emoji: item.text });
-              setOpen(false);
-            }}
-          />
-          <div className="reaction-row reaction-need">
-            <span className="reaction-label">{t('I need')}</span>
-            {THROW_VALUES.map((n) => (
-              <button key={n} type="button" className="reaction-num" aria-label={`I need ${n}`} onClick={() => { onSend({ kind: 'need', value: n }); setOpen(false); }}>
-                {n}
-              </button>
-            ))}
-          </div>
-          <ReactionList
-            kind="phrase"
-            className="reaction-phrase"
-            render={(item) => t(item.text)}
-            onPick={(item) => {
-              onSend({ kind: 'phrase', id: item.id });
-              setOpen(false);
-            }}
-          />
-          <div className="reaction-row reaction-attacks">
-            {ATTACKS.map((a) => (
-              <button
-                key={a.kind}
-                type="button"
-                className={`reaction-attack${armed === a.kind ? ' is-armed' : ''}`}
-                aria-pressed={armed === a.kind}
-                onClick={() => { onArm(a.kind); setOpen(false); }}
-              >
-                {a.icon} {t(a.label)}
-              </button>
-            ))}
-          </div>
-          <p className="reaction-hint">{direct ? t('Attacks fly straight at your opponent.') : t("Attacks fly at another player's name: pick one, then tap the player.")}</p>
+          <Collapse level={3} title={t('Emojis')} defaultOpen>
+            <ReactionList
+              kind="emoji"
+              className="reaction-emoji"
+              render={(item) => item.text}
+              onPick={(item) => {
+                onSend({ kind: 'emoji', emoji: item.text });
+                setOpen(false);
+              }}
+            />
+          </Collapse>
+          <Collapse level={3} title={t('I need')}>
+            <div className="reaction-row reaction-need">
+              {THROW_VALUES.map((n) => (
+                <button key={n} type="button" className="reaction-num" aria-label={`I need ${n}`} onClick={() => { onSend({ kind: 'need', value: n }); setOpen(false); }}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </Collapse>
+          <Collapse level={3} title={t('Quick phrases')}>
+            <ReactionList
+              kind="phrase"
+              className="reaction-phrase"
+              render={(item) => t(item.text)}
+              onPick={(item) => {
+                onSend({ kind: 'phrase', id: item.id });
+                setOpen(false);
+              }}
+            />
+          </Collapse>
+          <Collapse level={3} title={t('Attacks')}>
+            <div className="reaction-row reaction-attacks">
+              {ATTACKS.map((a) => (
+                <button
+                  key={a.kind}
+                  type="button"
+                  className={`reaction-attack${armed === a.kind ? ' is-armed' : ''}`}
+                  aria-pressed={armed === a.kind}
+                  onClick={() => { onArm(a.kind); setOpen(false); }}
+                >
+                  {a.icon} {t(a.label)}
+                </button>
+              ))}
+            </div>
+            <p className="reaction-hint">{direct ? t('Attacks fly straight at your opponent.') : t("Attacks fly at another player's name: pick one, then tap the player.")}</p>
+          </Collapse>
         </div>
             </div>
                 </>,

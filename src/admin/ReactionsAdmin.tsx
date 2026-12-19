@@ -8,6 +8,7 @@ import { clipFade, clipUrl } from '../audio/clips';
 import { CATALOG_LIMITS, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
 import { t } from '../i18n';
 import { Ico } from '../ui/Ico';
+import { Collapse } from '../ui/Collapse';
 
 /** The longest clip that may be uploaded (a reaction should be a moment, not a song). */
 const MAX_CLIP_SECONDS = CATALOG_LIMITS.maxClipSeconds;
@@ -118,6 +119,7 @@ export function ReactionsAdmin() {
       {note && <p role="status" className="profile-saved">{note}</p>}
 
       <ItemsCard
+        defaultOpen
         title={t('Emojis')}
         kind="emoji"
         items={list('emoji')}
@@ -174,7 +176,9 @@ function ItemsCard({
   onToggle,
   onDelete,
   render,
+  defaultOpen,
 }: {
+  defaultOpen?: boolean;
   title: string;
   kind: CatalogKind;
   items: CatalogItem[];
@@ -189,10 +193,7 @@ function ItemsCard({
 }) {
   const [value, setValue] = useState('');
   return (
-    <section className="adm-card is-wide">
-      <h2>
-        {title} <small className="muted">{items.filter((i) => i.enabled).length}/{items.length} {t('shown')}</small>
-      </h2>
+    <Collapse className="adm-card is-wide" title={title} note={`${items.filter((i) => i.enabled).length}/${items.length} ${t('shown')}`} defaultOpen={defaultOpen}>
       <form
         className="adm-add"
         onSubmit={(e) => {
@@ -213,7 +214,7 @@ function ItemsCard({
           </ItemRow>
         ))}
       </ul>
-    </section>
+    </Collapse>
   );
 }
 
@@ -310,10 +311,7 @@ function VoiceCard({
   };
 
   return (
-    <section className="adm-card is-wide">
-      <h2>
-        {t('Voice clips')} <small className="muted">{items.filter((i) => i.enabled).length}/{items.length} {t('shown')}</small>
-      </h2>
+    <Collapse className="adm-card is-wide" title={t('Voice clips')} note={`${items.filter((i) => i.enabled).length}/${items.length} ${t('shown')}`}>
       <p className="muted small">{t('Upload an audio clip (mp3, m4a, wav or ogg, up to {s} seconds). Edit any clip to trim it, set fade-in and fade-out, and adjust its volume.', { s: MAX_CLIP_SECONDS })}</p>
       <div className="adm-add">
         <input className="online-name-input" aria-label={t('Name of the new clip')} placeholder={t('Name of the new clip')} value={label} maxLength={CATALOG_LIMITS.labelMax} onChange={(e) => setLabel(e.target.value)} />
@@ -371,7 +369,7 @@ function VoiceCard({
           </Fragment>
         ))}
       </ul>
-    </section>
+    </Collapse>
   );
 }
 

@@ -117,6 +117,12 @@ export default function App() {
     bindAudioUnlock();
     startSession({ lang: settings.language ?? 'en', palette: settings.palette ?? 'violet' });
   }, [settings]);
+  // Settings saved on the Settings screen (or its pop-up).
+  useEffect(() => {
+    const on = () => setSettings(loadSettings());
+    window.addEventListener('ashta-settings-saved', on);
+    return () => window.removeEventListener('ashta-settings-saved', on);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** Live player counts from the room server (null when it cannot be reached). */

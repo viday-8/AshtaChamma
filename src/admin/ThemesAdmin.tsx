@@ -1,80 +1,86 @@
 import { useEffect, useState } from 'react';
 import { adminFetch } from './session';
 import { NO_SITE_THEME, SITE_THEMES, cleanSiteTheme, type SiteThemeId, type SiteThemeState } from '../net/siteTheme';
-import { PALETTES } from '../persist/store';
-import { showSiteThemeNow } from '../theme/siteThemeStore';
+import { loadSiteTheme, previewSiteTheme, showSiteThemeNow } from '../theme/siteThemeStore';
+import { Ico } from '../ui/Ico';
 import { t } from '../i18n';
 
 /**
- * The Themes tab (admin only). Default themes are the colour palettes every player can pick for themselves.
- * Custom themes are looks the admin switches on for the whole game: choose one, then decide whether everyone
- * gets it (publish) or only the admin sees it (a private preview).
+ * Custom site themes, in Settings > Appearance (shown to the admin only; the server checks the admin token too).
+ * The default themes are the colour palettes every player picks for themselves, right above this. Choosing a theme
+ * here only PREVIEWS it on the admin's screen. Nothing is saved, and nobody else sees it, until Apply is pressed:
+ * then it is saved, and either everyone gets it (published) or only the admin does (a private preview).
  */
 export function ThemesAdmin() {
-  const [state, setState] = useState<SiteThemeState>(NO_SITE_THEME);
+  /** What the server has now. */
+  const [live, setLive] = useState<SiteThemeState>(NO_SITE_THEME);
+  /** What is chosen here, not applied yet. */
+  const [pick, setPick] = useState<SiteThemeId | null>(null);
+  const [everyone, setEveryone] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     void adminFetch<SiteThemeState>('/api/admin/site-theme').then((res) => {
       if (!alive) return;
-      if (res.ok) setState(cleanSiteTheme(res.data));
-      else setError(res.error);
+      if (res.ok) {
+        const s = cleanSiteTheme(res.data);
+        setLive(s);
+        setPick(s.theme);
+        setEveryone(s.published);
+      } else setError(res.error);
       setLoaded(true);
     });
     return () => {
       alive = false;
+      // Leaving without applying: the screen goes back to what the server says.
+      void loadSiteTheme();
     };
   }, []);
 
-  const save = async (next: SiteThemeState) => {
-    const before = state;
-    setState(next);
+  const dirty = pick !== live.theme || (pick !== null && everyone !== live.published);
+
+  const choose = (id: SiteThemeId | null) => {
+    setPick(id);
+    setDone(false);
+    if (!id) setEveryone(false);
+    previewSiteTheme(id);
+  };
+
+  const apply = async () => {
+    const next: SiteThemeState = { theme: pick, published: pick !== null && everyone };
     setSaving(true);
     setError(null);
     const res = await adminFetch<SiteThemeState>('/api/admin/site-theme', { body: next });
     setSaving(false);
     if (!res.ok) {
-      setState(before);
       setError(res.error);
       return;
     }
     const saved = cleanSiteTheme(res.data);
-    setState(saved);
+    setLive(saved);
+    setPick(saved.theme);
+    setEveryone(saved.published);
     showSiteThemeNow(saved);
+    setDone(true);
   };
 
-  const choose = (id: SiteThemeId | null) => void save({ theme: id, published: id ? state.published : false });
-  const publish = (everyone: boolean) => void save({ theme: state.theme, published: everyone });
-
   return (
-    <div className="adm-themes">
-      <section className="adm-card" aria-labelledby="th-default">
-        <h2 id="th-default">{t('Default themes')}</h2>
-        <p className="adm-note">{t('The colour palettes in Settings. Every player picks their own; they are used whenever no custom theme is on.')}</p>
-        <div className="adm-swatches">
-          {PALETTES.map((p) => (
-            <span key={p.name} className="adm-swatch" title={p.label}>
-              <i style={{ background: p.swatch }} />
-              {p.label}
-            </span>
-          ))}
-        </div>
-      </section>
-
-      <section className="adm-card" aria-labelledby="th-custom">
-        <h2 id="th-custom">{t('Custom themes')}</h2>
-        <p className="adm-note">{t('Only you can switch these on. A published theme replaces every player\u2019s palette; unpublished, only you see it.')}</p>
+    <div className="adm-themes is-embedded">
+      <section className="theme-admin" aria-labelledby="th-custom">
+        <h3 id="th-custom" className="sr-only">{t('Custom themes (admin)')}</h3>
+        <p className="adm-note">{t('Only you can switch these on. Picking one is a preview on your screen. Press Apply to save it. A published theme replaces every player\u2019s palette.')}</p>
         {!loaded && <p className="adm-note">{t('Loading\u2026')}</p>}
         <div className="theme-cards" role="radiogroup" aria-label={t('Custom theme')}>
-          <button type="button" role="radio" aria-checked={state.theme === null} className={`theme-card${state.theme === null ? ' is-on' : ''}`} onClick={() => choose(null)} disabled={saving}>
+          <button type="button" role="radio" aria-checked={pick === null} className={`theme-card${pick === null ? ' is-on' : ''}`} onClick={() => choose(null)} disabled={saving}>
             <b>{t('None')}</b>
             <span>{t('Everyone uses the default theme they chose.')}</span>
           </button>
           {SITE_THEMES.map((th) => (
-            <button key={th.id} type="button" role="radio" aria-checked={state.theme === th.id} className={`theme-card${state.theme === th.id ? ' is-on' : ''}`} onClick={() => choose(th.id)} disabled={saving}>
+            <button key={th.id} type="button" role="radio" aria-checked={pick === th.id} className={`theme-card${pick === th.id ? ' is-on' : ''}`} onClick={() => choose(th.id)} disabled={saving}>
               <div className="theme-card-swatches">
                 {th.swatches.map((c) => (
                   <i key={c} style={{ background: c }} />
@@ -86,17 +92,17 @@ export function ThemesAdmin() {
           ))}
         </div>
 
-        <fieldset className="theme-audience" disabled={!state.theme || saving}>
+        <fieldset className="theme-audience" disabled={!pick || saving}>
           <legend>{t('Who sees it?')}</legend>
-          <label className={!state.published ? 'is-on' : ''}>
-            <input type="radio" name="audience" checked={!state.published} onChange={() => publish(false)} />
+          <label className={!everyone ? 'is-on' : ''}>
+            <input type="radio" name="audience" checked={!everyone} onChange={() => { setEveryone(false); setDone(false); }} />
             <span>
               <b>{t('Only me (admin)')}</b>
               <em>{t('A private preview. Players keep their own palette.')}</em>
             </span>
           </label>
-          <label className={state.published ? 'is-on' : ''}>
-            <input type="radio" name="audience" checked={state.published} onChange={() => publish(true)} />
+          <label className={everyone ? 'is-on' : ''}>
+            <input type="radio" name="audience" checked={everyone} onChange={() => { setEveryone(true); setDone(false); }} />
             <span>
               <b>{t('Everyone')}</b>
               <em>{t('Every player gets this theme as their default, until you switch it off.')}</em>
@@ -104,8 +110,17 @@ export function ThemesAdmin() {
           </label>
         </fieldset>
 
-        <p className={`theme-status${state.theme && state.published ? ' is-live' : ''}`} role="status">
-          {!state.theme ? t('No custom theme is on.') : state.published ? t('Live for everyone.') : t('Preview: only you can see it.')}
+        <div className="theme-apply">
+          <button type="button" className="btn-primary" onClick={() => void apply()} disabled={!dirty || saving}>
+            <Ico name="check" size={18} />
+            {saving ? t('Applying\u2026') : t('Apply theme')}
+          </button>
+          {dirty && <span className="theme-status">{t('Preview only. Not applied yet.')}</span>}
+        </div>
+
+        <p className={`theme-status${live.theme && live.published ? ' is-live' : ''}`} role="status">
+          {done && !dirty ? `${t('Applied.')} ` : ''}
+          {!live.theme ? t('No custom theme is on.') : live.published ? t('Live for everyone.') : t('Applied for you only (a private preview).')}
         </p>
         {error && <p className="adm-error" role="alert">{error}</p>}
       </section>

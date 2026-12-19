@@ -66,14 +66,26 @@ describe('Messages that tell what happened', () => {
 });
 
 describe('Settings inside a game', () => {
-  it('change the colour palette, sound and vibration on the spot, and keep them', () => {
+  it('a change is only a preview until Save, and Save keeps it', () => {
     let last = loadSettings();
     render(<GameSettingsSheet onClose={() => {}} onChanged={(s) => (last = s)} />);
     fireEvent.click(screen.getByRole('button', { name: /Rose/ }));
-    expect(document.documentElement.dataset.palette).toBe('rose');
-    expect(last.palette).toBe('rose');
     fireEvent.click(screen.getByLabelText(/Game sounds/));
     fireEvent.click(screen.getByLabelText(/Vibration/));
+    // Previewed on screen, not saved yet.
+    expect(document.documentElement.dataset.palette).toBe('rose');
+    expect(loadSettings()).toMatchObject({ palette: 'violet', sound: true, vibration: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(loadSettings()).toMatchObject({ palette: 'rose', sound: false, vibration: false });
+    expect(last.palette).toBe('rose');
+  });
+
+  it('Cancel puts the saved look back', () => {
+    render(<GameSettingsSheet onClose={() => {}} onChanged={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /Rose/ }));
+    expect(document.documentElement.dataset.palette).toBe('rose');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(document.documentElement.dataset.palette).toBeUndefined();
+    expect(loadSettings().palette).toBe('violet');
   });
 });

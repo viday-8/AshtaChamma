@@ -3,6 +3,9 @@ import { useAdminSession, useSession } from '../../admin/session';
 import { formatClock } from '../../game/gameClock';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
+import { Collapse } from '../Collapse';
+import { notify } from '../toastBus';
+import { ThemesAdmin } from '../../admin/ThemesAdmin';
 import { useSiteTheme } from '../../theme/siteThemeStore';
 import { RulesList } from '../RulesList';
 import { AccountMenu, AccountMenuItems, LogoutItem } from '../AccountMenu';
@@ -17,7 +20,7 @@ import { Board, type BoardSeat } from '../Board';
 import { SAFE_CELLS_VERIFIED } from '../../game/boardConfig';
 import { PLAYER_1_PATH, ROUTE_LENGTH, routeForSide, validateRoute } from '../../game/pathConfig';
 import { SEAT_SIDES } from '../../game/playerConfig';
-import { applyFeedbackSettings, play } from '../sound';
+import { applyFeedbackSettings } from '../sound';
 import { applyAccessibility } from '../accessibility';
 import { LANGUAGES, setLanguage, t } from '../../i18n';
 import { setAnalyticsEnabled } from '../../diagnostics/analytics';
@@ -417,17 +420,44 @@ export function SettingsPopup({ originX, onClose, devItems }: { originX: number;
 
 export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void; devItems?: React.ReactNode; popup?: boolean }) {
   const siteTheme = useSiteTheme();
-  const [settings, setSettings] = useState<Settings>(loadSettings());
+  // Changes are a draft until Save: colours, palette, text size and language are shown as a preview at once,
+  // everything else waits. Leaving without saving puts the saved look back.
+  const saved = useRef<Settings>(loadSettings());
+  const [settings, setSettings] = useState<Settings>(saved.current);
+  const [layoutDraft, setLayoutDraft] = useState<LayoutChoice | null>(null);
+  const here = currentDevice();
   const isAdmin = !!useAdminSession();
+  const changedKeys = (Object.keys(settings) as (keyof Settings)[]).filter((k) => JSON.stringify(settings[k]) !== JSON.stringify(saved.current[k]));
+  const dirty = changedKeys.length > 0 || (layoutDraft !== null && layoutDraft !== loadChoice(here));
   const update = (patch: Partial<Settings>) => {
     const next = { ...settings, ...patch };
     setSettings(next);
+    applyAccessibility(next);
+    if (patch.language) setLanguage(next.language);
+  };
+  useEffect(
+    () => () => {
+      const real = loadSettings();
+      applyAccessibility(real);
+      setLanguage(real.language ?? 'en');
+    },
+    [],
+  );
+  const save = () => {
+    // Only what was changed here is written, on top of the latest saved settings (the developer switches save themselves).
+    const next = { ...loadSettings() } as Settings;
+    for (const k of changedKeys) (next as unknown as Record<string, unknown>)[k] = settings[k];
     saveSettings(next);
     applyFeedbackSettings(next);
     applyAccessibility(next);
     setAnalyticsEnabled(next.analytics !== false);
     setLanguage(next.language);
-    if (patch.sound) play('tap');
+    if (layoutDraft !== null) saveChoice(here, layoutDraft);
+    saved.current = next;
+    setSettings(next);
+    setLayoutDraft(null);
+    window.dispatchEvent(new Event('ashta-settings-saved'));
+    notify(t('Settings saved'));
   };
   const [section, setSection] = useState('gameplay');
   const go = (id: string) => setSection(id);
@@ -472,12 +502,13 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
       <div className="settings-card" ref={cardRef}>
       <header className="settings-head">
         <h1>{t('Settings')}</h1>
-        <p className="muted small">{t('Saved on this device as you change them.')}</p>
+        <p className="muted small">{t('Changes show as a preview. Press Save to keep them on this device.')}</p>
       </header>
       <div className="settings-body">
         <div className="settings-pane" key={section}>
         {section === 'appearance' && <section id="set-appearance" className="settings-group" aria-labelledby="g-appearance">
           <h2 id="g-appearance">{t('Appearance')}</h2>
+          <Collapse level={3} title={t('Language')} icon="chat" defaultOpen>
           <fieldset className="theme-picker language-picker">
             <legend>{t('Language')}</legend>
             {LANGUAGES.map((l) => (
@@ -493,7 +524,9 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
               </button>
             ))}
           </fieldset>
+          </Collapse>
           {siteTheme && <p className="settings-hint doom-locked">{t('The game is wearing a theme chosen by the admin, so your colour palette is paused. It comes back when the theme is switched off.')}</p>}
+          <Collapse level={3} title={t('Colour palette')} icon="palette">
           <fieldset className="theme-picker palette-picker">
             <legend>{t('Colour palette')}</legend>
             {PALETTES.map((pl) => (
@@ -509,25 +542,35 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
               </button>
             ))}
           </fieldset>
+          </Collapse>
+          {isAdmin && <Collapse level={3} title={t('Custom themes (admin)')} icon="shield"><ThemesAdmin /></Collapse>}
         </section>}
 
         {section === 'gameplay' && <section id="set-gameplay" className="settings-group" aria-labelledby="g-gameplay">
           <h2 id="g-gameplay">{t('Gameplay')}</h2>
-          {toggle('volume', 'Game sounds', 'sound')}
-          {toggle('vibrate', 'Vibration on phones', 'vibration')}
-          {toggle('bulb', 'Hint button', 'hints')}
-          {toggle('move', 'Animate coin moves', 'animate')}
-          <label className="setting-row">
-            <span className="setting-label"><Ico name="timer" size={18} />{t('Move timer')}</span>
-            <select value={settings.moveTimer} onChange={(e) => update({ moveTimer: Number(e.target.value) })} aria-label={t('Move timer')}>
-              <option value={0}>{t('Off')}</option>
-              <option value={20}>{t('20 seconds')}</option>
-              <option value={30}>{t('30 seconds')}</option>
-              <option value={45}>{t('45 seconds')}</option>
-            </select>
-          </label>
-          {isAdmin && toggle('flask', 'Test mode on by default', 'defaultTestMode')}
-          {devItems}
+          <Collapse level={3} title={t('Sound and feedback')} icon="volume" defaultOpen>
+            {toggle('volume', 'Game sounds', 'sound')}
+            {toggle('vibrate', 'Vibration on phones', 'vibration')}
+          </Collapse>
+          <Collapse level={3} title={t('Play')} icon="gamepad">
+            {toggle('bulb', 'Hint button', 'hints')}
+            {toggle('move', 'Animate coin moves', 'animate')}
+            <label className="setting-row">
+              <span className="setting-label"><Ico name="timer" size={18} />{t('Move timer')}</span>
+              <select value={settings.moveTimer} onChange={(e) => update({ moveTimer: Number(e.target.value) })} aria-label={t('Move timer')}>
+                <option value={0}>{t('Off')}</option>
+                <option value={20}>{t('20 seconds')}</option>
+                <option value={30}>{t('30 seconds')}</option>
+                <option value={45}>{t('45 seconds')}</option>
+              </select>
+            </label>
+          </Collapse>
+          {isAdmin && (
+            <Collapse level={3} title={t('Admin and developer tools')} icon="flask">
+              {isAdmin && toggle('flask', 'Test mode on by default', 'defaultTestMode')}
+              {devItems}
+            </Collapse>
+          )}
         </section>}
 
         {section === 'access' && <section id="set-access" className="settings-group" aria-labelledby="g-access">
@@ -542,8 +585,12 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
         </section>}
 
         {section === 'layout' && <div id="set-layout" className="settings-group">
-          <LayoutSettings />
+          <LayoutSettings choice={layoutDraft} onChoice={setLayoutDraft} />
         </div>}
+        </div>
+        <div className="settings-savebar">
+          <span className="settings-unsaved" role="status">{dirty ? t('Not saved yet') : ''}</span>
+          <button type="button" className="btn-primary settings-save" disabled={!dirty} onClick={save}><Ico name="check" size={18} />{t('Save')}</button>
         </div>
       </div>
       <div className="settings-dock">
@@ -565,7 +612,7 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
 }
 
 /** Settings: which game layout each kind of device uses. The game screen is the only one that can be customised. */
-function LayoutSettings() {
+function LayoutSettings({ choice, onChoice }: { choice: LayoutChoice | null; onChoice: (c: LayoutChoice | null) => void }) {
   const [, bump] = useState(0);
   useLayoutSync(() => bump((n) => n + 1));
   // Follow the window: turning the device or resizing it changes which layout is shown.
@@ -588,17 +635,14 @@ function LayoutSettings() {
             </span>
             <select
               aria-label={t(d.label)}
-              value={loadChoice(d.id)}
-              onChange={(e) => {
-                saveChoice(d.id, e.target.value as LayoutChoice);
-                bump((n) => n + 1);
-              }}
+              value={choice ?? loadChoice(d.id)}
+              onChange={(e) => onChoice(e.target.value as LayoutChoice)}
             >
               {LAYOUT_CHOICES.filter((c) => c.id !== 'custom' || isCustomised(loadLayout(d.id))).map((c) => (
                 <option key={c.id} value={c.id}>{t(c.label)}</option>
               ))}
             </select>
-            <button type="button" className="icon-only is-danger" aria-label={t('Delete my layout')} title={t('Delete my layout')} disabled={!isCustomised(loadLayout(d.id))} onClick={() => { saveLayout(d.id, EMPTY_LAYOUT); if (loadChoice(d.id) === 'custom') saveChoice(d.id, 'classic'); bump((n) => n + 1); }}><Ico name="trash" /></button>
+            <button type="button" className="icon-only is-danger" aria-label={t('Delete my layout')} title={t('Delete my layout')} disabled={!isCustomised(loadLayout(d.id))} onClick={() => { saveLayout(d.id, EMPTY_LAYOUT); if ((choice ?? loadChoice(d.id)) === 'custom') { saveChoice(d.id, 'classic'); onChoice(null); } bump((n) => n + 1); }}><Ico name="trash" /></button>
           </div>
         ))}
       </div>

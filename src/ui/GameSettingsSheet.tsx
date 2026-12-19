@@ -1,36 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { loadSettings, saveSettings, PALETTES, type Settings } from '../persist/store';
 import { applyAccessibility } from './accessibility';
-import { applyFeedbackSettings, play } from './sound';
+import { applyFeedbackSettings } from './sound';
 import { t } from '../i18n';
 
 /**
- * Settings from inside a game: the colour palette, sounds and vibration, changed on the spot (no need to leave the game).
+ * Settings from inside a game: the colour palette, sounds and vibration (no need to leave the game). Changes are a preview until Save.
  * It draws inside the game screen, so it also shows in fullscreen.
  */
 export function GameSettingsSheet({ onClose, onChanged }: { onClose: () => void; onChanged: (settings: Settings) => void }) {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
+  // A draft: the palette shows as a preview, everything is kept only on Save. Cancel puts the saved look back.
+  const saved = useRef<Settings>(settings);
+  const dirty = settings.palette !== saved.current.palette || settings.sound !== saved.current.sound || settings.vibration !== saved.current.vibration;
   const update = (patch: Partial<Settings>) => {
     const next = { ...settings, ...patch };
     setSettings(next);
+    applyAccessibility(next);
+  };
+  const cancel = () => {
+    applyAccessibility(saved.current);
+    onClose();
+  };
+  const save = () => {
+    const next = { ...loadSettings(), palette: settings.palette, sound: settings.sound, vibration: settings.vibration };
     saveSettings(next);
     applyAccessibility(next);
     applyFeedbackSettings(next);
     onChanged(next);
-    if (patch.sound) play('tap');
+    window.dispatchEvent(new Event('ashta-settings-saved'));
+    onClose();
   };
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cancelRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
-    <div className="overlay game-settings-overlay" onClick={onClose}>
+    <div className="overlay game-settings-overlay" onClick={cancel}>
       <div className="overlay-card game-settings-card" role="dialog" aria-modal="true" aria-labelledby="game-settings-title" onClick={(e) => e.stopPropagation()}>
         <h2 id="game-settings-title">{t('Settings')}</h2>
 
@@ -58,7 +71,8 @@ export function GameSettingsSheet({ onClose, onChanged }: { onClose: () => void;
         </label>
 
         <div className="button-row">
-          <button type="button" className="btn-primary" onClick={onClose}>{t('Done')}</button>
+          <button type="button" className="btn-secondary" onClick={cancel}>{t('Cancel')}</button>
+          <button type="button" className="btn-primary" onClick={save} disabled={!dirty}>{t('Save')}</button>
         </div>
       </div>
     </div>
