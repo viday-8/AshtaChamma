@@ -466,6 +466,32 @@ export default {
       return json(await res.json(), res.status);
     }
 
+    // Friends: search by username, friend requests, sending coins and asking a friend for coins. Players only.
+    const friendRoutes: Record<string, { method: string; op: string }> = {
+      '/api/friends': { method: 'GET', op: 'f:list' },
+      '/api/friends/search': { method: 'GET', op: 'f:search' },
+      '/api/friends/request': { method: 'POST', op: 'f:request' },
+      '/api/friends/answer': { method: 'POST', op: 'f:answer' },
+      '/api/friends/remove': { method: 'POST', op: 'f:remove' },
+      '/api/coins/send': { method: 'POST', op: 'f:send' },
+      '/api/coins/ask': { method: 'POST', op: 'f:ask' },
+      '/api/coins/ask/answer': { method: 'POST', op: 'f:askAnswer' },
+      '/api/coins/ask/cancel': { method: 'POST', op: 'f:askCancel' },
+    };
+    const friendRoute = friendRoutes[url.pathname];
+    if (friendRoute && request.method === friendRoute.method) {
+      // Players use all of these; the admin can only search and send coins (to any username, no friendship needed).
+      const adminOnly = friendRoute.op === 'f:search' || friendRoute.op === 'f:send';
+      const me = (await playerOf()) ?? (adminOnly && (await ownerSignedIn()) ? 'admin' : null);
+      if (!me) return json({ error: 'Sign in with a player account to use friends.' }, 401);
+      const text = friendRoute.method === 'POST' ? await readBody() : '{}';
+      if (text === null) return json({ error: 'Too large.' }, 413);
+      const parsed = (() => { try { return JSON.parse(text || '{}') as Record<string, unknown>; } catch { return {}; } })();
+      const payload = { ...parsed, q: url.searchParams.get('q') ?? parsed.q, op: friendRoute.op, id: me };
+      const res = await callCoins(payload);
+      return json(await res.json(), res.status);
+    }
+
     // What a room's bet is (shown on the join screen before anyone commits).
     const infoMatch = url.pathname.match(/^\/api\/rooms\/([A-Z2-9]{6})\/info$/);
     if (infoMatch && request.method === 'GET') {

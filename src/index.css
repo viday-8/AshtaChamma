@@ -9460,7 +9460,9 @@ html.large-text:has(.game-screen) {
   display: contents;
 }
 
-@media (max-width: 899px) {
+/* Hidden only where the phone menu takes over (below 720px, the same point as .mobile-only). Between 720 and 899px
+   neither was shown, so a tablet held upright had no way to reach Profile or Log out. */
+@media (max-width: 719px) {
   .account-desktop {
     display: none;
   }
@@ -13596,3 +13598,47 @@ html[data-site-theme='doomsday'] .kill-fx-word { margin: 0 auto; }
 .pot-badge { left: 1rem; top: 3.5rem; transform: none; }
 .lobby-invite-row { display: flex; gap: 0.5rem; }
 .lobby-invite-row > button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
+
+/* Friends: find a player, send or borrow coins */
+.coin-chip { position: relative; }
+.coin-chip-dot { display: inline-grid; place-items: center; min-width: 1.15rem; height: 1.15rem; padding: 0 0.3rem; margin-left: 0.35rem; border-radius: 999px; background: var(--danger, #c0392b); color: #fff; font-size: 0.7rem; font-weight: 700; line-height: 1; }
+.coin-chip > .coin-chip-dot { position: absolute; top: -0.4rem; right: -0.3rem; margin: 0; }
+.friends-card { max-height: min(88vh, 720px); overflow-y: auto; }
+.friends-sub { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.friend-search { display: grid; gap: 0.3rem; font-size: 0.85rem; color: var(--muted); }
+.friend-search input, .friend-amount input { width: 100%; min-height: 2.6rem; padding: 0 0.8rem; border-radius: var(--r-sm, 8px); border: 1px solid var(--line, rgba(128,128,128,.4)); background: var(--surface-2, transparent); color: inherit; font: inherit; }
+.friend-block { display: grid; gap: 0.4rem; }
+.friend-block h3 { margin: 0; font-size: 0.95rem; }
+.friend-block h3 small { color: var(--muted); font-weight: 400; }
+.friend-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.friend-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.5rem 0.65rem; border-radius: var(--r-sm, 8px); border: 1px solid var(--line, rgba(128,128,128,.3)); }
+.friend-who { display: grid; min-width: 0; }
+.friend-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; }
+.friend-who small, .friend-state { color: var(--muted); font-size: 0.78rem; }
+.friend-actions { display: inline-flex; gap: 0.35rem; flex-shrink: 0; align-items: center; }
+.friend-empty { margin: 0; color: var(--muted); font-size: 0.85rem; list-style: none; border: 0 !important; }
+.friend-amount { display: grid; gap: 0.5rem; padding: 0.7rem; border-radius: var(--r-md, 12px); border: 1px dashed var(--line, rgba(128,128,128,.5)); }
+.friend-amount label { display: grid; gap: 0.3rem; font-size: 0.85rem; }
+.friend-presets { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.friend-presets .is-on { outline: 2px solid var(--accent, currentColor); }
+.friend-hint { margin: 0; color: var(--muted); font-size: 0.8rem; }
+.btn-small.is-quiet { background: transparent; border: 1px solid var(--line, rgba(128,128,128,.4)); color: inherit; }
+.friend-search input, .friend-amount input { box-sizing: border-box; }
+
+/* Open menus always sit above the page content (the home card and its title used to draw over the account menu). */
+.home-gold > .home-topbar:not(.home-doodle):not(.drift-layer), .home-page > .home-topbar { z-index: 30; }
+.home-menu-wrap, .account-wrap { z-index: 30; }
+.home-menu, .account-menu { z-index: 31; }
+
+/* Phones: the home screen has no box around the title and the start button (tablet and desktop keep it). */
+@media (max-width: 719px) {
+  .home-page .hero-glass,
+  html[data-site-theme='doomsday'] .home-page .hero-glass {
+    background: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .home-page .hero-glass::before, .home-page .hero-glass::after { display: none !important; }
+}

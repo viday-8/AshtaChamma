@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { GUEST_COINS } from '../net/coins';
+import { GUEST_COINS, isUnlimited } from '../net/coins';
 import { authFetch, getSession, useSession } from '../admin/session';
 
 /**
@@ -24,6 +24,9 @@ export async function refreshCoins(): Promise<void> {
   const res = await authFetch<{ balance: number }>('/api/coins');
   if (res.ok && typeof res.data.balance === 'number') set(res.data.balance);
 }
+
+/** The number to show: the admin's unlimited balance shows as ∞. */
+export const coinText = (n: number): string => (isUnlimited(n) ? '∞' : n.toLocaleString());
 
 export interface Coins {
   /** What to show and bet with: the account's coins, or the guest's free coins. */

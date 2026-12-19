@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useCoins, shareGame, type ShareResult } from '../account/coins';
-import { GUEST_COINS, INVITE_REWARD, WELCOME_COINS } from '../net/coins';
+import { useCoins, coinText, shareGame, type ShareResult } from '../account/coins';
+import { useFriends, waitingCount } from '../account/friends';
+import { FriendsDialog } from './Friends';
+import { GUEST_COINS, INVITE_REWARD, WELCOME_COINS, isUnlimited } from '../net/coins';
 import { useOverlayRoot } from './overlayRoot';
 import { Ico } from './Ico';
 import { t } from '../i18n';
@@ -20,11 +22,13 @@ export function CoinIcon({ size = 18 }: { size?: number }) {
 /** The coin balance as a button: tap it for what coins are and how to get more. */
 export function CoinChip({ onClick, className = '' }: { onClick: () => void; className?: string }) {
   const { balance, guest } = useCoins();
+  const waiting = waitingCount(useFriends());
   return (
-    <button type="button" className={`coin-chip ${className}`.trim()} onClick={onClick} aria-label={t('Coins: {n}. Tap for details.', { n: balance })}>
+    <button type="button" className={`coin-chip ${className}`.trim()} onClick={onClick} aria-label={t('Coins: {n}. Tap for details.', { n: coinText(balance) })}>
       <CoinIcon size={18} />
-      <b>{balance.toLocaleString()}</b>
+      <b>{coinText(balance)}</b>
       {guest && <small>{t('guest')}</small>}
+      {waiting > 0 && <span className="coin-chip-dot" aria-label={t('{n} waiting', { n: waiting })}>{waiting}</span>}
     </button>
   );
 }
@@ -35,12 +39,17 @@ export function CoinsDialog({ onClose, onSignIn }: { onClose: () => void; onSign
   const { balance, guest } = useCoins();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ShareResult | null>(null);
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const waiting = waitingCount(useFriends());
+  const admin = isUnlimited(balance);
 
   const share = async () => {
     setBusy(true);
     setResult(await shareGame());
     setBusy(false);
   };
+
+  if (friendsOpen) return <FriendsDialog admin={admin} onClose={() => setFriendsOpen(false)} />;
 
   return createPortal(
     <div className="overlay coins-overlay" onClick={onClose}>
@@ -50,7 +59,7 @@ export function CoinsDialog({ onClose, onSignIn }: { onClose: () => void; onSign
           <CoinIcon size={40} />
           <div>
             <h2 id="coins-title">{t('Your coins')}</h2>
-            <p className="coins-number">{balance.toLocaleString()}</p>
+            <p className="coins-number">{coinText(balance)}</p>
           </div>
         </div>
         <ul className="coins-rules">
@@ -58,6 +67,8 @@ export function CoinsDialog({ onClose, onSignIn }: { onClose: () => void; onSign
           <li>{t('The first player to finish wins the pot. With 3 or 4 players the first two win (60% and 40%).')}</li>
           {guest ? (
             <li>{t('Guests get {n} coins every visit, and can play with other guests. Create an account for {m} coins that you keep.', { n: GUEST_COINS, m: WELCOME_COINS })}</li>
+          ) : admin ? (
+            <li>{t('The admin has unlimited coins.')}</li>
           ) : (
             <li>{t('Out of coins? Invite a friend: sharing the game earns you {n} coins.', { n: INVITE_REWARD })}</li>
           )}
@@ -69,9 +80,14 @@ export function CoinsDialog({ onClose, onSignIn }: { onClose: () => void; onSign
               {t('Create an account: get {n} coins', { n: WELCOME_COINS })}
             </button>
           )
-        ) : (
+        ) : admin ? null : (
           <button type="button" className="btn-primary coins-share" onClick={() => void share()} disabled={busy}>
             <Ico name="share" size={18} /> {busy ? t('Sharing…') : t('Invite friends: +{n} coins', { n: INVITE_REWARD })}
+          </button>
+        )}
+        {!guest && (
+          <button type="button" className="btn-glass coins-share" onClick={() => setFriendsOpen(true)}>
+            <Ico name="users" size={18} /> {admin ? t('Send coins to a player') : t('Friends: send or borrow coins')}{!admin && waiting > 0 && <span className="coin-chip-dot">{waiting}</span>}
           </button>
         )}
         {result && (

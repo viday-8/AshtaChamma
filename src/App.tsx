@@ -33,6 +33,7 @@ import { chosenDisplayName, chosenGuest, finishGoogle, readGoogleReturn, syncLoc
 import { useAdminSession, useSession } from './admin/session';
 import { loadSiteTheme } from './theme/siteThemeStore';
 import { refreshCoins } from './account/coins';
+import { refreshFriends } from './account/friends';
 import { DoomsdayFx } from './theme/DoomsdayFx';
 import { getAdminSession, getSession } from './admin/session';
 import { setAnalyticsEnabled, startSession, track } from './diagnostics/analytics';
@@ -149,6 +150,7 @@ export default function App() {
   const signedInAs = session?.user ?? null;
   useEffect(() => {
     void refreshCoins();
+    void refreshFriends();
   }, [signedInAs]);
   // The site theme the admin chose: checked at start, when the admin signs in or out, when the tab comes back, and every minute.
   useEffect(() => {

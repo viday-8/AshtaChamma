@@ -1,3 +1,4 @@
+import { SqlFriends, answerAsk, answerFriend, askCoins, cancelAsk, friendsView, removeFriend, requestFriend, searchPlayers, sendCoins, type FriendStore } from './friends';
 import { SqlCoins, claimInvite, credit, debit, getBalance, type CoinStore } from './coins';
 import { AVATAR_MAX_CHARS, DISPLAY_NAME_MAX, type Account, type HistoryItem, type ProfilePatch } from '../../src/net/accountTypes';
 import type { PlayerSummary } from '../../src/net/telemetryTypes';
@@ -110,6 +111,8 @@ export interface AccountStore {
   byId(id: string): Row | null;
   byEmail(email: string): Row | null;
   byUsername(username: string): Row | null;
+  /** Player accounts whose username starts with this text (already lower case, letters/digits/dot/underscore), A to Z. */
+  searchUsernames(prefix: string, limit: number): Row[];
   insert(row: Row): void;
   update(id: string, patch: Partial<Omit<Row, 'id' | 'role' | 'createdAt'>>): void;
   remove(id: string): void;
@@ -170,6 +173,9 @@ export class MemoryAccounts implements AccountStore {
   }
   byUsername(username: string) {
     return [...this.rows.values()].find((r) => r.username === username) ?? null;
+  }
+  searchUsernames(prefix: string, limit: number) {
+    return [...this.rows.values()].filter((r) => r.role === 'user' && r.username?.startsWith(prefix)).sort((a, b) => (a.username! < b.username! ? -1 : 1)).slice(0, limit);
   }
   insert(row: Row) {
     this.rows.set(row.id, row);
@@ -375,6 +381,10 @@ class SqlAccounts implements AccountStore {
     const r = this.sql.exec('SELECT * FROM accounts WHERE username = ?', username).toArray()[0];
     return r ? this.toRow(r) : null;
   }
+  searchUsernames(prefix: string, limit: number) {
+    const like = `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    return this.sql.exec("SELECT * FROM accounts WHERE role = 'user' AND username LIKE ? ESCAPE '\\' ORDER BY username LIMIT ?", like, limit).toArray().map((r) => this.toRow(r));
+  }
   insert(row: Row) {
     this.sql.exec('INSERT INTO accounts (id, role, email, contact_email, display_name, avatar, login_name, created_at, username, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', row.id, row.role, row.email, row.contactEmail, row.displayName, row.avatar, row.loginName, row.createdAt, row.username, row.passwordHash);
   }
@@ -435,10 +445,12 @@ class SqlAccounts implements AccountStore {
 export class Accounts {
   private store: AccountStore;
   private coins: CoinStore;
+  private friends: FriendStore;
 
   constructor(ctx: DurableObjectState) {
     this.store = new SqlAccounts(ctx.storage.sql);
     this.coins = new SqlCoins(ctx.storage.sql);
+    this.friends = new SqlFriends(ctx.storage.sql);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -457,6 +469,25 @@ export class Accounts {
       if (op === 'coinDebit') return Response.json(debit(this.coins, id, amount, ref, now));
       const kind = body?.kind === 'prize' ? 'prize' : 'refund';
       return Response.json(credit(this.coins, id, amount, kind, ref, now));
+    }
+
+    // Friends and coin requests (the worker only sends the id of the signed-in player).
+    if (id && typeof op === 'string' && op.startsWith('f:')) {
+      const c = { accounts: this.store, friends: this.friends, coins: this.coins };
+      // The admin is not a player: only search and send, to any username. Everything else here is for players.
+      if (id === 'admin' && op !== 'f:search' && op !== 'f:send') return Response.json({ error: 'Not for the admin account.' }, { status: 400 });
+      const ref = typeof body?.ref === 'string' ? body.ref.slice(0, 80) : crypto.randomUUID();
+      const answer = body?.accept === true;
+      const reply = (r: { ok: boolean }) => Response.json(r, { status: r.ok ? 200 : 400 });
+      if (op === 'f:search') return Response.json(searchPlayers(c, id, body?.q));
+      if (op === 'f:list') return Response.json(friendsView(c, id, now));
+      if (op === 'f:request') return reply(requestFriend(c, id, body?.username, now));
+      if (op === 'f:answer') return reply(answerFriend(c, id, body?.username, answer, now));
+      if (op === 'f:remove') return reply(removeFriend(c, id, body?.username));
+      if (op === 'f:send') return reply(sendCoins(c, id, body?.username, body?.amount, `send-${id}-${ref}`, now));
+      if (op === 'f:ask') return reply(askCoins(c, id, body?.username, body?.amount, crypto.randomUUID(), now));
+      if (op === 'f:askAnswer') return reply(answerAsk(c, id, body?.askId, answer, now));
+      if (op === 'f:askCancel') return reply(cancelAsk(c, id, body?.askId));
     }
 
     if (op === 'google' && typeof body?.email === 'string') return Response.json(signInWithGoogle(this.store, body.email, now));

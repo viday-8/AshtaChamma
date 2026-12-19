@@ -8,6 +8,16 @@ export const WELCOME_COINS = 500;
 /** A guest has this many to bet with every visit; it is not saved, and a guest room is for guests only. */
 export const GUEST_COINS = 100;
 export const MIN_BET = 10;
+/** The admin never runs out: the server reports this number and the page shows it as unlimited. */
+export const ADMIN_COINS = 1_000_000_000;
+/** What a friend can be sent or asked for, at least ... */
+export const SEND_MIN = 10;
+/** ... and the most a player can send to friends in 24 hours (the admin has no limit). */
+export const SEND_DAILY_CAP = 1000;
+/** A request for coins that nobody answers is dropped after this long. */
+export const ASK_EXPIRES_MS = 7 * 24 * 60 * 60 * 1000;
+/** True for a balance that is the admin's unlimited one. */
+export const isUnlimited = (balance: number): boolean => balance >= ADMIN_COINS;
 /** Sharing the game's link earns this many coins ... */
 export const INVITE_REWARD = 500;
 /** ... at most once in this long, so tapping Share again and again cannot print coins. */

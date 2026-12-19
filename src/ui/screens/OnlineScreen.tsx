@@ -7,7 +7,7 @@ import { LobbyBoard } from './LobbyBoard';
 import { usePresenceBeat } from '../../net/presence';
 import { t } from '../../i18n';
 import { shareRoom } from '../shareRoom';
-import { refreshCoins, useCoins } from '../../account/coins';
+import { coinText, refreshCoins, useCoins } from '../../account/coins';
 import { CoinChip, CoinIcon, CoinsDialog } from '../Coins';
 import { GUEST_COINS, MIN_BET, WELCOME_COINS, betProblem, type BetView } from '../../net/coins';
 import { API_BASE } from '../../net/apiBase';
@@ -173,7 +173,7 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
           >
             <h1 id="online-title">{t('Set the bet')}</h1>
             <p className="online-lede">{t('Every player puts in the same coins. The first player to finish wins the pot.')}</p>
-            <div className="bet-balance"><CoinIcon size={18} /> {t('You have {n} coins', { n: balance.toLocaleString() })}{guest && <small> · {t('guest: up to {n}', { n: GUEST_COINS })}</small>}</div>
+            <div className="bet-balance"><CoinIcon size={18} /> {t('You have {n} coins', { n: coinText(balance) })}{guest && <small> · {t('guest: up to {n}', { n: GUEST_COINS })}</small>}</div>
             <input
               className="online-name-input bet-input"
               aria-label={t('Bet in coins')}
