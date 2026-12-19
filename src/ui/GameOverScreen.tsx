@@ -4,6 +4,7 @@ import { t } from '../i18n';
 import type { GameAwards } from '../game/awards';
 import type { BadgeId } from '../game/types';
 import { BadgeStars } from './BadgeStars';
+import { CoinIcon } from './Coins';
 
 export interface PodiumSeat {
   seat: number;
@@ -13,6 +14,8 @@ export interface PodiumSeat {
   kills: number;
   /** Badges this player earned in the game. */
   badges?: BadgeId[];
+  /** Online bet games: the coins this player won (only the first finishers win). */
+  coins?: number;
 }
 
 interface GameOverScreenProps {
@@ -119,6 +122,7 @@ export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay,
                   {isLast && <small> · {t('last')}</small>}
                 </span>
                 <span className="podium-stats">{t('Centre')} {p.centre} · {t('Kills')} {p.kills}</span>
+                {p.coins ? <span className="podium-coins">+{p.coins.toLocaleString()} <CoinIcon size={14} /></span> : null}
                 {p.badges && p.badges.length > 0 && (
                   <span className="podium-badges">
                     <BadgeStars badges={p.badges} />

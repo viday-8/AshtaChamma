@@ -17,6 +17,8 @@ interface Env {
   GAME_ROOM: DurableObjectNamespace;
   /** The list of emojis, phrases and clips the admin manages (reactions are checked against it). */
   CATALOG?: DurableObjectNamespace;
+  /** The accounts and their coin ledger (stakes are taken and prizes paid here). */
+  ACCOUNTS?: DurableObjectNamespace;
 }
 
 /** How long the room keeps the admin's list before asking again (ms). */
@@ -35,6 +37,49 @@ export class GameRoom {
   /** When each connection last sent a reaction (for the short gap). */
   private reactAt = new WeakMap<WebSocket, number>();
   private reactionId = 0;
+  /** The account each connection signed in with (null for a guest). Set by the Worker from a verified login, never by the page. */
+  private accountOf = new WeakMap<WebSocket, string | null>();
+  /** Players whose stake is being taken right now: the game cannot start until they are in or out. */
+  private paying = 0;
+
+  /** Asks the coin ledger to do something. Null if the ledger cannot be reached. */
+  private async coin(op: Record<string, unknown>): Promise<{ ok?: boolean; error?: string; balance?: number } | null> {
+    const ns = this.env.ACCOUNTS;
+    if (!ns) return null;
+    try {
+      const res = await ns.get(ns.idFromName('global')).fetch('https://accounts/rpc', { method: 'POST', body: JSON.stringify(op) });
+      return (await res.json()) as { ok?: boolean; error?: string; balance?: number };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Gives a stake back. Retried once; the reference makes a repeat harmless. */
+  private async refund(account: string | null, ref: string, amount: number): Promise<void> {
+    if (!account) return;
+    const op = { op: 'coinCredit', id: account, amount, kind: 'refund', ref };
+    if (!(await this.coin(op))?.ok) await this.coin(op);
+  }
+
+  /** The game is over: pay the prizes (once). The ledger ignores a repeated reference, so a retry cannot pay twice. */
+  private async settle(): Promise<void> {
+    const room = this.room;
+    if (!room) return;
+    const prizes = room.settleWinnings();
+    if (!prizes) return;
+    try {
+      for (const prize of prizes) {
+        if (!prize.account) continue; // a guest keeps nothing
+        const res = await this.coin({ op: 'coinCredit', id: prize.account, amount: prize.amount, kind: 'prize', ref: prize.ref });
+        if (!res?.ok) throw new Error('The coin ledger did not accept a prize.');
+      }
+    } catch (e) {
+      room.unsettle();
+      console.error('Settling the bet failed; it will be tried again', e);
+      return;
+    }
+    await this.save();
+  }
 
   constructor(
     private readonly ctx: DurableObjectState,
@@ -91,6 +136,13 @@ export class GameRoom {
       return json({ roomId: this.room.roomId() }, 200);
     }
 
+    // What a room's bet is, before someone joins (the join screen shows it).
+    if (url.pathname === '/info' && request.method === 'GET') {
+      const room = await this.load();
+      if (!room) return json({ error: 'Room not found.' }, 404);
+      return json({ bet: room.betView(), full: room.waitingFor().length === 0 }, 200);
+    }
+
     if (url.pathname === '/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') {
         return new Response('Expected a WebSocket upgrade.', { status: 426 });
@@ -102,13 +154,16 @@ export class GameRoom {
       const server = pair[1];
       server.accept();
       this.sessions.set(server, undefined);
+      const who = request.headers.get('x-player-id');
+      this.accountOf.set(server, who && /^(u_[a-f0-9]{24}|admin)$/.test(who) ? who : null);
 
       server.addEventListener('message', (event) => {
         void this.onMessage(server, String(event.data));
       });
       const left = () => {
+        const token = this.sessions.get(server);
         this.sessions.delete(server);
-        void this.afterLeave();
+        void this.afterLeave(token);
       };
       server.addEventListener('close', left);
       server.addEventListener('error', left);
@@ -135,10 +190,34 @@ export class GameRoom {
     }
 
     if (message.type === 'join') {
+      const returning = room.holdsPlace(message.token);
       const joined = room.join(message.token, message.name, Date.now(), this.connectedTokens());
       if (!joined.ok) {
         this.send(ws, { type: 'error', message: joined.error });
         return;
+      }
+      // A new player in a bet room pays the stake (a player coming back with their token has paid already).
+      const bet = room.betInfo();
+      if (bet && !returning) {
+        const account = this.accountOf.get(ws) ?? null;
+        if (bet.guestRoom === (account !== null)) {
+          room.leaveLobby(joined.token);
+          this.send(ws, { type: 'error', message: bet.guestRoom ? 'This is a guest room. Sign out to join it, or create your own room.' : `This room has a bet of ${bet.stake} coins. Create an account to join it (guests can bet up to 100).` });
+          return;
+        }
+        room.recordStake(joined.token, account);
+        if (account) {
+          this.paying += 1;
+          const paid = await this.coin({ op: 'coinDebit', id: account, amount: bet.stake, ref: room.stakeRef(joined.token) });
+          this.paying -= 1;
+          if (!paid?.ok) {
+            room.leaveLobby(joined.token);
+            await this.save();
+            this.broadcast();
+            this.send(ws, { type: 'error', message: paid?.error ?? 'Could not take the bet. Try again.' });
+            return;
+          }
+        }
       }
       this.sessions.set(ws, joined.token);
       await this.save();
@@ -185,6 +264,10 @@ export class GameRoom {
     }
 
     if (message.type === 'start') {
+      if (this.paying > 0) {
+        this.send(ws, { type: 'error', message: 'Someone is still joining. Try again in a moment.' });
+        return;
+      }
       const started = room.startGame(this.sessions.get(ws));
       if (!started.ok) {
         this.send(ws, { type: 'error', message: started.error });
@@ -239,6 +322,7 @@ export class GameRoom {
         return;
       }
       await this.save();
+      await this.settle();
       this.broadcast();
       this.ensureBotTurn();
     }
@@ -249,9 +333,17 @@ export class GameRoom {
   }
 
   /** Someone left: if the players who stayed have all voted for a rematch, it starts now. */
-  private async afterLeave(): Promise<void> {
+  private async afterLeave(token?: string): Promise<void> {
     const room = await this.load();
     if (!room) return;
+    // Left the lobby of a bet room before the game began (and has not come back on another connection): the place is freed and the stake given back.
+    if (token !== undefined && !this.connectedTokens().includes(token)) {
+      const back = room.leaveLobby(token);
+      if (back) {
+        await this.refund(back.account, back.ref, back.amount);
+        await this.save();
+      }
+    }
     if (room.rematchAfterLeave(this.connectedTokens())) {
       await this.save();
       this.ensureBotTurn();
@@ -275,6 +367,7 @@ export class GameRoom {
     const room = await this.load();
     if (!room || !room.botStep(Date.now(), this.connectedTokens())) return;
     await this.save();
+    await this.settle();
     this.broadcast();
     this.ensureBotTurn();
   }
@@ -292,6 +385,7 @@ export class GameRoom {
       offlineSeats: room.offlineSeats(this.connectedTokens()),
       stalled: room.stalled(this.connectedTokens()),
       serverNow: Date.now(),
+      ...(room.betView() ? { bet: room.betView()! } : {}),
     };
     for (const ws of this.sessions.keys()) this.send(ws, message);
   }
@@ -312,6 +406,9 @@ export class GameRoom {
       return;
     }
     // Idle room: tell the players, then delete its state and close connections.
+    // A bet game that never finished: everyone gets their stake back.
+    await this.settle(); // a finished game whose prizes were not paid yet is paid, not refunded
+    for (const back of room?.refundAll() ?? []) await this.refund(back.account, back.ref, back.amount);
     const reason = room?.closingReason() ?? 'The room expired.';
     for (const ws of this.sessions.keys()) {
       try {

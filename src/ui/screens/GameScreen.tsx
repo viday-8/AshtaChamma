@@ -24,6 +24,8 @@ import { throwKind, rollSeeds } from '../../game/seedEngine';
 import { ThrowField } from '../ThrowField';
 import { OnlineChat } from '../OnlineChat';
 import { KillFx, killWord } from '../KillFx';
+import { NameCrown, PotBadge } from '../Coins';
+import { refreshCoins } from '../../account/coins';
 import { useSiteTheme } from '../../theme/siteThemeStore';
 import { decreeFor, heroOf } from '../../theme/heroes';
 import { HomeIcon } from '../ScreenBar';
@@ -211,6 +213,11 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const siteTheme = useSiteTheme();
   const cornerLayout = useCornerLayout();
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
+  // A bet game has paid its prizes: read the new balance.
+  const prizesPaid = !!update?.bet?.payouts;
+  useEffect(() => {
+    if (prizesPaid) void refreshCoins();
+  }, [prizesPaid]);
   const [error, setError] = useState<string | null>(null);
   const [editingLayout, setEditingLayout] = useState(false);
   const [layoutVersion, setLayoutVersion] = useState(0);
@@ -379,7 +386,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     });
     const current = transport.currentState();
     if (current) {
-      setUpdate({ state: current, claimedSeats: [], waitingFor: [] });
+      // Keep the room update the subscription just replayed (it carries the bet); this is only a fallback.
+      setUpdate((prev) => prev ?? { state: current, claimedSeats: [], waitingFor: [] });
     }
     return () => {
       unsubUpdates();
@@ -1131,6 +1139,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               <span className="home-name">
                 <span className="seat-initial" aria-hidden="true">{initial}</span>
                 {cfg.name}
+                {state.placings?.[0] === cfg.seat && <NameCrown />}
                 <small>{cfg.kind === 'bot' ? ` · ${t('bot')}` : mode === 'online' && cfg.seat === mySeat ? ` · ${t('you')}` : ''}</small>
                 {siteTheme === 'doomsday' && <small className="hero-tag" title={heroOf(cfg.seat).power}> · {heroOf(cfg.seat).mark} {heroOf(cfg.seat).name}</small>}
                 {reconnecting && <small className="off-tag"> · {t('reconnecting')}…</small>}
@@ -1360,6 +1369,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
         <span className="icon-svg"><HomeIcon /></span>
       </button>
 
+      {update?.bet && <PotBadge stake={update.bet.stake} pot={update.bet.pot} guestRoom={update.bet.guestRoom} />}
       {clockShown && liveState && <GameClock state={liveState} offset={clockOffset} running={clockRunning} />}
 
       {/* Sound on or off: one tap, always in the top bar */}
@@ -1530,6 +1540,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               color: SEAT_COLORS[seat],
               centre: countsFor(state.coins, seat).finished,
               kills: state.captures[seat] ?? 0,
+              coins: update?.bet?.payouts?.[seat],
               badges: badgesOfSeat(state, seat),
             };
           })}
@@ -1537,7 +1548,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           onReplay={frames.length > 1 ? () => setReplaying(true) : undefined}
           onRematch={
             mode === 'online'
-              ? transport.sendRematch
+              ? update?.bet
+                ? undefined // a bet game is played once: another game is a new room with a new bet
+                : transport.sendRematch
                 ? () => transport.sendRematch?.()
                 : undefined
               : onRematch

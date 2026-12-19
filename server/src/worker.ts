@@ -1,5 +1,6 @@
 import type { CreateRoomResponse } from '../../src/net/protocol';
 import type { RoomCreateRequest } from './roomCore';
+import { GUEST_COINS, betProblem } from '../../src/net/coins';
 import { LoginThrottle, TOKEN_LIFETIME_MS, adminFromRequest, issueUserToken, login, sessionFromRequest, signToken, type AdminEnv } from './adminAuth';
 import { googleConfigured, verifyGoogleIdToken, type GoogleEnv } from './google';
 import { PASSWORD_MAX, cleanEmail, cleanUsername, passwordProblem } from './accounts';
@@ -117,6 +118,16 @@ export default {
       const me = await sessionFromRequest(env, request);
       return me && me.role === 'user' && /^u_[a-f0-9]{24}$/.test(me.uid) ? me.uid : null;
     };
+    // The account whose coins are used: a player, or the admin. A WebSocket cannot send headers, so its login token may come in ?auth=.
+    const coinAccount = async (): Promise<string | null> => {
+      const auth = url.searchParams.get('auth');
+      const me = await sessionFromRequest(env, auth ? new Request(request.url, { headers: { authorization: `Bearer ${auth}` } }) : request);
+      if (!me) return null;
+      if (me.role === 'admin') return 'admin';
+      return /^u_[a-f0-9]{24}$/.test(me.uid) ? me.uid : null;
+    };
+    const callCoins = async (payload: Record<string, unknown>): Promise<Response> =>
+      env.ACCOUNTS.get(env.ACCOUNTS.idFromName('global')).fetch('https://accounts/rpc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
     // True when the owner (admin) is the one signed in on this request.
     const ownerSignedIn = async (): Promise<boolean> => {
       const me = await sessionFromRequest(env, request);
@@ -441,6 +452,27 @@ export default {
       return new Response(null, { status: res.status, headers: CORS });
     }
 
+    // Play coins: the balance, and the reward for sharing the game.
+    if (url.pathname === '/api/coins' && request.method === 'GET') {
+      const me = await coinAccount();
+      if (!me) return json({ error: 'Sign in to see your coins.' }, 401);
+      const res = await callCoins({ op: 'coins', id: me });
+      return json(await res.json(), res.status);
+    }
+    if (url.pathname === '/api/coins/invite' && request.method === 'POST') {
+      const me = await coinAccount();
+      if (!me) return json({ error: 'Sign in to earn coins for sharing.' }, 401);
+      const res = await callCoins({ op: 'coinInvite', id: me });
+      return json(await res.json(), res.status);
+    }
+
+    // What a room's bet is (shown on the join screen before anyone commits).
+    const infoMatch = url.pathname.match(/^\/api\/rooms\/([A-Z2-9]{6})\/info$/);
+    if (infoMatch && request.method === 'GET') {
+      const res = await env.GAME_ROOM.get(env.GAME_ROOM.idFromName(infoMatch[1])).fetch('https://room/info');
+      return json(await res.json().catch(() => ({})), res.status);
+    }
+
     if (url.pathname === '/api/rooms' && request.method === 'POST') {
       let body: unknown;
       try {
@@ -451,9 +483,19 @@ export default {
       const setup = parseOnline(body);
       if (!setup) return json({ error: 'Those room settings are not valid.' }, 400);
 
+      // A standard room always has a bet. It is checked here against who is asking: a guest may bet up to 100, an account up to its balance.
+      const account = await coinAccount();
+      let bet: { stake: number; guestRoom: boolean } | undefined;
+      if (!setup.lobby?.teamMode) {
+        const stake = (body as { bet?: unknown }).bet;
+        const balance = account ? ((await (await callCoins({ op: 'coins', id: account })).json().catch(() => null)) as { balance?: number } | null)?.balance ?? 0 : GUEST_COINS;
+        const problem = betProblem(stake, { guest: !account, balance });
+        if (problem) return json({ error: problem }, 400);
+        bet = { stake: stake as number, guestRoom: !account };
+      }
       const roomId = newRoomCode();
       const stub = env.GAME_ROOM.get(env.GAME_ROOM.idFromName(roomId));
-      const create: RoomCreateRequest = { ...setup, roomId };
+      const create: RoomCreateRequest = { ...setup, roomId, ...(bet ? { bet } : {}) };
       let res: Response;
       try {
         res = await stub.fetch('https://room/create', {
@@ -477,7 +519,12 @@ export default {
     const match = url.pathname.match(ROOM_PATH);
     if (match) {
       const stub = env.GAME_ROOM.get(env.GAME_ROOM.idFromName(match[1]));
-      return stub.fetch(new Request('https://room/ws', request));
+      // The room learns who this is from the Worker (a verified login), never from the page: any header the page sent is dropped.
+      const forward = new Request('https://room/ws', request);
+      forward.headers.delete('x-player-id');
+      const account = await coinAccount();
+      if (account) forward.headers.set('x-player-id', account);
+      return stub.fetch(forward);
     }
 
     // A page address (/rules, /settings, /team-up/choose ...): hand back the game's page, and the game shows that screen.

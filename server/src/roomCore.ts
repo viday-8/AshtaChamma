@@ -8,6 +8,7 @@ import { autoSplit, movePlayer, teamSetupProblems, type TeamLayout } from '../..
 import { activeMemberIndex, buildLobbySeats } from '../../src/game/teamSeats';
 import type { ClientAction, GameConfig, GameState } from '../../src/game/types';
 import type { LobbyView, RematchView } from '../../src/net/protocol';
+import { splitPot, type BetView } from '../../src/net/coins';
 
 /**
  * The authoritative room logic (PRD 11.4). Pure TypeScript with no Cloudflare
@@ -28,6 +29,21 @@ export interface RoomData {
   lobby?: LobbyData;
   /** After the game is over: the seats that voted to play again. */
   rematch?: number[];
+  /** A room with a bet. Absent for a room with none (Team Up rooms, older rooms). */
+  bet?: BetData;
+}
+
+/** The coins at stake in a room. The server's ledger (coins.ts) holds the balances; this only records who paid what. */
+export interface BetData {
+  stake: number;
+  /** A guest room: only guests can join (they play with their free coins); an account room: only accounts. */
+  guestRoom: boolean;
+  /** What each player index put in: the account that paid (null for a guest) and the unique reference of that payment. */
+  stakes: Record<number, { account: string | null; ref: string }>;
+  /** Set once the coins have been paid out or given back, so it happens once. */
+  settled?: boolean;
+  /** Coins won by seat, once the game is over. */
+  payouts?: Record<number, number>;
 }
 
 export interface LobbyData extends TeamLayout {
@@ -49,6 +65,8 @@ export interface RoomCreateRequest extends SetupRequest {
   roomId: string;
   /** Team Up: the players and their team layout. When set, the room is a Team Up lobby. */
   lobby?: { players: number; teamSize: number; teamMode: boolean };
+  /** A bet: the stake each player puts in, and whether it is a guest room. */
+  bet?: { stake: number; guestRoom: boolean };
 }
 
 import { INACTIVE_MS, PAUSED_MAX_MS } from '../../src/game/inactivity';
@@ -115,6 +133,8 @@ export class RoomCore {
       createdAt: now,
       lastActiveAt: now,
       lobby: { players: lobby.players, teamMode, teamSize: size, slots: layout.slots, names: Array.from({ length: lobby.players }, () => '') },
+      // A bet is for standard rooms only: Team Up rooms are free to play.
+      ...(request.bet && !teamMode ? { bet: { stake: request.bet.stake, guestRoom: request.bet.guestRoom, stakes: {} } } : {}),
     });
   }
 
@@ -256,7 +276,8 @@ export class RoomCore {
    */
   private takeOver(connected: readonly string[] | undefined, name: string | undefined): Result<{ seat: number; token: string }> {
     const full: Result<{ seat: number; token: string }> = { ok: false, error: 'This room is full.' };
-    if (!connected || this.data.game.phase === 'GAME_OVER') return full;
+    // A bet game has no new players once it has started: the others have paid in, and a late player has not.
+    if (!connected || this.data.game.phase === 'GAME_OVER' || this.data.bet) return full;
     const online = new Set(connected.map((t) => this.data.tokens[t]).filter((p) => p !== undefined));
     const player = [...new Set(Object.values(this.data.tokens))].find((p) => !online.has(p));
     if (player === undefined) return full;
@@ -385,6 +406,7 @@ export class RoomCore {
     const seat = player === undefined ? undefined : this.seatOfPlayer(player);
     if (seat === undefined) return { ok: false, error: 'Join the room before asking for a rematch.' };
     if (this.data.game.phase !== 'GAME_OVER') return { ok: false, error: 'The game is not over yet.' };
+    if (this.data.bet) return { ok: false, error: 'A bet game is played once. Create a new room to play for coins again.' };
     this.data.lastActiveAt = now;
     this.data.lastManualAt = now;
     this.data.rematch = [...new Set([...(this.data.rematch ?? []), seat])];
@@ -394,6 +416,101 @@ export class RoomCore {
   /** A player left the room: if everyone who stayed has already voted, the rematch starts. */
   rematchAfterLeave(connected: readonly string[]): boolean {
     return this.settleRematch(connected);
+  }
+
+
+  /* ───────── Coins ───────── */
+
+  /** The bet of this room, or null for a room without one. */
+  betInfo(): { stake: number; guestRoom: boolean } | null {
+    const b = this.data.bet;
+    return b ? { stake: b.stake, guestRoom: b.guestRoom } : null;
+  }
+
+  /** Is this token a place already held in the room (a player coming back, who has paid already)? */
+  holdsPlace(token: string | undefined): boolean {
+    return token !== undefined && this.data.tokens[token] !== undefined;
+  }
+
+  /** A new player has joined and paid: remember who paid what, so it can be paid back or won. */
+  recordStake(token: string, account: string | null): void {
+    const bet = this.data.bet;
+    const player = this.data.tokens[token];
+    if (!bet || player === undefined) return;
+    bet.stakes[player] = { account, ref: `${this.data.roomId}:${token}` };
+  }
+
+  /** The stake behind a token (for refunds when joining fails). */
+  stakeRef(token: string): string {
+    return `${this.data.roomId}:${token}`;
+  }
+
+  /**
+   * A player leaves the lobby before the game starts: the place is freed and the stake is given back.
+   * Returns what to give back, or null (not in a bet room, the game has started, or no such player).
+   */
+  leaveLobby(token: string | undefined): { account: string | null; ref: string; amount: number } | null {
+    const bet = this.data.bet;
+    const lobby = this.data.lobby;
+    if (!bet || !lobby || lobby.started || token === undefined) return null;
+    const player = this.data.tokens[token];
+    if (player === undefined) return null;
+    const paid = bet.stakes[player];
+    for (const t of Object.keys(this.data.tokens)) if (this.data.tokens[t] === player) delete this.data.tokens[t];
+    lobby.names[player] = '';
+    delete bet.stakes[player];
+    return paid ? { account: paid.account, ref: paid.ref, amount: bet.stake } : null;
+  }
+
+  /** What the room shows everyone about its bet. */
+  betView(): BetView | null {
+    const bet = this.data.bet;
+    if (!bet) return null;
+    return {
+      stake: bet.stake,
+      pot: bet.stake * Object.keys(bet.stakes).length,
+      guestRoom: bet.guestRoom,
+      ...(bet.payouts ? { payouts: bet.payouts } : {}),
+    };
+  }
+
+  /**
+   * The game is over: who wins what. Returns the prizes to pay (once: it marks the bet settled), or null if
+   * there is nothing to pay now. Only the first finishers win; a player who left before finishing has no prize.
+   */
+  settleWinnings(): { account: string | null; ref: string; amount: number; seat: number }[] | null {
+    const bet = this.data.bet;
+    const game = this.data.game;
+    if (!bet || bet.settled || game.phase !== 'GAME_OVER') return null;
+    const pot = bet.stake * Object.keys(bet.stakes).length;
+    const split = splitPot(pot, game.placings ?? [], game.config.seats.length);
+    const bySeat = new Map<number, { account: string | null; ref: string }>();
+    for (const [p, paid] of Object.entries(bet.stakes)) {
+      const seat = this.seatOfPlayer(Number(p));
+      if (seat !== undefined) bySeat.set(seat, paid);
+    }
+    bet.settled = true;
+    bet.payouts = split;
+    return Object.entries(split).flatMap(([seat, amount]) => {
+      const paid = bySeat.get(Number(seat));
+      return paid && amount > 0 ? [{ account: paid.account, ref: paid.ref, amount, seat: Number(seat) }] : [];
+    });
+  }
+
+  /** Paying the prizes failed: the bet is open again so the next change tries once more. */
+  unsettle(): void {
+    const bet = this.data.bet;
+    if (!bet) return;
+    bet.settled = false;
+    delete bet.payouts;
+  }
+
+  /** The room is closing before the game finished: every stake is given back (once). */
+  refundAll(): { account: string | null; ref: string; amount: number }[] {
+    const bet = this.data.bet;
+    if (!bet || bet.settled) return [];
+    bet.settled = true;
+    return Object.values(bet.stakes).map((paid) => ({ account: paid.account, ref: paid.ref, amount: bet.stake }));
   }
 
   /** Someone did something (chat, a reaction, joining): the room is not inactive. */

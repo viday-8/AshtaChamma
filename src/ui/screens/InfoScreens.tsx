@@ -4,6 +4,7 @@ import { formatClock } from '../../game/gameClock';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
 import { Collapse } from '../Collapse';
+import { CoinChip, CoinsDialog } from '../Coins';
 import { notify } from '../toastBus';
 import { ThemesAdmin } from '../../admin/ThemesAdmin';
 import { useSiteTheme } from '../../theme/siteThemeStore';
@@ -121,6 +122,8 @@ export function HomeScreen(props: {
   onStart: () => void;
   onContinue: () => void;
   onOnline: () => void;
+  /** A guest taps "create an account" in the coins pop-up. */
+  onSignIn?: () => void;
   onTeamUp: () => void;
   onPreview: () => void;
   onHistory: () => void;
@@ -170,6 +173,7 @@ export function HomeScreen(props: {
   };
 
   const siteTheme = useSiteTheme();
+  const [coinsOpen, setCoinsOpen] = useState(false);
   return (
     <main className="home-page home-gold">
       <HomeDoodle />
@@ -234,6 +238,8 @@ export function HomeScreen(props: {
             {t('Total visits')}: <b>{props.totalVisits.toLocaleString()}</b>
           </p>
         )}
+        <CoinChip className="home-coins" onClick={() => setCoinsOpen(true)} />
+        {coinsOpen && <CoinsDialog onClose={() => setCoinsOpen(false)} onSignIn={props.onSignIn} />}
         <LiveCount count={props.liveTotal} text={(n) => t(n === 1 ? '{n} player in play now' : '{n} players in play now', { n })} />
         <div className="banner-start">
           <button type="button" className="btn-primary start-big" onClick={props.onStart}>

@@ -6,12 +6,17 @@ import { RoomSetup, TeamBoard } from './TeamBoard';
 import { LobbyBoard } from './LobbyBoard';
 import { usePresenceBeat } from '../../net/presence';
 import { t } from '../../i18n';
+import { shareRoom } from '../shareRoom';
+import { refreshCoins, useCoins } from '../../account/coins';
+import { CoinChip, CoinIcon, CoinsDialog } from '../Coins';
+import { GUEST_COINS, MIN_BET, WELCOME_COINS, betProblem, type BetView } from '../../net/coins';
+import { API_BASE } from '../../net/apiBase';
 import { tError } from '../../i18n/logText';
 import { Ico } from '../Ico';
 
 /* ───────── Entry: create a room, or join one with its code ───────── */
 
-type EntryStep = 'choose' | 'setup' | 'create' | 'code' | 'join';
+type EntryStep = 'choose' | 'setup' | 'bet' | 'create' | 'code' | 'join';
 
 export interface OnlineEntryProps {
   /** A room code from the invite link, if the page was opened with one. */
@@ -22,25 +27,61 @@ export interface OnlineEntryProps {
   mode: 'standard' | 'team';
   /** A name to start with (the signed-in player's display name). */
   defaultName?: string;
-  onCreate: (setup: OnlineSetup, name: string) => void;
+  /** `bet` is the stake each player puts in (standard rooms; Team Up rooms are free). */
+  onCreate: (setup: OnlineSetup, name: string, bet?: number) => void;
+  /** A guest taps "create an account". */
+  onSignIn?: () => void;
   onJoin: (code: string, name: string) => void;
   onBack: () => void;
 }
 
 const CODE_LENGTH = 6;
 
-export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', onCreate, onJoin, onBack }: OnlineEntryProps) {
+/** The bet of a room, asked from the server once a full code is typed. */
+function useRoomBet(code: string | null): { bet: BetView | null } | null {
+  const [info, setInfo] = useState<{ code: string; bet: BetView | null } | null>(null);
+  useEffect(() => {
+    if (!code || code.length !== CODE_LENGTH || typeof fetch === 'undefined' || import.meta.env.MODE === 'test') return;
+    let alive = true;
+    fetch(`${API_BASE}/api/rooms/${code}/info`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ bet?: BetView | null }>) : null))
+      .then((d) => alive && d && setInfo({ code, bet: d.bet ?? null }))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [code]);
+  return info && info.code === code ? { bet: info.bet } : null;
+}
+
+export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', onCreate, onJoin, onBack, onSignIn }: OnlineEntryProps) {
   const [step, setStep] = useState<EntryStep>(initialCode ? 'join' : 'choose');
   const [code, setCode] = useState((initialCode ?? '').toUpperCase());
   const [name, setName] = useState(defaultName);
   const cleanName = cleanPlayerName(name);
   const cleanCode = code.replace(/[^A-Z2-9]/g, '');
   const [setup, setSetup] = useState<OnlineSetup | null>(null);
+  const [bet, setBet] = useState(MIN_BET * 5);
+  const [coinsOpen, setCoinsOpen] = useState(false);
+  const { balance, guest } = useCoins();
+  const betMessage = betProblem(bet, { guest, balance });
+  // Joining: what the room's bet is, before the player commits.
+  const roomBet = useRoomBet(step === 'join' ? cleanCode : null);
+  const joinNote = roomBet?.bet
+    ? ((): { text: string; blocked: boolean; needCoins?: boolean; needAccount?: boolean } => {
+        const b = roomBet.bet!;
+        if (b.guestRoom && !guest) return { text: t('This is a guest room (bet {n}). Sign out to join it.', { n: b.stake }), blocked: true };
+        if (!b.guestRoom && guest) return { text: t('Bet: {n} coins each. This room is for players with an account.', { n: b.stake }), blocked: true, needAccount: true };
+        if (!guest && balance < b.stake) return { text: t('Bet: {n} coins each. You have {m}.', { n: b.stake, m: balance }), blocked: true, needCoins: true };
+        return { text: t('Bet: {n} coins each. Pot so far: {p}.', { n: b.stake, p: b.pot }), blocked: false };
+      })()
+    : null;
 
   const back = () => {
     if (step === 'choose') onBack();
     else if (step === 'join' && initialCode) onBack();
-    else if (step === 'create') setStep('setup');
+    else if (step === 'create') setStep(mode === 'standard' ? 'bet' : 'setup');
+    else if (step === 'bet') setStep('setup');
     else setStep('choose');
   };
 
@@ -50,6 +91,8 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
         <button type="button" className="online-back" onClick={back} aria-label={t('Back')}>
           <Ico name="back" size={18} />
         </button>
+        {mode === 'standard' && <CoinChip className="online-coins" onClick={() => setCoinsOpen(true)} />}
+        {coinsOpen && <CoinsDialog onClose={() => setCoinsOpen(false)} onSignIn={onSignIn} />}
 
         {step === 'choose' && (
           <>
@@ -113,10 +156,47 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
               busy={busy}
               onContinue={(chosen) => {
                 setSetup(chosen);
-                setStep('create');
+                setStep(mode === 'standard' ? 'bet' : 'create');
               }}
             />
           </>
+        )}
+
+
+        {step === 'bet' && (
+          <form
+            className="online-form bet-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!betMessage) setStep('create');
+            }}
+          >
+            <h1 id="online-title">{t('Set the bet')}</h1>
+            <p className="online-lede">{t('Every player puts in the same coins. The first player to finish wins the pot.')}</p>
+            <div className="bet-balance"><CoinIcon size={18} /> {t('You have {n} coins', { n: balance.toLocaleString() })}{guest && <small> · {t('guest: up to {n}', { n: GUEST_COINS })}</small>}</div>
+            <input
+              className="online-name-input bet-input"
+              aria-label={t('Bet in coins')}
+              inputMode="numeric"
+              value={Number.isFinite(bet) ? String(bet) : ''}
+              onChange={(e) => setBet(Number(e.target.value.replace(/[^0-9]/g, '')) || 0)}
+            />
+            <div className="bet-presets" role="group" aria-label={t('Quick bets')}>
+              {[10, 50, 100, 200, 500].map((n) => (
+                <button key={n} type="button" className={`theme-chip${bet === n ? ' is-on' : ''}`} aria-pressed={bet === n} onClick={() => setBet(n)}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            {betMessage && <p role="alert" className="online-error">{t(betMessage)}</p>}
+            {guest && bet > GUEST_COINS && onSignIn && (
+              <button type="button" className="btn-secondary" onClick={onSignIn}>{t('Create an account: get {n} coins', { n: WELCOME_COINS })}</button>
+            )}
+            {!guest && balance < MIN_BET && (
+              <button type="button" className="btn-secondary" onClick={() => setCoinsOpen(true)}>{t('Get more coins')}</button>
+            )}
+            <button type="submit" className="online-primary" disabled={!!betMessage}>{t('Continue')}</button>
+          </form>
         )}
 
         {(step === 'create' || step === 'join') && (
@@ -125,7 +205,7 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
             onSubmit={(e) => {
               e.preventDefault();
               if (!cleanName || busy) return;
-              if (step === 'create' && setup) onCreate(setup, cleanName);
+              if (step === 'create' && setup) onCreate(setup, cleanName, mode === 'standard' ? bet : undefined);
               else onJoin(cleanCode, cleanName);
             }}
           >
@@ -133,6 +213,10 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
             <p className="online-lede">
               {step === 'create' ? t('This is how the other players will see you.') : t('Choose the name you want to play with.')}
             </p>
+            {step === 'create' && mode === 'standard' && <p className="bet-summary"><CoinIcon size={16} /> {t('Bet: {n} coins each', { n: bet })}</p>}
+            {step === 'join' && joinNote && <p className={`bet-summary${joinNote.blocked ? ' is-blocked' : ''}`}><CoinIcon size={16} /> {joinNote.text}</p>}
+            {step === 'join' && joinNote?.needCoins && <button type="button" className="btn-secondary" onClick={() => setCoinsOpen(true)}>{t('Get more coins')}</button>}
+            {step === 'join' && joinNote?.needAccount && onSignIn && <button type="button" className="btn-secondary" onClick={onSignIn}>{t('Create an account: get {n} coins', { n: WELCOME_COINS })}</button>}
             <input
               className="online-name-input"
               aria-label={t('Your name')}
@@ -143,8 +227,8 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
               placeholder={t('Name')}
               onChange={(e) => setName(e.target.value)}
             />
-            <button type="submit" className="online-primary" disabled={!cleanName || busy}>
-              {busy ? t('Connecting…') : step === 'create' ? t('Create room') : t('Join room')}
+            <button type="submit" className="online-primary" disabled={!cleanName || busy || (step === 'join' && !!joinNote?.blocked)}>
+              {busy ? t('Connecting…') : step === 'create' ? t('Create room') : roomBet?.bet ? t('Join for {n} coins', { n: roomBet.bet.stake }) : t('Join room')}
             </button>
           </form>
         )}
@@ -178,13 +262,18 @@ export interface OnlineLobbyProps {
 
 export function OnlineLobby({ transport, roomId, seat, link, onReady, onLeave, apiBase }: OnlineLobbyProps) {
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
-  const [copied, setCopied] = useState<'code' | 'link' | null>(null);
+  const [copied, setCopied] = useState<'code' | 'link' | 'share' | null>(null);
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
 
   useEffect(() => transport.subscribeToUpdates((u) => setUpdate(u)), [transport]);
 
   const lobby = update?.lobby;
+  // The stake leaves the balance when this player joins; read it again whenever the pot changes.
+  const potNow = update?.bet?.pot;
+  useEffect(() => {
+    if (potNow !== undefined) void refreshCoins();
+  }, [potNow]);
   // Someone in a lobby is one person in play: the live count includes them.
   usePresenceBeat(apiBase, lobby?.teamMode ? 'team-online' : 'online', 1, true);
 
@@ -193,6 +282,15 @@ export function OnlineLobby({ transport, roomId, seat, link, onReady, onLeave, a
   useEffect(() => {
     if (mySeatInGame !== null && mySeatInGame >= 0) readyRef.current(mySeatInGame);
   }, [mySeatInGame]);
+
+  /** Opens the share sheet (WhatsApp and the rest) with the room link; where there is none, the link is copied. */
+  const share = async () => {
+    const result = await shareRoom(link, roomId);
+    if (result === 'copied') {
+      setCopied('share');
+      setTimeout(() => setCopied(null), 1600);
+    }
+  };
 
   const copy = async (what: 'code' | 'link', text: string) => {
     try {
@@ -217,6 +315,7 @@ export function OnlineLobby({ transport, roomId, seat, link, onReady, onLeave, a
   const isHost = seat === lobby.host;
   // Team Up needs two teams with players; standard needs two players.
   const teamsWithPlayers = lobby.slots.filter((slot) => slot.some((p) => lobby.players[p]?.joined)).length;
+  const showInvite = isHost || lobby.players.length > 2;
   const canStart = lobby.teamMode ? teamsWithPlayers >= 2 : joinedPlayers.length >= 2;
 
   return (
@@ -225,22 +324,36 @@ export function OnlineLobby({ transport, roomId, seat, link, onReady, onLeave, a
       <h1 id="lobby-title" className="lobby-title">
         {everyoneHere ? t('Everyone is here') : t('Waiting for others to join')}
       </h1>
+      {update?.bet && (
+        <p className="bet-summary lobby-bet">
+          <CoinIcon size={16} /> {t('Bet: {n} coins each', { n: update.bet.stake })} · {t('Pot')}: <b>{update.bet.pot.toLocaleString()}</b>
+          {update.bet.guestRoom && <small> · {t('guest room')}</small>}
+        </p>
+      )}
       <p className="lobby-lede">
         {t('{n} of {total} joined.', { n: joinedPlayers.length, total: lobby.players.length })}
         {lobby.teamMode ? ` ${t('Move yourself to the team you want.')}` : ''}
       </p>
 
-      <div className="lobby-invite">
-        <div className="lobby-code">
-          <span className="lobby-code-value" aria-label={t('Room code {code}', { code: roomId })}>{roomId}</span>
-          <button type="button" className="online-ghost" onClick={() => copy('code', roomId)}>
-            {copied === 'code' ? t('Copied') : t('Copy code')}
-          </button>
+      {/* Two players: only the host invites (the other player is already here). More than two: everyone can invite. */}
+      {showInvite && (
+        <div className="lobby-invite">
+          <div className="lobby-code">
+            <span className="lobby-code-value" aria-label={t('Room code {code}', { code: roomId })}>{roomId}</span>
+            <button type="button" className="online-ghost" onClick={() => copy('code', roomId)}>
+              {copied === 'code' ? t('Copied') : t('Copy code')}
+            </button>
+          </div>
+          <div className="lobby-invite-row">
+            <button type="button" className="online-ghost lobby-copy-link" onClick={() => copy('link', link)}>
+              {copied === 'link' ? t('Link copied') : t('Copy link')}
+            </button>
+            <button type="button" className="online-ghost lobby-share" onClick={() => void share()}>
+              <Ico name="share" size={16} /> {copied === 'share' ? t('Link copied') : t('Share')}
+            </button>
+          </div>
         </div>
-        <button type="button" className="online-ghost lobby-copy-link" onClick={() => copy('link', link)}>
-          {copied === 'link' ? t('Link copied') : t('Copy link')}
-        </button>
-      </div>
+      )}
 
       {lobby.teamMode ? (
         <TeamBoard
@@ -276,7 +389,7 @@ export function OnlineLobby({ transport, roomId, seat, link, onReady, onLeave, a
       ) : (
         <p className="lobby-lede">{t('Waiting for the host to start the game.')}</p>
       )}
-      <button type="button" className="online-ghost online-leave" onClick={onLeave}>
+      <button type="button" className="online-ghost online-leave" onClick={() => { onLeave(); setTimeout(() => void refreshCoins(), 1200); }}>
         {t('Leave room')}
       </button>
     </LobbyBoard>

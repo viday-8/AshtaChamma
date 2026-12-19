@@ -7,6 +7,8 @@ import type { ClientAction, GameConfig, GameState } from '../game/types';
 import type { CreateRoomResponse, ServerMessage, ClientMessage, LobbyView, OnlineSetup, RematchView } from './protocol';
 import type { ChatEvent } from './chat';
 import type { Reaction, ReactionEvent } from '../game/reactions';
+import type { BetView } from './coins';
+import { getSession } from '../admin/session';
 
 export interface RoomInfo {
   roomId: string;
@@ -28,6 +30,8 @@ export interface RoomUpdate {
   offlineSeats?: number[];
   /** Online: too few players are left to carry on, so the game waits for an invited player. */
   stalled?: boolean;
+  /** Online: the coins at stake in this room (absent when there is no bet). */
+  bet?: BetView;
 }
 
 /**
@@ -36,7 +40,7 @@ export interface RoomUpdate {
  */
 export interface GameTransport {
   /** Online: creates the room and joins it as the first player, under `name`. */
-  createRoom(setup: SetupRequest | OnlineSetup, name?: string): Promise<RoomInfo>;
+  createRoom(setup: SetupRequest | OnlineSetup, name?: string, bet?: number): Promise<RoomInfo>;
   /** Online, Team Up lobby: moves a player to another team slot (the host can move anyone). */
   moveLobbyPlayer?(player: number, toSlot: number): void;
   /** Online, after the game is over: votes to play again with the same players. */
@@ -260,13 +264,14 @@ export class WebSocketTransport implements GameTransport {
     private readonly wsBase: string,
   ) {}
 
-  async createRoom(setup: SetupRequest | OnlineSetup, name?: string): Promise<RoomInfo> {
+  async createRoom(setup: SetupRequest | OnlineSetup, name?: string, bet?: number): Promise<RoomInfo> {
     let res: Response;
+    const login = getSession();
     try {
       res = await fetch(`${this.apiBase}/api/rooms`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(setup),
+        headers: { 'content-type': 'application/json', ...(login ? { authorization: `Bearer ${login.token}` } : {}) },
+        body: JSON.stringify(bet === undefined ? setup : { ...setup, bet }),
       });
     } catch {
       throw new Error(
@@ -309,7 +314,9 @@ export class WebSocketTransport implements GameTransport {
 
   private connect(onWelcome: (info: RoomInfo) => void, onFail: (err: Error) => void) {
     if (!this.roomId) return;
-    const socket = new WebSocket(`${this.wsBase}/api/rooms/${this.roomId}/ws`);
+    // The login token rides in the address (a WebSocket cannot send headers): the server uses it to know whose coins to use.
+    const login = getSession();
+    const socket = new WebSocket(`${this.wsBase}/api/rooms/${this.roomId}/ws${login ? `?auth=${encodeURIComponent(login.token)}` : ''}`);
     this.socket = socket;
     // Until the server has welcomed this player, a failure is a failed join, not a dropped connection.
     let welcomed = false;
@@ -343,6 +350,7 @@ export class WebSocketTransport implements GameTransport {
           serverNow: message.serverNow,
           offlineSeats: message.offlineSeats,
           stalled: message.stalled,
+          bet: message.bet,
         };
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);

@@ -1,3 +1,4 @@
+import { SqlCoins, claimInvite, credit, debit, getBalance, type CoinStore } from './coins';
 import { AVATAR_MAX_CHARS, DISPLAY_NAME_MAX, type Account, type HistoryItem, type ProfilePatch } from '../../src/net/accountTypes';
 import type { PlayerSummary } from '../../src/net/telemetryTypes';
 import { CATALOG_KINDS, FAVOURITE_MAX, NO_FAVOURITES, type CatalogKind, type Favourites } from '../../src/net/catalogTypes';
@@ -433,9 +434,11 @@ class SqlAccounts implements AccountStore {
  */
 export class Accounts {
   private store: AccountStore;
+  private coins: CoinStore;
 
   constructor(ctx: DurableObjectState) {
     this.store = new SqlAccounts(ctx.storage.sql);
+    this.coins = new SqlCoins(ctx.storage.sql);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -443,6 +446,18 @@ export class Accounts {
     const now = Date.now();
     const op = body?.op;
     const id = typeof body?.id === 'string' ? body.id : '';
+
+    // Play coins (the worker has already checked who is asking; a browser never calls these directly).
+    if (id && (op === 'coins' || op === 'coinDebit' || op === 'coinCredit' || op === 'coinInvite')) {
+      const amount = Number(body?.amount);
+      const ref = typeof body?.ref === 'string' ? body.ref.slice(0, 120) : '';
+      if (op === 'coins') return Response.json({ balance: getBalance(this.coins, id, now) });
+      if (op === 'coinInvite') return Response.json(claimInvite(this.coins, id, now));
+      if (!ref) return Response.json({ ok: false, error: 'Missing reference.' }, { status: 400 });
+      if (op === 'coinDebit') return Response.json(debit(this.coins, id, amount, ref, now));
+      const kind = body?.kind === 'prize' ? 'prize' : 'refund';
+      return Response.json(credit(this.coins, id, amount, kind, ref, now));
+    }
 
     if (op === 'google' && typeof body?.email === 'string') return Response.json(signInWithGoogle(this.store, body.email, now));
     if (op === 'register' && typeof body?.passwordHash === 'string') {

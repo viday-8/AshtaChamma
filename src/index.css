@@ -13549,3 +13549,50 @@ html[data-site-theme='doomsday'] .kill-fx-word { margin: 0 auto; }
 .settings-savebar .settings-unsaved { margin-right: auto; }
 @media (min-width: 1025px) { .settings-page .settings-body { grid-column: 2; } }
 .settings-savebar { background: none; }
+
+/* ───────────────────────── Play coins ───────────────────────── */
+.coin-chip {
+  display: inline-flex; align-items: center; gap: 0.4rem; min-height: 32px; padding: 0 0.75rem 0 0.5rem; border-radius: 999px;
+  background: rgba(233, 185, 73, 0.12); border: 1px solid rgba(233, 185, 73, 0.4); color: var(--gold-hi, #f3cd6b); cursor: pointer;
+  font-size: 0.9rem; transition: background var(--t), border-color var(--t);
+}
+.coin-chip:hover { background: rgba(233, 185, 73, 0.2); border-color: rgba(233, 185, 73, 0.65); }
+.coin-chip b { font-weight: 700; color: var(--text); }
+.coin-chip small { color: var(--muted); font-size: 0.72rem; }
+.home-coins { margin: 0.5rem auto 0; }
+.online-card { position: relative; }
+.online-coins { position: absolute; top: 0.9rem; right: 0.9rem; }
+.coin-icon { flex: none; }
+.bet-form { display: grid; gap: 0.8rem; }
+.bet-balance { display: flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.92rem; }
+.bet-input { text-align: center; font-size: 1.6rem; font-weight: 700; letter-spacing: 0.04em; }
+.bet-presets { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+.bet-summary { display: flex; align-items: center; justify-content: center; gap: 0.4rem; margin: 0.2rem 0; color: var(--gold-hi, #f3cd6b); font-size: 0.92rem; text-align: center; flex-wrap: wrap; }
+.bet-summary.is-blocked { color: var(--danger); }
+.lobby-bet { font-size: 1rem; }
+.coins-overlay { z-index: 70; }
+.coins-card { position: relative; max-width: 420px; display: grid; gap: 0.9rem; }
+.coins-balance { display: flex; align-items: center; gap: 0.9rem; }
+.coins-balance h2 { margin: 0; font-size: 1rem; color: var(--muted); font-weight: 600; }
+.coins-number { margin: 0; font-size: 2rem; font-weight: 800; color: var(--gold-hi, #f3cd6b); line-height: 1.1; }
+.coins-rules { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.4rem; color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
+.coins-share { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; }
+.coins-result { margin: 0; text-align: center; color: var(--muted); font-size: 0.9rem; }
+.coins-result.is-good { color: var(--success); font-weight: 600; }
+.pot-badge {
+  position: absolute; top: 3.4rem; left: 50%; transform: translateX(-50%); z-index: 5; display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.2rem 0.7rem 0.2rem 0.5rem; border-radius: 999px; background: rgba(5, 8, 15, 0.55); border: 1px solid rgba(233, 185, 73, 0.4);
+  color: var(--gold-hi, #f3cd6b); font-size: 0.85rem; pointer-events: none;
+}
+.pot-badge b { color: var(--text); }
+.pot-badge small { color: var(--muted); }
+.name-crown { margin-left: 0.35rem; vertical-align: -1px; flex: none; animation: crown-pop 500ms cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+@keyframes crown-pop { from { transform: scale(0) rotate(-20deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.podium-coins { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: auto; font-weight: 800; color: var(--gold-hi, #f3cd6b); }
+.coins-card .panel-close { position: absolute; top: 0.6rem; right: 0.6rem; width: 36px; height: 36px; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.coins-card { padding-top: 1.2rem; }
+.bet-summary { display: block; }
+.bet-summary .coin-icon { vertical-align: -3px; margin-right: 0.35rem; }
+.pot-badge { left: 1rem; top: 3.5rem; transform: none; }
+.lobby-invite-row { display: flex; gap: 0.5rem; }
+.lobby-invite-row > button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }

@@ -1,5 +1,6 @@
 import type { ClientAction, GameState } from '../game/types';
 import type { Reaction } from '../game/reactions';
+import type { BetView } from './coins';
 
 /**
  * Messages between the browser and the room server (PRD 11.2 and 11.4).
@@ -55,14 +56,15 @@ export interface RematchView {
 
 export type ServerMessage =
   | { type: 'welcome'; roomId: string; seat: number; token: string }
-  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView; serverNow?: number; offlineSeats?: number[]; stalled?: boolean }
+  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView; serverNow?: number; offlineSeats?: number[]; stalled?: boolean; bet?: BetView }
   | { type: 'error'; message: string }
   /** The room is closing (nobody was playing). The connection ends right after this. */
   | { type: 'closed'; reason: string }
   | { type: 'chat'; seat: number; name: string; text: string }
   | { type: 'reaction'; id: number; seat: number; name: string; reaction: Reaction };
 
-export type CreateRoomRequest = OnlineSetup;
+/** The room to make, with the stake each player puts in (a standard room always has one). */
+export type CreateRoomRequest = OnlineSetup & { bet?: number };
 
 export interface CreateRoomResponse {
   roomId: string;

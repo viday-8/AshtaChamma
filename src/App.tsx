@@ -32,6 +32,7 @@ import { ProfileScreen, SignInScreen, WelcomeGate } from './account/AccountScree
 import { chosenDisplayName, chosenGuest, finishGoogle, readGoogleReturn, syncLocalHistory, useAccount } from './account/account';
 import { useAdminSession, useSession } from './admin/session';
 import { loadSiteTheme } from './theme/siteThemeStore';
+import { refreshCoins } from './account/coins';
 import { DoomsdayFx } from './theme/DoomsdayFx';
 import { getAdminSession, getSession } from './admin/session';
 import { setAnalyticsEnabled, startSession, track } from './diagnostics/analytics';
@@ -144,6 +145,11 @@ export default function App() {
   /** Developer tools and test throws are for the admin account only. */
   const isAdmin = !!useAdminSession();
   const testMode = isAdmin && settings.defaultTestMode;
+  // The play coins: read again when someone signs in or out.
+  const signedInAs = session?.user ?? null;
+  useEffect(() => {
+    void refreshCoins();
+  }, [signedInAs]);
   // The site theme the admin chose: checked at start, when the admin signs in or out, when the tab comes back, and every minute.
   useEffect(() => {
     void loadSiteTheme();
@@ -210,6 +216,8 @@ export default function App() {
     }
     navigate({ name: 'home' });
     setSettings(loadSettings());
+    // Leaving a bet room gives the stake back (or not): read the balance again.
+    setTimeout(() => void refreshCoins(), 1200);
   };
 
   const startLocal = async (req: SetupRequest, testMode: boolean) => {
@@ -279,12 +287,12 @@ export default function App() {
   };
 
   /** Creates the room the player set up; the creator is the first player. Then the lobby waits for the others. */
-  const createOnline = async (setup: OnlineSetup, name: string) => {
+  const createOnline = async (setup: OnlineSetup, name: string, bet?: number) => {
     setBusy(true);
     setError(null);
     try {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
-      const info = await transport.createRoom(setup, name);
+      const info = await transport.createRoom(setup, name, bet);
       navigate({ name: 'lobby', transport, roomId: info.roomId, seat: info.seat, link: inviteLink(info.roomId) });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the room.');
@@ -424,6 +432,7 @@ export default function App() {
           onStart={() => navigate({ name: 'setup' })}
           onContinue={continueLocal}
           onOnline={() => navigate({ name: 'online' })}
+          onSignIn={() => navigate({ name: 'login' })}
           onTeamUp={() => navigate({ name: 'teamchoice' })}
           onPreview={() => navigate({ name: 'preview' })}
           onHistory={() => navigate({ name: 'history' })}
@@ -476,6 +485,7 @@ export default function App() {
           defaultName={chosenDisplayName(account)}
           initialCode={roomFromUrl()}
           mode="standard"
+          onSignIn={() => navigate({ name: 'login' })}
           onCreate={createOnline}
           onJoin={joinOnline}
           onBack={home}
