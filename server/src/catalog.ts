@@ -7,6 +7,7 @@ import {
   type CatalogItem,
   type CatalogKind,
 } from '../../src/net/catalogTypes';
+import { NO_SITE_THEME, cleanSiteTheme, themeForEveryone, type SiteThemeState } from '../../src/net/siteTheme';
 
 /* ───────── Checking what the admin adds. The server never trusts the page. ───────── */
 
@@ -110,6 +111,9 @@ export interface CatalogStore {
   updateClipSettings(id: string, settings: ClipEditSettings): boolean;
   clipSettings(id: string): ClipEditSettings | null;
   clip(id: string): { mime: string; data: Uint8Array } | null;
+  /** The site theme the admin chose, and whether everyone sees it. */
+  siteTheme(): SiteThemeState;
+  setSiteTheme(state: SiteThemeState): void;
 }
 
 export interface ClipEditSettings {
@@ -126,6 +130,13 @@ export class MemoryCatalog implements CatalogStore {
   private off = new Set<string>();
   private blobs = new Map<string, Uint8Array>();
   private builtinEdits = new Map<string, ClipEditSettings>();
+  private theme: SiteThemeState = NO_SITE_THEME;
+  siteTheme() {
+    return this.theme;
+  }
+  setSiteTheme(state: SiteThemeState) {
+    this.theme = state;
+  }
   customs() {
     return this.rows;
   }
@@ -285,7 +296,19 @@ class SqlCatalog implements CatalogStore {
       if (!columns.has(name)) sql.exec(`ALTER TABLE custom_items ADD COLUMN ${name} ${type}`);
     }
     sql.exec(`CREATE TABLE IF NOT EXISTS disabled_items (id TEXT PRIMARY KEY)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS builtin_clip_settings (id TEXT PRIMARY KEY, duration REAL NOT NULL, trim_start REAL NOT NULL, trim_end REAL NOT NULL, fade_in_ms REAL NOT NULL, fade_out_ms REAL NOT NULL, volume REAL NOT NULL)`);
+  }
+  siteTheme(): SiteThemeState {
+    const row = this.sql.exec("SELECT value FROM site_settings WHERE key = 'theme'").toArray()[0];
+    try {
+      return row ? cleanSiteTheme(JSON.parse(row.value as string)) : NO_SITE_THEME;
+    } catch {
+      return NO_SITE_THEME;
+    }
+  }
+  setSiteTheme(state: SiteThemeState): void {
+    this.sql.exec("INSERT INTO site_settings (key, value) VALUES ('theme', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(state));
   }
   customs(): CustomRow[] {
     return this.sql
@@ -366,6 +389,14 @@ export class Catalog {
     const now = Date.now();
     if (op === 'list') return Response.json({ items: currentItems(this.store).filter((i) => i.enabled) });
     if (op === 'adminList') return Response.json({ items: currentItems(this.store) });
+    // The site theme: players get only a published one; the admin's own view (adminTheme) shows the setting itself.
+    if (op === 'theme') return Response.json({ theme: themeForEveryone(this.store.siteTheme()) });
+    if (op === 'adminTheme') return Response.json(this.store.siteTheme());
+    if (op === 'setTheme') {
+      const next = cleanSiteTheme(body);
+      this.store.setSiteTheme(next);
+      return Response.json(next);
+    }
     if (op === 'allowed') return Response.json(allowedIds(this.store));
     if (op === 'clip' && typeof body?.id === 'string') {
       const found = this.store.clip(body.id);

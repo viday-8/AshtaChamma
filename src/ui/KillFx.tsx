@@ -24,13 +24,18 @@ interface KillFxProps {
   targetSeat: number;
   /** Called when the word has reached the killed player's card. */
   onDone: () => void;
+  /** Doomsday theme: Doom's decree under the word, and the killer's hero (for its own effect). */
+  decree?: string;
+  hero?: string;
 }
 
 /**
  * The kill word: big, red, rough like rust, with no box. It pops up over the cell where the
  * kill happened, then flies to the card of the player who was killed.
  */
-export function KillFx({ word, x, y, targetSeat, onDone }: KillFxProps) {
+export function KillFx({ word, x, y, targetSeat, onDone, decree, hero }: KillFxProps) {
+  // A decree needs time to read.
+  const popMs = decree ? POP_MS + 650 : POP_MS;
   const ref = useRef<HTMLDivElement>(null);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
@@ -45,11 +50,11 @@ export function KillFx({ word, x, y, targetSeat, onDone }: KillFxProps) {
       ? el.animate(
           [
             { transform: `${base} scale(0.3)`, opacity: 0, offset: 0 },
-            { transform: `${base} scale(1.14)`, opacity: 1, offset: 0.35 },
-            { transform: `${base} scale(0.97)`, opacity: 1, offset: 0.55 },
+            { transform: `${base} scale(1.14)`, opacity: 1, offset: decree ? 0.2 : 0.35 },
+            { transform: `${base} scale(0.97)`, opacity: 1, offset: decree ? 0.3 : 0.55 },
             { transform: `${base} scale(1)`, opacity: 1, offset: 1 },
           ],
-          { duration: POP_MS, easing: 'ease-out', fill: 'forwards' },
+          { duration: popMs, easing: 'ease-out', fill: 'forwards' },
         )
       : null;
 
@@ -69,17 +74,18 @@ export function KillFx({ word, x, y, targetSeat, onDone }: KillFxProps) {
         );
       }
       doneTimer = setTimeout(() => doneRef.current(), FLY_MS);
-    }, POP_MS);
+    }, popMs);
 
     return () => {
       clearTimeout(popTimer);
       clearTimeout(doneTimer);
       pop?.cancel();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [x, y, targetSeat]);
 
   return (
-    <div ref={ref} className="kill-fx" style={{ left: x, top: y }} role="status" aria-live="assertive">
+    <div ref={ref} className={`kill-fx${hero ? ` hero-${hero}` : ''}`} style={{ left: x, top: y }} role="status" aria-live="assertive">
       <svg className="kill-fx-filter" width="0" height="0" aria-hidden="true" focusable="false">
         <filter id="kill-rust" x="-10%" y="-10%" width="120%" height="120%">
           <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7" result="grain" />
@@ -87,6 +93,7 @@ export function KillFx({ word, x, y, targetSeat, onDone }: KillFxProps) {
         </filter>
       </svg>
       <span className="kill-fx-word">{t(word)}</span>
+      {decree && <span className="kill-fx-decree">{decree}</span>}
     </div>
   );
 }

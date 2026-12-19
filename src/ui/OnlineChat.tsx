@@ -1,4 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
+import { Ico } from './Ico';
+import { useOverlayRoot } from './overlayRoot';
 import { cleanChatText, CHAT_MAX_LENGTH, CHAT_SHOW_MS } from '../net/chat';
 import type { GameTransport } from '../net/transport';
 
@@ -23,6 +26,33 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
+  const root = useOverlayRoot();
+  // Phones and tablets: a pop-up card above the keyboard. Computers: the input opens beside the chat icon, as it always did.
+  const [compact, setCompact] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1024px), (pointer: coarse)').matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 1024px), (pointer: coarse)');
+    const on = () => setCompact(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  // On phones and tablets the keyboard covers the lower part of the screen. The chat card is centred in the part
+  // that is still visible, so the box and the Send button never hide behind the keyboard.
+  const [view, setView] = useState<{ top: number; height: number } | null>(null);
+  useEffect(() => {
+    if (!open || !compact) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const sync = () => setView({ top: vv.offsetTop, height: vv.height });
+    sync();
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    return () => {
+      vv.removeEventListener('resize', sync);
+      vv.removeEventListener('scroll', sync);
+      setView(null);
+    };
+  }, [open, compact]);
   const nextKey = useRef(0);
   const listRef = useRef<HTMLUListElement>(null);
   /** Where each bubble was on screen before this update, so it can slide from there. */
@@ -98,32 +128,88 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
           </li>
         ))}
       </ul>
-      {open ? (
-        <form
-          className="chat-form"
+      {open && compact && createPortal(
+        <div className="chat-scrim" onClick={() => setOpen(false)} style={view ? ({ '--vv-top': `${view.top}px`, '--vv-h': `${view.height}px` } as CSSProperties) : undefined}>
+          <form
+            className="chat-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+          >
+            <header className="chat-card-head">
+              <span className="chat-card-title"><Ico name="chat" size={18} />{t('Chat')}</span>
+              <button type="button" className="chat-close" aria-label={t('Close chat')} onClick={() => setOpen(false)}>
+                <Ico name="x" size={18} />
+              </button>
+            </header>
+            <div className="chat-quick" role="group" aria-label={t('Quick reactions')}>
+              {['👍', '😂', '🔥', '👏', '😮', '🎉'].map((e) => (
+                <button key={e} type="button" onClick={() => setDraft((d) => (d + e).slice(0, CHAT_MAX_LENGTH))}>{e}</button>
+              ))}
+            </div>
+            <div className="chat-field">
+              <input
+                className="chat-input"
+                aria-label={t('Message')}
+                placeholder={t('Message')}
+                value={draft}
+                maxLength={CHAT_MAX_LENGTH}
+                autoFocus
+                autoComplete="off"
+                enterKeyHint="send"
+                onChange={(e) => setDraft(e.target.value)}
+              />
+              <button type="submit" className="chat-send" aria-label={t('Send')} title={t('Send')} disabled={!cleanChatText(draft)}>
+                <Ico name="send" size={18} />
+              </button>
+            </div>
+            <span className="chat-count" aria-hidden="true">{draft.length}/{CHAT_MAX_LENGTH}</span>
+          </form>
+        </div>,
+        root,
+      )}
+      {open && !compact && (
+          <form
+          className="chat-card chat-inline"
+          onClick={(e) => e.stopPropagation()}
           onSubmit={(e) => {
             e.preventDefault();
             send();
           }}
         >
-          <input
-            className="chat-input"
-            aria-label={t('Message')}
-            placeholder={t('Message')}
-            value={draft}
-            maxLength={CHAT_MAX_LENGTH}
-            autoFocus
-            autoComplete="off"
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <button type="submit" className="chat-send" disabled={!cleanChatText(draft)}>
-            {t('Send')}
-          </button>
-          <button type="button" className="chat-close" aria-label={t('Close chat')} onClick={() => setOpen(false)}>
-            ×
-          </button>
+          <header className="chat-card-head">
+            <span className="chat-card-title"><Ico name="chat" size={18} />{t('Chat')}</span>
+            <button type="button" className="chat-close" aria-label={t('Close chat')} onClick={() => setOpen(false)}>
+              <Ico name="x" size={18} />
+            </button>
+          </header>
+          <div className="chat-quick" role="group" aria-label={t('Quick reactions')}>
+            {['👍', '😂', '🔥', '👏', '😮', '🎉'].map((e) => (
+              <button key={e} type="button" onClick={() => setDraft((d) => (d + e).slice(0, CHAT_MAX_LENGTH))}>{e}</button>
+            ))}
+          </div>
+          <div className="chat-field">
+            <input
+              className="chat-input"
+              aria-label={t('Message')}
+              placeholder={t('Message')}
+              value={draft}
+              maxLength={CHAT_MAX_LENGTH}
+              autoFocus
+              autoComplete="off"
+              enterKeyHint="send"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button type="submit" className="chat-send" aria-label={t('Send')} title={t('Send')} disabled={!cleanChatText(draft)}>
+              <Ico name="send" size={18} />
+            </button>
+          </div>
+          <span className="chat-count" aria-hidden="true">{draft.length}/{CHAT_MAX_LENGTH}</span>
         </form>
-      ) : (
+      )}
+      {!open && (
         <button type="button" className="chat-toggle" aria-label={t('Open chat')} title={t('Chat')} onClick={() => setOpen(true)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 5.5h16v10H9.5L5 19v-3.5H4z" />

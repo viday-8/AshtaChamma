@@ -3,6 +3,7 @@ import { useAdminSession, useSession } from '../../admin/session';
 import { formatClock } from '../../game/gameClock';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
+import { useSiteTheme } from '../../theme/siteThemeStore';
 import { RulesList } from '../RulesList';
 import { AccountMenu, AccountMenuItems, LogoutItem } from '../AccountMenu';
 import { MenuIcon, MenuItem } from '../MenuItems';
@@ -165,6 +166,7 @@ export function HomeScreen(props: {
     e.currentTarget.style.setProperty('--ty', '0deg');
   };
 
+  const siteTheme = useSiteTheme();
   return (
     <main className="home-page home-gold">
       <HomeDoodle />
@@ -221,7 +223,9 @@ export function HomeScreen(props: {
           Ashta Chamma
           <span className="telugu" lang="te">అష్టాచెమ్మా</span>
         </h1>
+        {siteTheme === 'doomsday' && <p className="doom-badge">Avengers: Doomsday</p>}
         <p className="hero-lead">{t('Seven seeds, a chalk board and a throw that decides everything.')}</p>
+        {siteTheme === 'doomsday' && <p className="doom-tag">{t('Doom walks the board. Bow, or be sent home.')}</p>}
         {props.totalVisits !== null && (
           <p className="total-visits" aria-label={t('Total visits')}>
             {t('Total visits')}: <b>{props.totalVisits.toLocaleString()}</b>
@@ -412,6 +416,7 @@ export function SettingsPopup({ originX, onClose, devItems }: { originX: number;
 }
 
 export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void; devItems?: React.ReactNode; popup?: boolean }) {
+  const siteTheme = useSiteTheme();
   const [settings, setSettings] = useState<Settings>(loadSettings());
   const isAdmin = !!useAdminSession();
   const update = (patch: Partial<Settings>) => {
@@ -488,6 +493,7 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
               </button>
             ))}
           </fieldset>
+          {siteTheme && <p className="settings-hint doom-locked">{t('The game is wearing a theme chosen by the admin, so your colour palette is paused. It comes back when the theme is switched off.')}</p>}
           <fieldset className="theme-picker palette-picker">
             <legend>{t('Colour palette')}</legend>
             {PALETTES.map((pl) => (

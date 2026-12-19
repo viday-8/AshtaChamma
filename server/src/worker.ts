@@ -139,6 +139,11 @@ export default {
       const res = await callCatalog({ op: 'list' });
       return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=30', ...CORS } });
     }
+    // The site theme everyone gets (empty unless the admin published one).
+    if (url.pathname === '/api/site-theme' && request.method === 'GET') {
+      const res = await callCatalog({ op: 'theme' });
+      return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=15', ...CORS } });
+    }
     const clipMatch = url.pathname.match(/^\/api\/clips\/(c_[a-f0-9]{16})$/);
     if (clipMatch && request.method === 'GET') {
       const res = await callCatalog({ op: 'clip', id: clipMatch[1] });
@@ -388,6 +393,17 @@ export default {
         const op = body.op;
         if (op !== 'addEmoji' && op !== 'addPhrase' && op !== 'setEnabled' && op !== 'delete' && op !== 'updateClip') return json({ error: 'Not found.' }, 404);
         const res = await callCatalog({ op, emoji: body.emoji, text: body.text, kind: body.kind, id: body.id, enabled: body.enabled, settings: body.settings, event: body.event, clipId: body.clipId });
+        return json(await res.json().catch(() => null), res.status);
+      }
+      // The site theme: only the admin reads the setting or changes it.
+      if (url.pathname === '/api/admin/site-theme' && request.method === 'GET') {
+        const res = await callCatalog({ op: 'adminTheme' });
+        return json(await res.json().catch(() => null), res.status);
+      }
+      if (url.pathname === '/api/admin/site-theme' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+        if (!body) return json({ error: 'Nothing to do.' }, 400);
+        const res = await callCatalog({ op: 'setTheme', theme: body.theme, published: body.published });
         return json(await res.json().catch(() => null), res.status);
       }
       if (url.pathname === '/api/admin/clips' && request.method === 'POST') {

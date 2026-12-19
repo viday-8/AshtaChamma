@@ -24,6 +24,8 @@ import { throwKind, rollSeeds } from '../../game/seedEngine';
 import { ThrowField } from '../ThrowField';
 import { OnlineChat } from '../OnlineChat';
 import { KillFx, killWord } from '../KillFx';
+import { useSiteTheme } from '../../theme/siteThemeStore';
+import { decreeFor, heroOf } from '../../theme/heroes';
 import { HomeIcon } from '../ScreenBar';
 import { VIEW } from '../boardGeometry';
 import { buildSeedLayout, launchFromHome, type SeedLayout } from '../throwLayout';
@@ -206,6 +208,7 @@ function finishedBySeat(state: GameState, seat: number): number {
 
 export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings, inviteLink, onHome, onNewGame, onRematch, leaving = false, devItems, apiBase, presencePlayers }: GameScreenProps) {
   useCatalog();
+  const siteTheme = useSiteTheme();
   const cornerLayout = useCornerLayout();
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1129,6 +1132,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
                 <span className="seat-initial" aria-hidden="true">{initial}</span>
                 {cfg.name}
                 <small>{cfg.kind === 'bot' ? ` · ${t('bot')}` : mode === 'online' && cfg.seat === mySeat ? ` · ${t('you')}` : ''}</small>
+                {siteTheme === 'doomsday' && <small className="hero-tag" title={heroOf(cfg.seat).power}> · {heroOf(cfg.seat).mark} {heroOf(cfg.seat).name}</small>}
                 {reconnecting && <small className="off-tag"> · {t('reconnecting')}…</small>}
                 {!isAway && mode === 'online' && state.autoSeats?.includes(cfg.seat) && <span className="auto-badge" role="img" aria-label={t('auto')} title={t('Playing automatically until you play yourself')}>A</span>}
               </span>
@@ -1271,7 +1275,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             const at = rotatePoint(coinPoint(seats, coin, coin.pathIndex, 0), boardDeg / 90);
             return (
               <div
-                className="number-choice"
+                className={`number-choice${mode === 'local' ? ` pos-${displaySideOf(state.config.seats[state.currentSeat]?.side ?? 'bottom', turns)}` : ''}`}
                 role="group"
                 aria-label={t('Choose a number to move this coin')}
                 style={{ left: `${(at.x / VIEW) * 100}%`, top: `${(at.y / VIEW) * 100}%` }}
@@ -1456,6 +1460,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           x={kill.x}
           y={kill.y}
           targetSeat={kill.victim.seat}
+          decree={siteTheme === 'doomsday' ? decreeFor(kill.seat, kill.victim.seat, kill.id) : undefined}
+          hero={siteTheme === 'doomsday' ? heroOf(kill.seat).id : undefined}
           onDone={() => finishKill(kill)}
         />
       )}

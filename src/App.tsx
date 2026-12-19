@@ -31,6 +31,8 @@ import { ReactionsPage } from './admin/ReactionsAdmin';
 import { ProfileScreen, SignInScreen, WelcomeGate } from './account/AccountScreens';
 import { chosenDisplayName, chosenGuest, finishGoogle, readGoogleReturn, syncLocalHistory, useAccount } from './account/account';
 import { useAdminSession, useSession } from './admin/session';
+import { loadSiteTheme } from './theme/siteThemeStore';
+import { DoomsdayFx } from './theme/DoomsdayFx';
 import { getAdminSession, getSession } from './admin/session';
 import { setAnalyticsEnabled, startSession, track } from './diagnostics/analytics';
 import { recordStep } from './diagnostics/stepLog';
@@ -136,6 +138,17 @@ export default function App() {
   /** Developer tools and test throws are for the admin account only. */
   const isAdmin = !!useAdminSession();
   const testMode = isAdmin && settings.defaultTestMode;
+  // The site theme the admin chose: checked at start, when the admin signs in or out, when the tab comes back, and every minute.
+  useEffect(() => {
+    void loadSiteTheme();
+    const id = setInterval(() => void loadSiteTheme(), 60_000);
+    const onShow = () => document.visibilityState === 'visible' && void loadSiteTheme();
+    document.addEventListener('visibilitychange', onShow);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onShow);
+    };
+  }, [isAdmin]);
   const account = useAccount();
   const [gate, setGate] = useState(false);
   const [signInNote, setSignInNote] = useState<string | null>(null);
@@ -373,6 +386,7 @@ export default function App() {
       {page}
       {!hasOwnBar && <ScreenBar onHome={home} />}
       {settingsPopup && screen.name === 'home' && <SettingsPopup originX={settingsPopup.x} onClose={() => setSettingsPopup(null)} devItems={devItems} />}
+      <DoomsdayFx />
       <FeedbackHost />
       <ToastHost />
       {gate && (
