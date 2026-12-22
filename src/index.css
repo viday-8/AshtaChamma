@@ -504,7 +504,9 @@ pre {
 
 /* Coins glide between cells. Reduced motion turns the glide off. */
 .coin {
-  transition: transform 140ms linear;
+  /* Matches the 70ms step of the walk, so each cell flows into the next instead of restarting an ease. */
+  transition: transform 70ms linear;
+  will-change: transform;
   cursor: default;
 }
 
@@ -10658,10 +10660,6 @@ html.large-text:has(.game-screen) {
 /* Pass and play on phones: Throw sits on the same side of the home as the player's name.
    Names: top player left, bottom player right, left player lower-left, right player upper-right. */
 @media (max-width: 899px) {
-  .local-throw.pos-top {
-    left: calc(50% - var(--s) * 0.066 - 30px - var(--lt-w) / 2);
-  }
-
   .local-throw.pos-right {
     top: calc(var(--bt) + var(--s) * 0.5 - var(--s) * 0.066 - 16px - var(--lt-w) / 2);
   }
@@ -13120,8 +13118,12 @@ html[data-palette='gold'] .btn-primary svg [fill]:not([fill='none']) { fill: #23
   .local-throw.pos-left   { left: calc(50% - var(--s) / 2 + (var(--s) * 0.117) - 8px - var(--throw-h) / 2); }
   .local-throw.pos-right  { left: calc(50% + var(--s) / 2 - (var(--s) * 0.117) + 8px + var(--throw-h) / 2); }
 
-  /* Throw is on each player's right hand, the numbers and tag on their left hand, as for the player at the bottom */
-  .game-screen.is-local .seat-seq.pos-top {
+  /* Top player: the same screen layout as the bottom player. Throw on the right of the home, numbers on the left. */
+  /* A full table has the right-hand player's card up there: Throw goes left of the home, numbers right of it */
+  .local-throw.pos-top.is-crowded {
+    left: calc(50% - var(--s) * 0.066 - 30px - var(--lt-w) / 2);
+  }
+  .game-screen.is-local .seat-seq.pos-top.is-crowded {
     left: calc(50% + var(--s) * 0.066 + 12px);
     top: calc(var(--bt) + (var(--s) * 0.117) - 4px);
     transform: translate(0, -100%);
@@ -13641,4 +13643,12 @@ html[data-site-theme='doomsday'] .kill-fx-word { margin: 0 auto; }
     backdrop-filter: none !important;
   }
   .home-page .hero-glass::before, .home-page .hero-glass::after { display: none !important; }
+}
+
+/* Touch: no double-tap zoom delay on the game, so quick taps on Throw, coins and numbers all register */
+.game-screen,
+.game-screen button,
+.game-screen .coin,
+.game-screen .board {
+  touch-action: manipulation;
 }

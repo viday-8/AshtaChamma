@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HOME_SIDE_TURNS, HOME_SIDES, type HomeSide } from '../../game/boardConfig';
 import type { SeatConfig } from '../../game/playerConfig';
 import { normaliseTurns } from '../../game/coords';
@@ -264,6 +264,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     }
   };
   const [anim, setAnim] = useState<Anim | null>(null);
+  /** The last action sent, with the game version it was for (see send). */
+  const lastSentRef = useRef({ key: '', at: 0 });
   /** The kill in progress, if any (see KillEvent). */
   const [kill, setKill] = useState<KillEvent | null>(null);
   /** The latest throw as shown on the board (display only). id restarts the animation. */
@@ -436,8 +438,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     }
   }, [liveState, mode]);
 
-  // Move animation: walk the coin cell by cell along its route.
-  useEffect(() => {
+  // Move animation: walk the coin cell by cell along its route. A layout effect, so the walk starts before the
+  // browser paints: otherwise the coin shows at its destination for one frame and then jumps back to the start.
+  useLayoutEffect(() => {
     if (!state) return;
     const prev = prevCoinsRef.current;
     prevCoinsRef.current = state.coins;
@@ -556,7 +559,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
    * the previous player's move has clearly finished. The timer restarts on each new turn.
    */
   const [handoverReady, setHandoverReady] = useState(true);
-  useEffect(() => {
+  // A layout effect, so the next player's Throw button never flashes for one frame before the delay starts.
+  useLayoutEffect(() => {
     setHandoverReady(false);
     const t = setTimeout(() => setHandoverReady(true), 1100);
     return () => clearTimeout(t);
@@ -1010,6 +1014,15 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   };
 
   const send = (action: Parameters<GameTransport['sendMove']>[0]) => {
+    // A double tap (or a tap and a timer) must not send the same action twice: the second would arrive with an old
+    // version and be refused as "out of date", which showed as an error. Pause and resume are exempt.
+    if (action.type !== 'PAUSE' && action.type !== 'RESUME') {
+      const key = `${state.version}:${action.type}:${'coinId' in action ? action.coinId : ''}:${'value' in action ? action.value ?? '' : ''}`;
+      const nowMs = Date.now();
+      // Only a quick repeat counts as a double tap; a deliberate retry after a refusal still goes through.
+      if (lastSentRef.current.key === key && nowMs - lastSentRef.current.at < 800) return;
+      lastSentRef.current = { key, at: nowMs };
+    }
     setError(null);
     recordStep(
       'action',
@@ -1022,7 +1035,10 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             : action.type,
       `${describeSituation(state)}${state.phase === 'AWAIT_MOVE' ? `. Options were: ${describeOptions(legalOptions(state, state.currentSeat))}` : ''}`,
     );
-    transport.sendMove(action, state.version);
+    // Pause and resume do not depend on the board, so they use the newest version. The screen's own state
+    // lags while the seeds are in the air, and its older version would be refused as "out of date".
+    const version = action.type === 'PAUSE' || action.type === 'RESUME' ? (liveStateRef.current?.version ?? state.version) : state.version;
+    transport.sendMove(action, version);
   };
 
   // Throw the seven seeds. The value comes from the faces (cream faces count).
@@ -1095,6 +1111,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
         : null;
     const hasKillPass = state.captures[cfg.seat] > 0;
     const color = SEAT_COLORS[cfg.seat];
+    // Phones: the top player's Throw goes on the right of their home, like the bottom player's. When a right-hand
+    // player's card sits there (a full table), it moves to the left of the home instead, where there is room.
+    const topCrowded = side === 'top' && state.config.seats.some((x) => displaySideOf(x.side, turns) === 'right');
     const isAway = mode === 'online' && !!update?.offlineSeats?.includes(cfg.seat);
     const reconnecting = isAway && Date.now() - (offlineSince[cfg.seat] ?? Date.now()) < 30000;
     const initial = (cfg.name.trim().charAt(0) || String(cfg.seat + 1)).toUpperCase();
@@ -1178,7 +1197,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
 
         {/* The throw numbers, beside the home semicircle; the bonus or kill tag sits under them */}
         {(showSequence || tag) && (
-          <div className={`seat-seq pos-${side}`} style={{ '--seat': color, '--n': Math.min(state.turnThrows.length, shownMax) + (state.turnThrows.length > shownMax ? 1 : 0) || 1 } as React.CSSProperties}>
+          <div className={`seat-seq pos-${side}${topCrowded ? ' is-crowded' : ''}`} style={{ '--seat': color, '--n': Math.min(state.turnThrows.length, shownMax) + (state.turnThrows.length > shownMax ? 1 : 0) || 1 } as React.CSSProperties}>
             {showSequence && (
               <div className="sequence" aria-label={t('Throws: {list}', { list: state.turnThrows.join(', ') })}>
                 {/* A very long run shows only the latest numbers, with how many came before */}
@@ -1209,7 +1228,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
         {/* Pass and play: Throw sits beside the home of the player whose turn it is, turned to face them
             (the device lies between the players, so each sees it the right way up) */}
         {mode === 'local' && showThrowDock && isCurrent && (
-          <button type="button" className={`throw-button local-throw pos-${side}`} onClick={throwNow}>
+          <button type="button" className={`throw-button local-throw pos-${side}${topCrowded ? ' is-crowded' : ''}`} onClick={throwNow}>
             <span key={state.version} className="throw-timer" aria-hidden="true" />
             {t('Throw')}
           </button>
