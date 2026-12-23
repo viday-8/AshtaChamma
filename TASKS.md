@@ -829,3 +829,20 @@ keep two players out of the same room). Friends' status is visible to friends on
   Block, Report). Nothing is dimmed or blurred, the game stays playable, and a tap anywhere else (or Esc) closes it.
 - **Manual test:** sign in, look at the top bar: ring and level number. Open Profile: ring and level bar. Play online,
   tap the opponent's name: a tooltip next to the name, no blur; tap the board: it closes and the tap still works.
+
+#### [~] 8.11 Admin card grids, themes in fullscreen, friends and coins rules, home coins, visit counter
+- **Admin lists** (reports, suggestions, players): each item is a card 280 to 420px wide, and cards wrap across the screen.
+  An opened report takes the full row.
+- **Fullscreen themes:** only the fullscreen element is drawn in fullscreen, so the Doomsday site theme's backdrop and moving
+  effects (embers, lightning, mask) were missing. The game screen now carries them itself when fullscreen.
+- **Friends:** a friend shows in the list whether online or offline (online first, then last seen). The admin sees every
+  player; tapping Add friend (in the list or in search) makes the admin appear as "Admin" in that player's list, with no
+  accept step. Players cannot see the admin until then.
+- **Coins:** tapping your coins shows Send coins and Borrow coins (not for the admin or guests). Sending needs more than 500
+  coins (checked on the server too), so a new account with 500 cannot send yet.
+- **Home:** the coins still wander; move the mouse over the chalk grid (or tap it on a phone or tablet) and they race to
+  that spot. The first to arrive wins ("Red wins!"), then they wander again.
+- **Total visits** rolls up like an odometer.
+- **Manual test:** open Reports and Suggestions on a phone, tablet and desktop: cards wrap. Turn on a site theme as admin,
+  go fullscreen in a game: the theme backdrop stays. As admin Add friend a player, then sign in as them: Admin is in their
+  list. As a player with 500 coins, Send coins is disabled. Home: move the mouse over the grid; tap the grid on a phone.

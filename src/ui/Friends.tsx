@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom';
 import { useCoins, coinText } from '../account/coins';
 import {
   answerCoinAsk, answerFriend, askFriendForCoins, cancelCoinAsk, refreshFriends, removeFriend, requestFriend,
-  inviteFriends, searchPlayers, sendCoinsTo, useFriends, waitingCount, type Found, type Person, type Status,
+  inviteFriends, searchPlayers, sendCoinsTo, useFriends, waitingCount, type Found, type Friend, type Person, type Status,
 } from '../account/friends';
 import { useSession } from '../admin/session';
-import { SEND_MIN } from '../net/coins';
+import { SEND_MIN, SEND_MIN_BALANCE } from '../net/coins';
 import { useOverlayRoot } from './overlayRoot';
 import { CoinIcon } from './Coins';
 import { Ico } from './Ico';
@@ -30,7 +30,7 @@ export function lastSeenText(at: number | undefined, now = Date.now()): string {
 type Mode = { kind: 'send' | 'ask'; username: string } | null;
 
 /** Find players by username, add friends, send coins to a friend, or ask a friend for coins. The admin only searches and sends, to any player. */
-export function FriendsDialog({ onClose, admin = false }: { onClose: () => void; admin?: boolean }) {
+export function FriendsDialog({ onClose, admin = false, intent }: { onClose: () => void; admin?: boolean; /** Opened from the coins pop-up: only that action is offered on each friend. */ intent?: 'send' | 'ask' }) {
   const root = useOverlayRoot();
   const v = useFriends();
   const { balance } = useCoins();
@@ -77,6 +77,7 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
     return r.ok;
   };
 
+    const canSend = admin || balance > SEND_MIN_BALANCE;
   const n = Math.floor(Number(amount));
   const amountOk = Number.isFinite(n) && n >= SEND_MIN;
   const confirm = async () => {
@@ -97,16 +98,18 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
   const Who = ({ p, status, seen }: { p: Person; status?: Status; seen?: number }) => (
     <span className="friend-who">
       <b>{status && <i className={`presence-dot is-${status}`} aria-hidden="true" />}{p.displayName}</b>
-      <small>@{p.username}{status && <> · {status === 'offline' ? lastSeenText(seen) : t(STATUS_TEXT[status])}</>}</small>
+      <small>@{p.username}{(p as Friend).admin ? <> · {t('Admin')}</> : status && <> · {status === 'offline' ? lastSeenText(seen) : t(STATUS_TEXT[status])}</>}</small>
     </span>
   );
   const friendRow = (p: (typeof v.friends)[number]) => (
     <li key={p.username}>
       <Who p={p} status={p.status ?? 'offline'} seen={p.lastSeen} />
       <span className="friend-actions">
-        <button type="button" className="btn-small" onClick={() => open('send', p.username)}>{t('Send')}</button>
-        {!admin && <button type="button" className="btn-small is-quiet" onClick={() => open('ask', p.username)}>{t('Borrow')}</button>}
-        {!admin && <button type="button" className="btn-small is-quiet" aria-label={t('Remove {who}', { who: p.username })} title={t('Remove friend')} disabled={busy} onClick={() => void run(() => removeFriend(p.username), t('Removed {who}.', { who: p.username }))}><Ico name="x" size={14} /></button>}
+        {admin && !p.added && <button type="button" className="btn-small is-quiet" disabled={busy} onClick={() => void run(() => requestFriend(p.username), t('{who} is now your friend.', { who: p.username }))}>{t('Add friend')}</button>}
+        {admin && p.added && <span className="friend-state">{t('Friends')}</span>}
+        {!p.admin && intent !== 'ask' && <button type="button" className="btn-small" disabled={!canSend} title={canSend ? undefined : t('You can send coins once you have more than {n}.', { n: SEND_MIN_BALANCE })} onClick={() => open('send', p.username)}>{t('Send')}</button>}
+        {!admin && !p.admin && intent !== 'send' && <button type="button" className="btn-small is-quiet" onClick={() => open('ask', p.username)}>{t('Borrow')}</button>}
+        {!admin && !p.admin && !intent && <button type="button" className="btn-small is-quiet" aria-label={t('Remove {who}', { who: p.username })} title={t('Remove friend')} disabled={busy} onClick={() => void run(() => removeFriend(p.username), t('Removed {who}.', { who: p.username }))}><Ico name="x" size={14} /></button>}
       </span>
     </li>
   );
@@ -121,7 +124,7 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
           <CoinIcon size={32} />
           <div>
             <h2 id="friends-title">{t('Friends')}</h2>
-            <p className="friends-sub">{admin ? t('Every signed-in player is your friend. Send coins from here.') : t('You have {n} coins', { n: coinText(balance) })}</p>
+            <p className="friends-sub">{admin ? t('Every signed-in player is in your list. Tap Add friend to appear in their list too.') : intent === 'send' ? (canSend ? t('Choose a friend to send coins to.') : t('You can send coins once you have more than {n}.', { n: SEND_MIN_BALANCE })) : intent === 'ask' ? t('Choose a friend to borrow coins from.') : t('You have {n} coins', { n: coinText(balance) })}</p>
           </div>
         </div>
 
@@ -136,6 +139,7 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
               <li key={p.username}>
                 <Who p={p} />
                 {admin && <button type="button" className="btn-small" onClick={() => open('send', p.username)}>{t('Send')}</button>}
+                {admin && p.relation === 'none' && <button type="button" className="btn-small is-quiet" disabled={busy} onClick={() => void run(() => requestFriend(p.username), t('{who} is now your friend.', { who: p.username }))}>{t('Add friend')}</button>}
                 {!admin && p.relation === 'none' && <button type="button" className="btn-small" disabled={busy} onClick={() => void run(() => requestFriend(p.username), t('Request sent to {who}.', { who: p.username }))}>{t('Add')}</button>}
                 {!admin && p.relation === 'sent' && <span className="friend-state">{t('Requested')}</span>}
                 {!admin && p.relation === 'received' && <button type="button" className="btn-small" disabled={busy} onClick={() => void run(() => answerFriend(p.username, true), t('You and {who} are friends.', { who: p.username }))}>{t('Accept')}</button>}

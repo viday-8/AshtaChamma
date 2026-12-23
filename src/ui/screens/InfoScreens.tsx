@@ -9,6 +9,8 @@ import { ThemesAdmin } from '../../admin/ThemesAdmin';
 import { useSiteTheme } from '../../theme/siteThemeStore';
 import { RulesList } from '../RulesList';
 import { LevelDot } from '../LevelBar';
+import { useChaseCoins } from '../homeCoins';
+import { Odometer } from '../Odometer';
 import { AccountMenu, AccountMenuItems, LogoutItem } from '../AccountMenu';
 import { MenuIcon, MenuItem } from '../MenuItems';
 import { useLayoutSync } from '../../account/layoutSync';
@@ -71,9 +73,11 @@ const DRIFT_SEEDS: { x: number; y: number; s: number; d: number; r: number }[] =
 /** A light chalk doodle behind the home screen: the board draws itself, and a few coins wander over it. Only CSS animation. */
 function HomeDoodle() {
   const cells = [0, 1, 2, 3, 4, 5, 6, 7];
+  const svg = useRef<SVGSVGElement>(null);
+  useChaseCoins(svg, (colour) => t('{name} wins!', { name: t(colour) }));
   return (
     <div className="home-doodle" aria-hidden="true">
-      <svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice">
+      <svg ref={svg} viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice">
         <g className="chalk">
           {cells.map((i) => <path key={`h${i}`} d={`M60 ${60 + i * 40}H340`} pathLength="1" style={{ animationDelay: `${i * 0.18}s` }} />)}
           {cells.map((i) => <path key={`v${i}`} d={`M${60 + i * 40} 60V340`} pathLength="1" style={{ animationDelay: `${1.4 + i * 0.18}s` }} />)}
@@ -86,6 +90,7 @@ function HomeDoodle() {
         <circle className="wander w2" cx="300" cy="140" r="9" />
         <circle className="wander w3" cx="140" cy="300" r="9" />
         <circle className="wander w4" cx="260" cy="260" r="9" />
+        <text className="home-win" x="200" y="200" textAnchor="middle">🏆</text>
       </svg>
     </div>
   );
@@ -235,7 +240,7 @@ export function HomeScreen(props: {
         {siteTheme === 'doomsday' && <p className="doom-tag">{t('Doom walks the board. Bow, or be sent home.')}</p>}
         {props.totalVisits !== null && (
           <p className="total-visits" aria-label={t('Total visits')}>
-            {t('Total visits')}: <b>{props.totalVisits.toLocaleString()}</b>
+            {t('Total visits')}: <b><Odometer value={props.totalVisits} /></b>
           </p>
         )}
         <LiveCount count={props.liveTotal} text={(n) => t(n === 1 ? '{n} player in play now' : '{n} players in play now', { n })} />

@@ -12,6 +12,8 @@ export const MIN_BET = 10;
 export const ADMIN_COINS = 1_000_000_000;
 /** What a friend can be sent or asked for, at least ... */
 export const SEND_MIN = 10;
+/** A player (not the admin) can send coins to a friend only while they hold more than this many. */
+export const SEND_MIN_BALANCE = 500;
 /** ... and the most a player can send to friends in 24 hours (the admin has no limit). */
 export const SEND_DAILY_CAP = 1000;
 /** A request for coins that nobody answers is dropped after this long. */

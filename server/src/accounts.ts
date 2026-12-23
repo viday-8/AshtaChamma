@@ -1,7 +1,7 @@
 import { InviteBook, PresenceBook, cleanActivity } from './friendPresence';
 import { LEVEL_UP_COINS, levelOf } from '../../src/game/xp';
 import { recordGame, SqlSocial, blockPlayer, blockedList, profileCard, reportPlayer, unblockPlayer, type SocialCtx, type SocialStore } from './social';
-import { SqlFriends, answerAsk, answerFriend, askCoins, cancelAsk, friendsView, removeFriend, requestFriend, searchPlayers, sendCoins, type FriendStore } from './friends';
+import { SqlFriends, adminAddFriend, answerAsk, answerFriend, askCoins, cancelAsk, friendsView, removeFriend, requestFriend, searchPlayers, sendCoins, type FriendStore } from './friends';
 import { SqlCoins, claimInvite, credit, debit, getBalance, type CoinStore } from './coins';
 import { AVATAR_MAX_CHARS, DISPLAY_NAME_MAX, type Account, type HistoryItem, type ProfilePatch } from '../../src/net/accountTypes';
 import type { PlayerSummary } from '../../src/net/telemetryTypes';
@@ -534,10 +534,13 @@ export class Accounts {
       };
       // The admin sees every signed-in player as a friend (no requests to send or accept; the players never see the admin).
       if (id === 'admin' && op === 'f:list') {
-        const friends = this.store.users().flatMap((u) => (u.role === 'user' && u.username ? [{ username: u.username, displayName: u.displayName, ...statusOf(u.id) }] : []));
+        const friends = this.store.users().flatMap((u) => (u.role === 'user' && u.username ? [{ username: u.username, displayName: u.displayName, added: this.friends.link('admin', u.id)?.status === 'accepted', ...statusOf(u.id) }] : []));
         return Response.json({ friends, incoming: [], outgoing: [], asksToMe: [], myAsks: [], sentToday: 0, cap: 0 });
       }
-      // The admin is not a player: only the list, search and send coins, to any username. Everything else here is for players.
+      // The admin adds a player as a friend (accepted at once) or takes them off the list of added friends.
+      if (id === 'admin' && op === 'f:request') return reply(adminAddFriend(c, body?.username, now));
+      if (id === 'admin' && op === 'f:remove') { const row = this.store.byUsername(typeof body?.username === 'string' ? body.username.trim().toLowerCase() : ''); if (row) this.friends.deleteLink('admin', row.id); return Response.json({ ok: true }); }
+      // The admin is not a player: only the list, search, adding friends and sending coins. Everything else here is for players.
       if (id === 'admin' && op !== 'f:search' && op !== 'f:send') return Response.json({ error: 'Not for the admin account.' }, { status: 400 });
       const ref = typeof body?.ref === 'string' ? body.ref.slice(0, 80) : crypto.randomUUID();
       const answer = body?.accept === true;

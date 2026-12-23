@@ -1,4 +1,4 @@
-import { ASK_EXPIRES_MS, SEND_DAILY_CAP, SEND_MIN } from '../../src/net/coins';
+import { ASK_EXPIRES_MS, SEND_DAILY_CAP, SEND_MIN, SEND_MIN_BALANCE } from '../../src/net/coins';
 import { cleanUsername, type AccountStore } from './accounts';
 import { getBalance, transfer, type CoinStore } from './coins';
 import { eitherBlocks, type SocialStore } from './social';
@@ -94,6 +94,8 @@ export class SqlFriends implements FriendStore {
 export interface Person {
   username: string;
   displayName: string;
+  /** True for the admin, who appears in a player's list only when the admin added them. */
+  admin?: boolean;
 }
 export type Relation = 'none' | 'friend' | 'sent' | 'received' | 'blocked';
 export interface Found extends Person {
@@ -133,6 +135,8 @@ interface Ctx {
 }
 
 function personOf(c: Ctx, id: string): Person | null {
+  // The admin is a friend only when the admin adds the player; the player sees "Admin" in the list.
+  if (id === 'admin') return { username: 'admin', displayName: 'Admin', admin: true };
   const row = c.accounts.byId(id);
   return row?.username ? { username: row.username, displayName: row.displayName } : null;
 }
@@ -201,6 +205,15 @@ export function removeFriend(c: Ctx, me: string, username: unknown): Done {
   return { ok: true };
 }
 
+/** The admin adds a player as a friend: it is accepted at once, so the player sees the admin in their list. */
+export function adminAddFriend(c: Ctx, username: unknown, now: number): Done {
+  const other = idOf(c, username);
+  if (!other) return { ok: false, error: 'No player has that username.' };
+  const [a, b] = order('admin', other);
+  c.friends.putLink({ a, b, status: 'accepted', requester: 'admin', at: now });
+  return { ok: true };
+}
+
 export function friendsView(c: Ctx, me: string, now: number): FriendsView {
   const view: FriendsView = { friends: [], incoming: [], outgoing: [], asksToMe: [], myAsks: [], sentToday: c.coins.sentSince(me, now - 24 * 60 * 60 * 1000), cap: SEND_DAILY_CAP };
   for (const l of c.friends.linksOf(me)) {
@@ -224,8 +237,9 @@ export function friendsView(c: Ctx, me: string, now: number): FriendsView {
 export function sendCoins(c: Ctx, me: string, username: unknown, amount: unknown, ref: string, now: number): Done<{ balance: number }> {
   const other = idOf(c, username);
   if (!other) return { ok: false, error: 'No player has that username.' };
-  // The admin can send to any player by username; everyone else only to friends.
+  // The admin can send to any player by username; everyone else only to friends, and only while holding more than 500.
   if (me !== 'admin' && !isFriend(c, me, other)) return { ok: false, error: 'You can only send coins to friends.' };
+  if (me !== 'admin' && getBalance(c.coins, me, now) <= SEND_MIN_BALANCE) return { ok: false, error: `You can send coins once you have more than ${SEND_MIN_BALANCE}.` };
   if (eitherBlocks(c.social, me, other)) return { ok: false, error: 'You cannot send coins to this player.' };
   const done = transfer(c.coins, me, other, Number(amount), ref, now);
   return done.ok ? { ok: true, balance: done.balance } : { ok: false, error: done.error };

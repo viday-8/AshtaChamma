@@ -6,7 +6,7 @@ import { refreshCoins } from './coins';
 export interface Person { username: string; displayName: string }
 /** What a friend is doing now. A friend who is not in the game, or who hides, is offline. */
 export type Status = 'offline' | 'online' | 'lobby' | 'playing';
-export interface Friend extends Person { status?: Status; /** When they were last in the game (ms), if they have been and do not hide it. */ lastSeen?: number }
+export interface Friend extends Person { /** The admin, in a player's list (added by the admin). */ admin?: boolean; /** For the admin's own list: this player has been added as a friend. */ added?: boolean; status?: Status; /** When they were last in the game (ms), if they have been and do not hide it. */ lastSeen?: number }
 export type Relation = 'none' | 'friend' | 'sent' | 'received' | 'blocked';
 export interface Found extends Person { relation: Relation }
 export interface AskView extends Person { id: string; amount: number; at: number }

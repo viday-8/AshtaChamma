@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useCoins, coinText, shareGame, type ShareResult } from '../account/coins';
 import { useFriends, waitingCount } from '../account/friends';
 import { FriendsDialog } from './Friends';
-import { GUEST_COINS, INVITE_REWARD, WELCOME_COINS, isUnlimited } from '../net/coins';
+import { GUEST_COINS, INVITE_REWARD, SEND_MIN_BALANCE, WELCOME_COINS, isUnlimited } from '../net/coins';
 import { useOverlayRoot } from './overlayRoot';
 import { Ico } from './Ico';
 import { t } from '../i18n';
@@ -39,7 +39,7 @@ export function CoinsDialog({ onClose, onSignIn }: { onClose: () => void; onSign
   const { balance, guest } = useCoins();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ShareResult | null>(null);
-  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [friendsOpen, setFriendsOpen] = useState<null | 'send' | 'ask' | 'all'>(null);
   const waiting = waitingCount(useFriends());
   const admin = isUnlimited(balance);
 
@@ -49,7 +49,7 @@ export function CoinsDialog({ onClose, onSignIn }: { onClose: () => void; onSign
     setBusy(false);
   };
 
-  if (friendsOpen) return <FriendsDialog admin={admin} onClose={() => setFriendsOpen(false)} />;
+  if (friendsOpen) return <FriendsDialog admin={admin} intent={friendsOpen === 'all' ? undefined : friendsOpen} onClose={() => setFriendsOpen(null)} />;
 
   return createPortal(
     <div className="overlay coins-overlay" onClick={onClose}>
@@ -85,10 +85,21 @@ export function CoinsDialog({ onClose, onSignIn }: { onClose: () => void; onSign
             <Ico name="share" size={18} /> {busy ? t('Sharing…') : t('Invite friends: +{n} coins', { n: INVITE_REWARD })}
           </button>
         )}
-        {!guest && (
-          <button type="button" className="btn-glass coins-share" onClick={() => setFriendsOpen(true)}>
-            <Ico name="users" size={18} /> {admin ? t('Send coins to a player') : t('Friends: send or borrow coins')}{!admin && waiting > 0 && <span className="coin-chip-dot">{waiting}</span>}
+        {!guest && admin && (
+          <button type="button" className="btn-glass coins-share" onClick={() => setFriendsOpen('all')}>
+            <Ico name="users" size={18} /> {t('Send coins to a player')}
           </button>
+        )}
+        {!guest && !admin && (
+          <div className="coins-actions">
+            <button type="button" className="btn-glass coins-share" disabled={balance <= SEND_MIN_BALANCE} title={balance <= SEND_MIN_BALANCE ? t('You can send coins once you have more than {n}.', { n: SEND_MIN_BALANCE }) : undefined} onClick={() => setFriendsOpen('send')}>
+              <Ico name="share" size={18} /> {t('Send coins')}
+            </button>
+            <button type="button" className="btn-glass coins-share" onClick={() => setFriendsOpen('ask')}>
+              <Ico name="users" size={18} /> {t('Borrow coins')}{waiting > 0 && <span className="coin-chip-dot">{waiting}</span>}
+            </button>
+            {balance <= SEND_MIN_BALANCE && <p className="friend-hint">{t('You can send coins once you have more than {n}.', { n: SEND_MIN_BALANCE })}</p>}
+          </div>
         )}
         {result && (
           <p role="status" className={`coins-result${result.ok && result.earned ? ' is-good' : ''}`}>

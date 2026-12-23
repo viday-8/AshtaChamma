@@ -30,6 +30,7 @@ import { KillFx, killWord } from '../KillFx';
 import { NameCrown, PotBadge } from '../Coins';
 import { refreshCoins } from '../../account/coins';
 import { useSiteTheme } from '../../theme/siteThemeStore';
+import { DoomsdayFx } from '../../theme/DoomsdayFx';
 import { decreeFor, heroOf } from '../../theme/heroes';
 import { HomeIcon } from '../ScreenBar';
 import { VIEW } from '../boardGeometry';
@@ -1303,6 +1304,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
 
   return (
     <main ref={screenRef} className={`game-screen is-${mode}${state?.config.teamMode ? ' has-teams' : ''}${leaving ? ' is-leaving' : ''}${remind ? ' is-reminding' : ''}${mode === 'online' ? ' has-chat' : ''}`}>
+      {/* In fullscreen only this screen is drawn, so the site theme's moving layer must live inside it too (CSS shows it only then) */}
+      <DoomsdayFx />
       <div className="stage" ref={stageRef}>
       <section ref={boardRef} className="board-wrap" aria-label={t('Board')} style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
           <Board

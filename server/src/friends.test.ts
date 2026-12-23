@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryAccounts, registerUser } from './accounts';
 import { MemoryCoins, credit, debit, getBalance, transfer } from './coins';
-import { MemoryFriends, answerAsk, answerFriend, askCoins, cancelAsk, friendsView, removeFriend, requestFriend, searchPlayers, sendCoins } from './friends';
+import { MemoryFriends, adminAddFriend, answerAsk, answerFriend, askCoins, cancelAsk, friendsView, removeFriend, requestFriend, searchPlayers, sendCoins } from './friends';
 import { ADMIN_COINS, SEND_DAILY_CAP, WELCOME_COINS } from '../../src/net/coins';
 
 function world() {
@@ -122,9 +122,20 @@ describe('sending and borrowing between friends', () => {
     const a = make('asha');
     const b = make('ravi');
     befriend(c, a, b);
-    expect(sendCoins(c, a, 'ravi', 120, 'r', 3)).toMatchObject({ ok: true, balance: WELCOME_COINS - 120 });
+    // With exactly the welcome 500 a player cannot send yet: sending needs more than 500.
+    expect(sendCoins(c, a, 'ravi', 120, 'r0', 3)).toMatchObject({ ok: false });
+    credit(c.coins, a, 300, 'prize', 'win', 2);
+    expect(sendCoins(c, a, 'ravi', 120, 'r', 3)).toMatchObject({ ok: true, balance: WELCOME_COINS + 300 - 120 });
     expect(getBalance(c.coins, b, 4)).toBe(WELCOME_COINS + 120);
     expect(friendsView(c, a, 4).sentToday).toBe(120);
+  });
+  it('the admin is a friend of a player only after the admin adds them, and the player sees "Admin"', () => {
+    const { c, make } = world();
+    const a = make('asha');
+    expect(friendsView(c, a, 1).friends).toEqual([]);
+    expect(adminAddFriend(c, 'asha', 2)).toEqual({ ok: true });
+    expect(friendsView(c, a, 3).friends).toEqual([{ username: 'admin', displayName: 'Admin', admin: true }]);
+    expect(adminAddFriend(c, 'nobody', 4).ok).toBe(false);
   });
   it('a borrow request moves coins only when the friend accepts, and only once', () => {
     const { c, make } = world();
