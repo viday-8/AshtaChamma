@@ -13800,9 +13800,15 @@ html[data-site-theme='doomsday'] .kill-fx-word { margin: 0 auto; }
 @media (max-height: 700px) { .podium-kicker, .podium-roast, .xp-items { display: none; } }
 @media (max-height: 540px) { .xp-level { display: none; } }
 
-/* The celebration falls in front of the card, not behind it (it never blocks a tap). */
-.podium-card { z-index: 1; }
-.podium-confetti { z-index: 2; pointer-events: none; }
+/* The celebration falls behind the card, and the card is frosted glass: the confetti behind it shows blurred, and crisp around it. */
+.podium-confetti { z-index: 0; pointer-events: none; }
+.podium-card {
+  z-index: 1;
+  background: radial-gradient(120% 70% at 50% 0%, rgba(242, 193, 78, 0.16), transparent 60%), rgba(22, 30, 42, 0.5) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
 .xp-levelcoins { display: inline-flex; align-items: center; gap: 0.2rem; margin-left: 0.5rem; padding: 0 0.45rem; border-radius: 999px; background: rgba(243, 205, 107, 0.16); }
 
 /* ───────── Pop-ups always keep an even margin from the screen edge (phones and tablets) ───────── */
@@ -13827,7 +13833,8 @@ main.screen.settings-page.is-popup { max-width: 100%; }
 }
 .xp-badge { position: absolute; right: -5px; bottom: -5px; }
 .level-dot { position: absolute; right: -3px; bottom: -3px; display: none; }
-.icon-round { position: relative; }
+/* (the level number sits on these two; every other round icon keeps its own position, e.g. the game's fixed Home and Fullscreen) */
+.account-cluster .icon-round, .home-menu-wrap > .icon-round { position: relative; }
 @media (max-width: 719px) { .level-dot { display: inline-grid; } }
 .account-cluster .xp-ring .avatar { width: 30px !important; height: 30px !important; font-size: 0.85rem !important; }
 .profile-picture .xp-ring { padding: 3px; border-width: 4px; --ring: #46d17b; }

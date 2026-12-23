@@ -760,6 +760,16 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
    */
   const [centreQueue, setCentreQueue] = useState<{ key: number; seat: number; count: number }[]>([]);
   const [celebrations, setCelebrations] = useState<{ key: number; seat: number; count: number }[]>([]);
+  // The result card waits for the last coin to stop moving (and any kill or centre celebration), then a short beat.
+  const [overReady, setOverReady] = useState(false);
+  const isOver = liveState?.phase === 'GAME_OVER';
+  useEffect(() => {
+    if (!isOver) { setOverReady(false); return; }
+    if (anim || kill || celebrations.length > 0) { setOverReady(false); return; }
+    const id = window.setTimeout(() => setOverReady(true), 700);
+    return () => window.clearTimeout(id);
+  }, [isOver, anim, kill, celebrations.length]);
+
   const finishedIdsRef = useRef<Set<string> | null>(null);
   const celebrateKeyRef = useRef(0);
   useEffect(() => {
@@ -1103,6 +1113,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
 
   const waiting = update?.waitingFor ?? [];
   const gameOver = state.phase === 'GAME_OVER';
+  // The result card (and its confetti) appears only after the last move, kill and centre celebration have finished.
+  const showOver = gameOver && overReady;
   // XP is for signed-in players in online games: everyone sees what each signed-in player earned.
   const xpSeats = new Set(mode === 'online' ? Object.keys(update?.seatUsers ?? {}).map(Number) : []);
   const myXpResult =
@@ -1592,7 +1604,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
         />
       )}
 
-      {gameOver && (
+      {showOver && (
         <GameOverScreen
           placings={(state.placings ?? []).map((seat) => {
             const cfg = state.config.seats.find((x) => x.seat === seat);
