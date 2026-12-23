@@ -12,6 +12,10 @@ import { TeamUpChoice } from './ui/screens/TeamUpChoice';
 import { AboutScreen } from './ui/screens/AboutScreen';
 import { createGame } from './game/gameEngine';
 import type { GameConfig } from './game/types';
+import { notify } from './ui/toastBus';
+import { answerInvite, sendPresence, useInvites } from './account/friends';
+import { forgetActiveRoom, recallActiveRoom, rememberActiveRoom } from './net/activeRoom';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { LocalGameTransport, recallRoomToken, WebSocketTransport, type GameTransport } from './net/transport';
 import { usePresenceCounts } from './net/presence';
 import { useVisitTotals } from './net/visits';
@@ -211,10 +215,56 @@ export default function App() {
     if (screen.name !== 'login' && screen.name !== 'admin' && screen.name !== 'reactions' && screen.name !== 'profile') track('screen', { screen: screen.name });
   }, [screen.name]);
 
+  // A signed-in player's default language (set on the profile) is used when they sign in, and when they change it there.
+  // Changing the language in settings or in a game afterwards still works: this only runs when the account's choice changes.
+  const accountLanguage = account?.language ?? null;
+  const loginKey = session ? session.token.slice(-16) : null;
+  useEffect(() => {
+    if (!loginKey || !accountLanguage) return;
+    // Once per sign-in (and again if the default is changed), not on every page refresh.
+    const mark = `${loginKey}:${accountLanguage}`;
+    try {
+      if (window.localStorage.getItem('chintapikkala.langApplied') === mark) return;
+      window.localStorage.setItem('chintapikkala.langApplied', mark);
+    } catch {
+      // Storage disabled: apply anyway.
+    }
+    const now = loadSettings();
+    if (now.language === accountLanguage) return;
+    const next = { ...now, language: accountLanguage };
+    saveSettings(next);
+    setSettings(next);
+  }, [loginKey, accountLanguage]);
+
+  // Friends see what a signed-in player is doing: in the game, in a lobby, or playing. A beat every 20 seconds.
+  const activity: 'online' | 'lobby' | 'playing' = screen.name === 'lobby' ? 'lobby' : screen.name === 'game' ? 'playing' : 'online';
+  const hideStatus = !!settings.appearOffline;
+  useEffect(() => {
+    if (!session || isAdmin) return;
+    void sendPresence(activity, hideStatus);
+    const timer = window.setInterval(() => void sendPresence(activity, hideStatus), 8000);
+    return () => window.clearInterval(timer);
+  }, [session, isAdmin, activity, hideStatus]);
+
+  // A friend's challenge: shown on every screen but a game in progress, with a button that goes straight into their room.
+  const invites = useInvites();
+  const challenge = screen.name === 'game' ? null : (invites[0] ?? null);
+  const acceptChallenge = () => {
+    if (!challenge) return;
+    const { id, roomId } = challenge;
+    void answerInvite(id);
+    if (screen.name === 'lobby') {
+      void screen.transport.disconnect();
+      forgetActiveRoom();
+    }
+    void joinOnline(roomId, chosenDisplayName(account));
+  };
+
   const home = () => {
     setError(null);
     if ((screen.name === 'game' && screen.mode === 'online') || screen.name === 'lobby') {
       void screen.transport.disconnect();
+      forgetActiveRoom(); // left on purpose: no "continue" prompt
     }
     navigate({ name: 'home' });
     setSettings(loadSettings());
@@ -264,6 +314,25 @@ export default function App() {
     }));
   };
 
+  // Closed the page or switched apps in the middle of an online game, without leaving: offer to carry on.
+  // Guests and signed-in players alike: the seat token is kept on this device.
+  const [resumeRoom, setResumeRoom] = useState<string | null>(null);
+  useEffect(() => {
+    const code = recallActiveRoom();
+    if (!code || !recallRoomToken(code) || roomFromUrl()) return;
+    let cancelled = false;
+    fetch(`${API_BASE}/api/rooms/${code}/info`)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok) setResumeRoom(code);
+        else if (res.status === 404) forgetActiveRoom(); // the room has closed
+      })
+      .catch(() => undefined); // offline: ask again next time
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const continueLocal = () => {
     const saved = loadGame();
     if (!saved) {
@@ -295,6 +364,7 @@ export default function App() {
     try {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
       const info = await transport.createRoom(setup, name, bet);
+      rememberActiveRoom(info.roomId);
       navigate({ name: 'lobby', transport, roomId: info.roomId, seat: info.seat, link: inviteLink(info.roomId) });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the room.');
@@ -310,9 +380,12 @@ export default function App() {
     try {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
       const info = await transport.joinRoom(roomId, undefined, name);
+      rememberActiveRoom(roomId);
       navigate({ name: 'lobby', transport, roomId, seat: info.seat, link: inviteLink(roomId) });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not join the room.');
+      const message = e instanceof Error ? e.message : 'Could not join the room.';
+      setError(message);
+      notify(tError(message), 'error'); // also visible when the join began from a friend's challenge, on any screen
     } finally {
       setBusy(false);
     }
@@ -342,7 +415,10 @@ export default function App() {
   useEffect(() => {
     const onPop = () => {
       const cur = screenRef.current;
-      if ((cur.name === 'game' && cur.mode === 'online') || cur.name === 'lobby') void cur.transport.disconnect();
+      if ((cur.name === 'game' && cur.mode === 'online') || cur.name === 'lobby') {
+        void cur.transport.disconnect();
+        forgetActiveRoom();
+      }
       const code = roomFromUrl();
       const name = routeName(window.location.pathname);
       if (code) {
@@ -405,6 +481,20 @@ export default function App() {
       <DoomsdayFx />
       <FeedbackHost />
       <ToastHost />
+      {resumeRoom && screen.name === 'home' && !gate && (
+        <ConfirmDialog
+          title="Continue your game?"
+          message="You have an online game in progress. Rejoin to carry on where you left off."
+          confirmLabel="Continue game"
+          cancelLabel="Not now"
+          onConfirm={() => {
+            const code = resumeRoom;
+            setResumeRoom(null);
+            void joinOnline(code, '');
+          }}
+          onCancel={() => setResumeRoom(null)}
+        />
+      )}
       {gate && (
         <WelcomeGate
           onGuest={() => setGate(false)}
@@ -413,6 +503,15 @@ export default function App() {
             navigate({ name: 'login' });
           }}
         />
+      )}
+      {challenge && (
+        <div className="challenge-toast" role="alertdialog" aria-label={t('Challenge')}>
+          <span><b>{challenge.displayName}</b> {t('is challenging you. Join their room?')}</span>
+          <span className="challenge-actions">
+            <button type="button" className="btn-primary btn-small" onClick={acceptChallenge}>{t('Join')}</button>
+            <button type="button" className="btn-small is-quiet" onClick={() => void answerInvite(challenge.id)}>{t('Not now')}</button>
+          </span>
+        </div>
       )}
       {signInNote && (
         <div className="signin-toast" role="alert">

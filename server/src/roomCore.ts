@@ -31,6 +31,10 @@ export interface RoomData {
   rematch?: number[];
   /** A room with a bet. Absent for a room with none (Team Up rooms, older rooms). */
   bet?: BetData;
+  /** The signed-in account behind each player index (guests have none), with its public username. */
+  accounts?: Record<number, { id: string; username: string }>;
+  /** Set once the finished game has been counted in the players' stats. */
+  statsDone?: boolean;
 }
 
 /** The coins at stake in a room. The server's ledger (coins.ts) holds the balances; this only records who paid what. */
@@ -70,6 +74,7 @@ export interface RoomCreateRequest extends SetupRequest {
 }
 
 import { INACTIVE_MS, PAUSED_MAX_MS } from '../../src/game/inactivity';
+import { gameXp } from '../../src/game/xp';
 /** Rooms that are not in a game (waiting for players, or finished) are kept this long (PRD 11.5). */
 export const LONG_IDLE_MS = 24 * 60 * 60 * 1000;
 
@@ -241,6 +246,42 @@ export class RoomCore {
     const newToken = generateToken();
     this.data.tokens[newToken] = open;
     return { ok: true, seat: open, token: newToken };
+  }
+
+  /** Remembers which account a player is, so other players can open their profile card. */
+  bindAccount(token: string | undefined, account: { id: string; username: string }): void {
+    const player = token === undefined ? undefined : this.data.tokens[token];
+    if (player === undefined) return;
+    (this.data.accounts ??= {})[player] = account;
+  }
+
+  /** Whether this player's account is already known (a returning player need not be looked up again). */
+  hasAccount(token: string | undefined): boolean {
+    const player = token === undefined ? undefined : this.data.tokens[token];
+    return player !== undefined && !!this.data.accounts?.[player];
+  }
+
+  /** Username of the signed-in player in each seat. Not for Team Up, where a seat is a whole team. */
+  seatUsers(): Record<number, string> | undefined {
+    if (this.data.config.teamMode || !this.data.accounts) return undefined;
+    const out: Record<number, string> = {};
+    for (const [player, acc] of Object.entries(this.data.accounts)) {
+      const seat = this.seatOfPlayer(Number(player));
+      if (seat !== undefined) out[seat] = acc.username;
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  /** The game is over: which signed-in players to count, and who won. Once only; null otherwise. */
+  statsToRecord(): { account: string; won: boolean; xp: number }[] | null {
+    const game = this.data.game;
+    if (game.phase !== 'GAME_OVER' || this.data.statsDone) return null;
+    this.data.statsDone = true;
+    const winner = (game.placings ?? [])[0] ?? game.winner;
+    return Object.entries(this.data.accounts ?? {}).map(([player, acc]) => {
+      const seat = this.seatOfPlayer(Number(player));
+      return { account: acc.id, won: seat === winner, xp: seat === undefined ? 0 : gameXp(game, seat).total };
+    });
   }
 
   /** The seat and name behind a player's token, for chat. Chat is not stored in the room. */

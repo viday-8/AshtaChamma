@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { signOut, useSession } from '../admin/session';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { t } from '../i18n';
+import { LANGUAGES, t, type Language } from '../i18n';
 import type { Account } from '../net/accountTypes';
 import { chooseGuest, chosenDisplayName, createAccount, deleteMyAccount, pictureToAvatar, saveProfile, signInWithPassword, startGoogle, useAccount } from './account';
 import { Ico } from '../ui/Ico';
+import { LevelBar } from '../ui/LevelBar';
 
 /* ───────── Small pieces ───────── */
 
@@ -211,6 +212,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
   const [name, setName] = useState('');
   const [contact, setContact] = useState('');
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [language, setLanguageChoice] = useState<Language | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -223,6 +225,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
       setName(account.displayName);
       setContact(account.contactEmail ?? '');
       setAvatar(account.avatar);
+      setLanguageChoice(account.language ?? null);
       setLoaded(true);
     }
   }, [account, loaded]);
@@ -243,7 +246,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
   }
 
   const isAdmin = account.role === 'admin';
-  const dirty = name.trim() !== account.displayName || (contact.trim() || null) !== account.contactEmail || avatar !== account.avatar;
+  const dirty = name.trim() !== account.displayName || (contact.trim() || null) !== account.contactEmail || avatar !== account.avatar || language !== (account.language ?? null);
 
   const pick = async (f: File | undefined) => {
     if (!f) return;
@@ -257,9 +260,9 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
   const save = async () => {
     setBusy(true);
     setNote(null);
-    const r = await saveProfile({ displayName: name, avatar, contactEmail: contact.trim() || null });
+    const r = await saveProfile({ displayName: name, avatar, contactEmail: contact.trim() || null, language });
     setBusy(false);
-    setNote(r.ok ? { kind: 'ok', text: t('Saved.') } : { kind: 'error', text: r.error });
+    setNote(r.ok ? { kind: 'ok', text: 'Saved.' } : { kind: 'error', text: r.error });
   };
 
   return (
@@ -284,6 +287,8 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
             )}
           </div>
         </div>
+
+        {!isAdmin && <LevelBar xp={account.xp ?? 0} detail />}
 
         <label className="profile-field">
           <span>{t('Display name')}</span>
@@ -310,9 +315,24 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
           <input className="online-name-input" type="email" inputMode="email" value={contact} maxLength={120} autoComplete="email" onChange={(e) => setContact(e.target.value)} />
         </label>
 
+        {!isAdmin && (
+          <fieldset className="theme-picker language-picker profile-language">
+            <legend>{t('Default language')}</legend>
+            <button type="button" className={`theme-chip${language === null ? ' is-on' : ''}`} aria-pressed={language === null} onClick={() => setLanguageChoice(null)}>
+              {t('Same as this device')}
+            </button>
+            {LANGUAGES.map((l) => (
+              <button key={l.code} type="button" className={`theme-chip${language === l.code ? ' is-on' : ''}`} aria-pressed={language === l.code} onClick={() => setLanguageChoice(l.code)}>
+                {l.label}
+              </button>
+            ))}
+            <small className="muted">{t('Used every time you sign in, on any device.')}</small>
+          </fieldset>
+        )}
+
         {note && (
           <p role={note.kind === 'error' ? 'alert' : 'status'} className={note.kind === 'error' ? 'online-error' : 'profile-saved'}>
-            {note.text}
+            {note.kind === 'ok' ? t(note.text) : note.text}
           </p>
         )}
 

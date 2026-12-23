@@ -57,7 +57,7 @@ export function debit(store: CoinStore, id: string, amount: number, ref: string,
 }
 
 /** Gives coins back or pays a prize. The same kind and reference twice pays once. */
-export function credit(store: CoinStore, id: string, amount: number, kind: 'refund' | 'prize', ref: string, now: number): CoinResult {
+export function credit(store: CoinStore, id: string, amount: number, kind: 'refund' | 'prize' | 'level', ref: string, now: number): CoinResult {
   const balance = getBalance(store, id, now);
   if (!Number.isInteger(amount) || amount <= 0) return { ok: false, error: 'Bad amount.', balance };
   if (isAdmin(id)) return { ok: true, balance };

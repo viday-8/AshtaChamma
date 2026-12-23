@@ -1,6 +1,7 @@
 import { ASK_EXPIRES_MS, SEND_DAILY_CAP, SEND_MIN } from '../../src/net/coins';
 import { cleanUsername, type AccountStore } from './accounts';
 import { getBalance, transfer, type CoinStore } from './coins';
+import { eitherBlocks, type SocialStore } from './social';
 
 /**
  * Friends and coin requests. A player finds another by username, sends a friend request, and the other accepts.
@@ -94,7 +95,7 @@ export interface Person {
   username: string;
   displayName: string;
 }
-export type Relation = 'none' | 'friend' | 'sent' | 'received';
+export type Relation = 'none' | 'friend' | 'sent' | 'received' | 'blocked';
 export interface Found extends Person {
   relation: Relation;
 }
@@ -127,6 +128,8 @@ interface Ctx {
   accounts: AccountStore;
   friends: FriendStore;
   coins: CoinStore;
+  /** Blocks between players (absent in tests that do not need them). */
+  social?: SocialStore;
 }
 
 function personOf(c: Ctx, id: string): Person | null {
@@ -147,10 +150,11 @@ export function searchPlayers(c: Ctx, me: string, raw: unknown): Found[] {
   if (!/^[a-z0-9_.]{2,20}$/.test(q)) return [];
   return c.accounts
     .searchUsernames(q, 12)
-    .filter((r) => r.id !== me && r.username)
+    // A player who blocked me does not show up; one I blocked shows as blocked.
+    .filter((r) => r.id !== me && r.username && !c.social?.isBlocking(r.id, me))
     .map((r) => {
       const l = c.friends.link(me, r.id);
-      const relation: Relation = !l ? 'none' : l.status === 'accepted' ? 'friend' : l.requester === me ? 'sent' : 'received';
+      const relation: Relation = c.social?.isBlocking(me, r.id) ? 'blocked' : !l ? 'none' : l.status === 'accepted' ? 'friend' : l.requester === me ? 'sent' : 'received';
       return { username: r.username!, displayName: r.displayName, relation };
     });
 }
@@ -160,6 +164,7 @@ export function requestFriend(c: Ctx, me: string, username: unknown, now: number
   const other = idOf(c, username);
   if (!other) return { ok: false, error: 'No player has that username.' };
   if (other === me) return { ok: false, error: 'That is you.' };
+  if (eitherBlocks(c.social, me, other)) return { ok: false, error: 'You cannot send a friend request to this player.' };
   const l = c.friends.link(me, other);
   const [a, b] = order(me, other);
   if (l?.status === 'accepted') return { ok: true, relation: 'friend' };
@@ -221,6 +226,7 @@ export function sendCoins(c: Ctx, me: string, username: unknown, amount: unknown
   if (!other) return { ok: false, error: 'No player has that username.' };
   // The admin can send to any player by username; everyone else only to friends.
   if (me !== 'admin' && !isFriend(c, me, other)) return { ok: false, error: 'You can only send coins to friends.' };
+  if (eitherBlocks(c.social, me, other)) return { ok: false, error: 'You cannot send coins to this player.' };
   const done = transfer(c.coins, me, other, Number(amount), ref, now);
   return done.ok ? { ok: true, balance: done.balance } : { ok: false, error: done.error };
 }
@@ -231,6 +237,7 @@ export function askCoins(c: Ctx, me: string, username: unknown, amount: unknown,
   const n = Number(amount);
   if (!other) return { ok: false, error: 'No player has that username.' };
   if (!isFriend(c, me, other)) return { ok: false, error: 'You can only ask friends for coins.' };
+  if (eitherBlocks(c.social, me, other)) return { ok: false, error: 'You cannot ask this player for coins.' };
   if (!Number.isInteger(n) || n < SEND_MIN || n > MAX_ASK) return { ok: false, error: `Ask for ${SEND_MIN} to ${MAX_ASK} coins.` };
   const mine = c.friends.asksOf(me).filter((a) => live(a, now) && a.borrower === me);
   if (mine.some((a) => a.lender === other)) return { ok: false, error: 'You already asked that friend. Wait for an answer.' };

@@ -4,7 +4,6 @@ import { formatClock } from '../../game/gameClock';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
 import { Collapse } from '../Collapse';
-import { CoinChip, CoinsDialog } from '../Coins';
 import { notify } from '../toastBus';
 import { ThemesAdmin } from '../../admin/ThemesAdmin';
 import { useSiteTheme } from '../../theme/siteThemeStore';
@@ -173,7 +172,6 @@ export function HomeScreen(props: {
   };
 
   const siteTheme = useSiteTheme();
-  const [coinsOpen, setCoinsOpen] = useState(false);
   return (
     <main className="home-page home-gold">
       <HomeDoodle />
@@ -198,7 +196,7 @@ export function HomeScreen(props: {
           <span className="icon-svg"><MenuIcon name="about" /></span>
         </button>
         {/* The account menu has its own icon on wide screens; on phones its entries are in the burger menu */}
-        <span className="desktop-only account-desktop">
+        <span className="account-desktop">
           <AccountMenu />
         </span>
         {/* Phones: the rest goes in the menu */}
@@ -215,9 +213,9 @@ export function HomeScreen(props: {
           </button>
           {menuOpen && (
             <nav id="home-menu" className="home-menu" aria-label={t('More')}>
-              <AccountMenuItems onPick={() => setMenuOpen(false)} />
               <MenuItem icon="board" label="Board and routes" onClick={go(props.onPreview)} />
               <MenuItem icon="about" label="About" onClick={go(props.onAbout)} />
+              <AccountMenuItems onPick={() => setMenuOpen(false)} />
               <LogoutItem onPick={() => setMenuOpen(false)} />
             </nav>
           )}
@@ -238,8 +236,6 @@ export function HomeScreen(props: {
             {t('Total visits')}: <b>{props.totalVisits.toLocaleString()}</b>
           </p>
         )}
-        <CoinChip className="home-coins" onClick={() => setCoinsOpen(true)} />
-        {coinsOpen && <CoinsDialog onClose={() => setCoinsOpen(false)} onSignIn={props.onSignIn} />}
         <LiveCount count={props.liveTotal} text={(n) => t(n === 1 ? '{n} player in play now' : '{n} players in play now', { n })} />
         <div className="banner-start">
           <button type="button" className="btn-primary start-big" onClick={props.onStart}>
@@ -490,10 +486,10 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
     };
     el.addEventListener('transitionend', done);
   }, [section]);
-  const toggle = (icon: IcoName, label: string, key: 'sound' | 'vibration' | 'analytics' | 'hints' | 'colorBlind' | 'largeText' | 'animate' | 'defaultTestMode') => (
+  const toggle = (icon: IcoName, label: string, key: 'sound' | 'vibration' | 'analytics' | 'hints' | 'colorBlind' | 'largeText' | 'animate' | 'defaultTestMode' | 'appearOffline' | 'keepAwake') => (
     <label className="setting-row">
       <span className="setting-label"><Ico name={icon} size={18} />{t(label)}</span>
-      <input type="checkbox" className="switch" checked={settings[key]} onChange={(e) => update({ [key]: e.target.checked } as Partial<Settings>)} />
+      <input type="checkbox" className="switch" checked={!!settings[key]} onChange={(e) => update({ [key]: e.target.checked } as Partial<Settings>)} />
     </label>
   );
   const NAV = [
@@ -557,6 +553,7 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
           <Collapse level={3} title={t('Sound and feedback')} icon="volume" defaultOpen>
             {toggle('volume', 'Game sounds', 'sound')}
             {toggle('vibrate', 'Vibration on phones', 'vibration')}
+            {toggle('eye', 'Keep the screen on during a game', 'keepAwake')}
           </Collapse>
           <Collapse level={3} title={t('Play')} icon="gamepad">
             {toggle('bulb', 'Hint button', 'hints')}
@@ -588,6 +585,7 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
         {section === 'privacy' && <section id="set-privacy" className="settings-group" aria-labelledby="g-privacy">
           <h2 id="g-privacy">{t('Privacy')}</h2>
           {toggle('shield', 'Share anonymous usage (no names or chat)', 'analytics')}
+          {toggle('users', 'Appear offline to friends', 'appearOffline')}
         </section>}
 
         {section === 'layout' && <div id="set-layout" className="settings-group">

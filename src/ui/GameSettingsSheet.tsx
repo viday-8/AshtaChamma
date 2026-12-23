@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { loadSettings, saveSettings, PALETTES, type Settings } from '../persist/store';
 import { applyAccessibility } from './accessibility';
 import { applyFeedbackSettings } from './sound';
-import { t } from '../i18n';
+import { LANGUAGES, setLanguage, t } from '../i18n';
 
 /**
  * Settings from inside a game: the colour palette, sounds and vibration (no need to leave the game). Changes are a preview until Save.
@@ -13,18 +13,20 @@ export function GameSettingsSheet({ onClose, onChanged }: { onClose: () => void;
 
   // A draft: the palette shows as a preview, everything is kept only on Save. Cancel puts the saved look back.
   const saved = useRef<Settings>(settings);
-  const dirty = settings.palette !== saved.current.palette || settings.sound !== saved.current.sound || settings.vibration !== saved.current.vibration;
+  const dirty = settings.language !== saved.current.language || settings.palette !== saved.current.palette || settings.sound !== saved.current.sound || settings.vibration !== saved.current.vibration;
   const update = (patch: Partial<Settings>) => {
     const next = { ...settings, ...patch };
     setSettings(next);
     applyAccessibility(next);
+    if (patch.language) setLanguage(next.language); // the whole game changes language at once, as a preview
   };
   const cancel = () => {
     applyAccessibility(saved.current);
+    setLanguage(saved.current.language ?? 'en');
     onClose();
   };
   const save = () => {
-    const next = { ...loadSettings(), palette: settings.palette, sound: settings.sound, vibration: settings.vibration };
+    const next = { ...loadSettings(), language: settings.language, palette: settings.palette, sound: settings.sound, vibration: settings.vibration };
     saveSettings(next);
     applyAccessibility(next);
     applyFeedbackSettings(next);
@@ -46,6 +48,21 @@ export function GameSettingsSheet({ onClose, onChanged }: { onClose: () => void;
     <div className="overlay game-settings-overlay" onClick={cancel}>
       <div className="overlay-card game-settings-card" role="dialog" aria-modal="true" aria-labelledby="game-settings-title" onClick={(e) => e.stopPropagation()}>
         <h2 id="game-settings-title">{t('Settings')}</h2>
+
+        <fieldset className="theme-picker language-picker">
+          <legend>{t('Language')}</legend>
+          {LANGUAGES.map((l) => (
+            <button
+              key={l.code}
+              type="button"
+              className={`theme-chip${settings.language === l.code ? ' is-on' : ''}`}
+              aria-pressed={settings.language === l.code}
+              onClick={() => update({ language: l.code })}
+            >
+              {l.label}
+            </button>
+          ))}
+        </fieldset>
 
         <fieldset className="theme-picker palette-picker">
           <legend>{t('Colour palette')}</legend>

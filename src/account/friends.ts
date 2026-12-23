@@ -4,11 +4,14 @@ import { refreshCoins } from './coins';
 
 /** Friends and coin requests, as the server keeps them. The page only asks; the server decides. */
 export interface Person { username: string; displayName: string }
-export type Relation = 'none' | 'friend' | 'sent' | 'received';
+/** What a friend is doing now. A friend who is not in the game, or who hides, is offline. */
+export type Status = 'offline' | 'online' | 'lobby' | 'playing';
+export interface Friend extends Person { status?: Status; /** When they were last in the game (ms), if they have been and do not hide it. */ lastSeen?: number }
+export type Relation = 'none' | 'friend' | 'sent' | 'received' | 'blocked';
 export interface Found extends Person { relation: Relation }
 export interface AskView extends Person { id: string; amount: number; at: number }
 export interface FriendsView {
-  friends: Person[];
+  friends: Friend[];
   incoming: Person[];
   outgoing: Person[];
   asksToMe: AskView[];
@@ -73,3 +76,57 @@ export const sendCoinsTo = (username: string, amount: number, key: string) => po
 export const askFriendForCoins = (username: string, amount: number) => post('/api/coins/ask', { username, amount });
 export const answerCoinAsk = (askId: string, accept: boolean) => post('/api/coins/ask/answer', { askId, accept }, 'both');
 export const cancelCoinAsk = (askId: string) => post('/api/coins/ask/cancel', { askId });
+
+/** The small card another player sees: coins, games played, games won, and how we are related. */
+export interface ProfileCard extends Person {
+  coins: number;
+  played: number;
+  won: number;
+  xp?: number;
+  relation: 'none' | 'friend' | 'sent' | 'received';
+  blocked: boolean;
+}
+export async function fetchProfile(username: string): Promise<ProfileCard | null> {
+  const res = await authFetch<ProfileCard>(`/api/friends/profile?username=${encodeURIComponent(username)}`);
+  return res.ok ? res.data : null;
+}
+export const blockPlayer = (username: string) => post('/api/friends/block', { username });
+export const unblockPlayer = (username: string) => post('/api/friends/unblock', { username });
+export const REPORT_REASONS = ['cheating', 'abuse', 'spam', 'other'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+export const reportPlayer = (username: string, reason: ReportReason, roomId: string) => post('/api/friends/report', { username, reason, roomId });
+
+/** A friend asking this player to join a room. */
+export interface Invite { id: string; roomId: string; username: string; displayName: string; at: number }
+let invites: Invite[] = [];
+const inviteListeners = new Set<() => void>();
+function setInvites(next: Invite[]): void {
+  if (next.length === invites.length && next.every((n, i) => n.id === invites[i].id)) return;
+  invites = next;
+  inviteListeners.forEach((l) => l());
+}
+export function useInvites(): Invite[] {
+  return useSyncExternalStore(
+    (cb) => {
+      inviteListeners.add(cb);
+      return () => inviteListeners.delete(cb);
+    },
+    () => invites,
+    () => [],
+  );
+}
+
+/** Tells the server what this player is doing, so friends can see it. The reply carries any invitations. Quiet on any failure. */
+export async function sendPresence(state: 'online' | 'lobby' | 'playing', hidden: boolean): Promise<void> {
+  if (!getSession() || getAdminSession() || (typeof import.meta !== 'undefined' && import.meta.env.MODE === 'test')) return;
+  const res = await authFetch<{ invites?: Invite[] }>('/api/friends/beat', { method: 'POST', body: { state, hidden } });
+  if (res.ok) setInvites(res.data.invites ?? []);
+}
+
+/** Asks friends (who are online) to join a room. */
+export const inviteFriends = (usernames: string[], roomId: string) => post('/api/friends/invite', { usernames, roomId });
+/** The invited player joined or said no: the invitation goes away. */
+export async function answerInvite(inviteId: string): Promise<void> {
+  setInvites(invites.filter((i) => i.id !== inviteId));
+  await authFetch('/api/friends/invite/answer', { method: 'POST', body: { inviteId } });
+}

@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 
 import { t } from '../i18n';
-import { AccountMenu } from './AccountMenu';
+import { AccountMenu, AccountMenuItems, LogoutItem } from './AccountMenu';
 import { MenuItem } from './MenuItems';
 import { useExclusiveMenu } from './menuBus';
 /** The home icon (a small house). */
@@ -41,6 +41,10 @@ export function ScreenBar({ onHome, dev, bottom }: { onHome: () => void; dev?: R
           <nav className="home-menu" aria-label={t('More')}>
             <MenuItem icon="home" label={t('Home')} onClick={() => { setOpen(false); onHome(); }} />
             {dev}
+            <div className="menu-account-items">
+              <AccountMenuItems onPick={() => setOpen(false)} />
+              <LogoutItem onPick={() => setOpen(false)} />
+            </div>
           </nav>
         )}
       </div>

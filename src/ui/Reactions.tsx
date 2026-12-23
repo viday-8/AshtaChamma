@@ -21,6 +21,28 @@ export function SpeakerIcon({ size = 18 }: { size?: number }) {
   );
 }
 
+/** A smiley face: the button that opens emojis, phrases and attacks. Drawn as a shape so it looks the same on iPhone and Android. */
+export function SmileIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="9.5" />
+      <path d="M8 14.2a4.6 4.6 0 0 0 8 0" />
+      <circle cx="9" cy="9.7" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="9.7" r="0.9" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** A speech bubble with sound bars inside: a spoken message. The voice button's icon. */
+export function VoiceIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.55L3 20.5l1.45-4.9A8.5 8.5 0 1 1 21 11.5z" />
+      <path d="M8.5 10.5v2M12 8.5v6M15.5 10v3" />
+    </svg>
+  );
+}
+
 /** The star that adds or removes an item from the player's favourites. */
 function FavStar({ kind, item }: { kind: CatalogKind; item: CatalogItem }) {
   const { favs } = useFavourites();
@@ -152,11 +174,11 @@ export function ReactionTray({
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   return (
     <div className="reaction-tray" onClick={stop}>
-      <button type="button" className="reaction-toggle" aria-label="Reactions" aria-expanded={open} title="Send a reaction" onClick={() => { setVoiceOpen(false); setOpen((o) => !o); }}>
-        {t('React')}
+      <button type="button" className="reaction-toggle" aria-label="Reactions" aria-expanded={open} title={t('React')} onClick={() => { setVoiceOpen(false); setOpen((o) => !o); }}>
+        <SmileIcon size={17} />
       </button>
       <button type="button" className="voice-toggle" aria-label={t('Voice reactions')} aria-expanded={voiceOpen} title={t('Voice reactions')} onClick={() => { setOpen(false); setVoiceOpen((o) => !o); }}>
-        <SpeakerIcon />
+        <VoiceIcon />
       </button>
       {voiceOpen &&
         createPortal(

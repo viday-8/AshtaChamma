@@ -1,4 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { guestName } from '../account/guest';
+import { CoinChip, CoinsDialog } from './Coins';
+import { FriendsButton } from './Friends';
 import { Avatar } from '../account/AccountScreens';
 import { useAccount } from '../account/account';
 import { signOut, useSession } from '../admin/session';
@@ -27,7 +30,10 @@ export function AccountMenuItems({ onPick }: { onPick: () => void }) {
           {isAdmin && <MenuItem icon="reactions" label={t('Reactions')} onClick={run(() => goTo('reactions'))} />}
         </>
       ) : (
-        <MenuItem icon="signin" label={t('Sign in')} onClick={run(() => goTo('login'))} />
+        <>
+          <p className="account-who">{guestName()} <small>({t('guest')})</small></p>
+          <MenuItem icon="signin" label={t('Sign in')} onClick={run(() => goTo('login'))} />
+        </>
       )}
       <MenuItem icon="suggest" label={t('Suggest an idea')} onClick={run(() => openFeedback('suggestion'))} />
     </>
@@ -76,20 +82,20 @@ export function AccountMenu() {
     };
   }, [open, setOpen]);
 
+  const [coinsOpen, setCoinsOpen] = useState(false);
+  const who = session && account ? account.displayName : guestName();
+
   return (
     <div className="home-menu-wrap account-wrap" ref={ref}>
-      <button type="button" className="icon-round account-btn" aria-label={t('Account and feedback')} title={account?.displayName ?? t('Account and feedback')} aria-expanded={open} onClick={() => setOpen(!open)}>
-        {session && account ? (
-          <Avatar src={account.avatar} name={account.displayName} size={38} />
-        ) : (
-          <span className="icon-svg" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round">
-              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-              <circle cx="12" cy="7" r="4" />
-            </svg>
-          </span>
-        )}
-      </button>
+      {/* The coins and the account, together, on every screen that has a top bar */}
+      <div className="account-cluster">
+        <FriendsButton />
+        <CoinChip compact className="top-coins" onClick={() => { setOpen(false); setCoinsOpen(true); }} />
+        <button type="button" className="icon-round account-btn" aria-label={t('Account and feedback')} title={who} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Avatar src={session && account ? account.avatar : null} name={session && account ? account.displayName : 'G'} size={38} />
+        </button>
+      </div>
+      {coinsOpen && <CoinsDialog onClose={() => setCoinsOpen(false)} onSignIn={() => goTo('login')} />}
       {open && (
         <nav className="home-menu account-menu" aria-label={t('Account and feedback')}>
           <AccountMenuItems onPick={() => setOpen(false)} />

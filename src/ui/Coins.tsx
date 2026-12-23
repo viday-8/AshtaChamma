@@ -20,14 +20,14 @@ export function CoinIcon({ size = 18 }: { size?: number }) {
 }
 
 /** The coin balance as a button: tap it for what coins are and how to get more. */
-export function CoinChip({ onClick, className = '' }: { onClick: () => void; className?: string }) {
+export function CoinChip({ onClick, className = '', compact = false }: { onClick: () => void; className?: string; /** In a top bar: just the coin and the number. */ compact?: boolean }) {
   const { balance, guest } = useCoins();
   const waiting = waitingCount(useFriends());
   return (
     <button type="button" className={`coin-chip ${className}`.trim()} onClick={onClick} aria-label={t('Coins: {n}. Tap for details.', { n: coinText(balance) })}>
       <CoinIcon size={18} />
       <b>{coinText(balance)}</b>
-      {guest && <small>{t('guest')}</small>}
+      {guest && !compact && <small>{t('guest')}</small>}
       {waiting > 0 && <span className="coin-chip-dot" aria-label={t('{n} waiting', { n: waiting })}>{waiting}</span>}
     </button>
   );

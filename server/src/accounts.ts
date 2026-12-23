@@ -1,3 +1,6 @@
+import { InviteBook, PresenceBook, cleanActivity } from './friendPresence';
+import { LEVEL_UP_COINS, levelOf } from '../../src/game/xp';
+import { recordGame, SqlSocial, blockPlayer, blockedList, profileCard, reportPlayer, unblockPlayer, type SocialCtx, type SocialStore } from './social';
 import { SqlFriends, answerAsk, answerFriend, askCoins, cancelAsk, friendsView, removeFriend, requestFriend, searchPlayers, sendCoins, type FriendStore } from './friends';
 import { SqlCoins, claimInvite, credit, debit, getBalance, type CoinStore } from './coins';
 import { AVATAR_MAX_CHARS, DISPLAY_NAME_MAX, type Account, type HistoryItem, type ProfilePatch } from '../../src/net/accountTypes';
@@ -63,6 +66,11 @@ export function validatePatch(raw: unknown): { ok: true; patch: ProfilePatch } |
       patch.contactEmail = email;
     }
   }
+  if ('language' in r) {
+    if (r.language === null || r.language === '') patch.language = null;
+    else if (r.language === 'en' || r.language === 'te' || r.language === 'hi') patch.language = r.language;
+    else return { ok: false, error: 'Choose English, Telugu or Hindi.' };
+  }
   return { ok: true, patch };
 }
 
@@ -101,6 +109,8 @@ interface Row {
   passwordHash: string | null;
   email: string | null;
   contactEmail: string | null;
+  /** The player's default language (en, te or hi), if they chose one. */
+  language?: string | null;
   displayName: string;
   avatar: string | null;
   loginName: string;
@@ -211,6 +221,7 @@ export function toAccount(row: Row): Account {
     displayName: row.displayName,
     avatar: row.avatar,
     contactEmail: row.contactEmail,
+    language: row.language === 'en' || row.language === 'te' || row.language === 'hi' ? row.language : null,
     googleEmail: row.email,
     loginName: row.username ?? row.loginName,
     createdAt: row.createdAt,
@@ -335,13 +346,24 @@ export function registrationStats(store: AccountStore, since: number, until: num
   };
 }
 
+/** Counts a finished game and pays 500 coins for every level a player reached. The reference names the level, so a repeat never pays twice. */
+export function recordGameWithRewards(social: SocialStore, coins: CoinStore, list: { account: string; won: boolean; xp?: number }[], now: number): void {
+  const before = new Map(list.map((p) => [p.account, social.stats(p.account).xp]));
+  recordGame(social, list);
+  for (const p of list) {
+    const from = levelOf(before.get(p.account) ?? 0);
+    const to = levelOf(social.stats(p.account).xp);
+    for (let level = from + 1; level <= to; level += 1) credit(coins, p.account, LEVEL_UP_COINS, 'level', `level-${level}`, now);
+  }
+}
+
 /* ───────── The Durable Object ───────── */
 
 class SqlAccounts implements AccountStore {
   constructor(private readonly sql: SqlStorage) {
     sql.exec(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, role TEXT NOT NULL, email TEXT UNIQUE, contact_email TEXT, display_name TEXT NOT NULL, avatar TEXT, login_name TEXT NOT NULL, created_at INTEGER NOT NULL)`);
     // Accounts made before usernames existed get the two new columns.
-    for (const column of ['username TEXT', 'password_hash TEXT']) {
+    for (const column of ['username TEXT', 'password_hash TEXT', 'language TEXT']) {
       try {
         sql.exec(`ALTER TABLE accounts ADD COLUMN ${column}`);
       } catch {
@@ -362,6 +384,7 @@ class SqlAccounts implements AccountStore {
       passwordHash: (r.password_hash as string | null) ?? null,
       email: (r.email as string | null) ?? null,
       contactEmail: (r.contact_email as string | null) ?? null,
+      language: (r.language as string | null) ?? null,
       displayName: r.display_name as string,
       avatar: (r.avatar as string | null) ?? null,
       loginName: r.login_name as string,
@@ -389,7 +412,7 @@ class SqlAccounts implements AccountStore {
     this.sql.exec('INSERT INTO accounts (id, role, email, contact_email, display_name, avatar, login_name, created_at, username, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', row.id, row.role, row.email, row.contactEmail, row.displayName, row.avatar, row.loginName, row.createdAt, row.username, row.passwordHash);
   }
   update(id: string, patch: Partial<Row>) {
-    const cols: Record<string, string> = { email: 'email', contactEmail: 'contact_email', displayName: 'display_name', avatar: 'avatar', loginName: 'login_name' };
+    const cols: Record<string, string> = { email: 'email', contactEmail: 'contact_email', language: 'language', displayName: 'display_name', avatar: 'avatar', loginName: 'login_name' };
     for (const [key, value] of Object.entries(patch)) {
       const col = cols[key];
       if (col) this.sql.exec(`UPDATE accounts SET ${col} = ? WHERE id = ?`, value ?? null, id);
@@ -446,11 +469,20 @@ export class Accounts {
   private store: AccountStore;
   private coins: CoinStore;
   private friends: FriendStore;
+  private social: SocialStore;
+  private book = new PresenceBook();
+  private invites = new InviteBook();
+  private sql: SqlStorage;
+  /** When each player's "last seen" was last written (at most once a minute per player). */
+  private seenWritten = new Map<string, number>();
 
   constructor(ctx: DurableObjectState) {
+    this.sql = ctx.storage.sql;
+    this.sql.exec('CREATE TABLE IF NOT EXISTS last_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     this.store = new SqlAccounts(ctx.storage.sql);
     this.coins = new SqlCoins(ctx.storage.sql);
     this.friends = new SqlFriends(ctx.storage.sql);
+    this.social = new SqlSocial(ctx.storage.sql);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -471,16 +503,92 @@ export class Accounts {
       return Response.json(credit(this.coins, id, amount, kind, ref, now));
     }
 
+    // The room server asks who an account is (their public username), and reports a finished game.
+    if (op === 'who' && id) {
+      const row = this.store.byId(id);
+      return Response.json({ username: row?.role === 'user' ? row.username : null });
+    }
+    if (op === 'f:gameDone' && Array.isArray(body?.players)) {
+      const list = (body.players as { account?: unknown; won?: unknown; xp?: unknown }[]).flatMap((p) => (typeof p.account === 'string' && /^u_[a-f0-9]{24}$/.test(p.account) ? [{ account: p.account, won: p.won === true, xp: Number(p.xp) || 0 }] : []));
+      recordGameWithRewards(this.social, this.coins, list, now);
+      return Response.json({ ok: true });
+    }
+
     // Friends and coin requests (the worker only sends the id of the signed-in player).
     if (id && typeof op === 'string' && op.startsWith('f:')) {
-      const c = { accounts: this.store, friends: this.friends, coins: this.coins };
+      const c = { accounts: this.store, friends: this.friends, coins: this.coins, social: this.social };
+      const sc: SocialCtx = {
+        accounts: this.store,
+        social: this.social,
+        unfriend: (me, other) => { removeFriend(c, me, this.store.byId(other)?.username ?? ''); this.invites.dropBetween(me, other); },
+        coins: (who) => getBalance(this.coins, who, now),
+        relation: (me, other) => {
+          const l = this.friends.link(me, other);
+          return !l ? 'none' : l.status === 'accepted' ? 'friend' : l.requester === me ? 'sent' : 'received';
+        },
+      };
       // The admin is not a player: only search and send, to any username. Everything else here is for players.
       if (id === 'admin' && op !== 'f:search' && op !== 'f:send') return Response.json({ error: 'Not for the admin account.' }, { status: 400 });
       const ref = typeof body?.ref === 'string' ? body.ref.slice(0, 80) : crypto.randomUUID();
       const answer = body?.accept === true;
       const reply = (r: { ok: boolean }) => Response.json(r, { status: r.ok ? 200 : 400 });
+      if (op === 'f:block') return reply(blockPlayer(sc, id, body?.username, now));
+      if (op === 'f:unblock') return reply(unblockPlayer(sc, id, body?.username));
+      if (op === 'f:blocked') return Response.json(blockedList(sc, id));
+      if (op === 'f:report') return reply(reportPlayer(sc, id, body?.username, body?.reason, body?.roomId, crypto.randomUUID(), now));
+      if (op === 'f:profile') { const r = profileCard(sc, id, body?.username); return Response.json(r.ok ? r.card : r, { status: r.ok ? 200 : 404 }); }
       if (op === 'f:search') return Response.json(searchPlayers(c, id, body?.q));
-      if (op === 'f:list') return Response.json(friendsView(c, id, now));
+      if (op === 'f:beat') {
+        const state = cleanActivity(body?.state);
+        if (!state) return Response.json({ error: 'Bad status.' }, { status: 400 });
+        const hidden = body?.hidden === true;
+        this.book.beat(id, state, hidden, now);
+        // "Last seen" is kept for friends' lists; a player who appears offline leaves none.
+        if (hidden) {
+          if (this.seenWritten.get(id) !== -1) {
+            this.seenWritten.set(id, -1);
+            this.sql.exec('DELETE FROM last_seen WHERE id = ?', id);
+          }
+        } else if (now - (this.seenWritten.get(id) ?? 0) > 60_000) {
+          this.seenWritten.set(id, now);
+          this.sql.exec('INSERT OR REPLACE INTO last_seen (id, at) VALUES (?, ?)', id, now);
+        }
+        // The same call brings back the invitations waiting for this player.
+        const waiting = this.invites.waitingFor(id, now).flatMap((i) => {
+          const from = this.store.byId(i.from);
+          return from?.username ? [{ id: i.id, roomId: i.roomId, username: from.username, displayName: from.displayName, at: i.at }] : [];
+        });
+        return Response.json({ ok: true, invites: waiting });
+      }
+      if (op === 'f:invite') {
+        // Ask friends who are online to join a room. Friends only, never across a block, and only those in the game now.
+        const roomId = typeof body?.roomId === 'string' && /^[A-Z2-9]{6}$/.test(body.roomId) ? body.roomId : null;
+        const names = Array.isArray(body?.usernames) ? (body.usernames as unknown[]).slice(0, 8) : [];
+        if (!roomId || names.length === 0) return Response.json({ ok: false, error: 'Choose a friend to invite.' }, { status: 400 });
+        let sent = 0;
+        for (const n of names) {
+          const row = typeof n === 'string' ? this.store.byUsername(n.trim().toLowerCase()) : null;
+          if (!row || row.role !== 'user' || this.friends.link(id, row.id)?.status !== 'accepted') continue;
+          if (this.social.isBlocking(id, row.id) || this.social.isBlocking(row.id, id)) continue;
+          if (this.book.statusOf(row.id, now) !== 'online') continue;
+          if (this.invites.add(id, row.id, roomId, crypto.randomUUID(), now)) sent += 1;
+        }
+        return sent ? Response.json({ ok: true, sent }) : Response.json({ ok: false, error: 'None of them can be invited right now.' }, { status: 400 });
+      }
+      if (op === 'f:inviteAnswer') {
+        this.invites.answer(id, typeof body?.inviteId === 'string' ? body.inviteId : '');
+        return Response.json({ ok: true });
+      }
+      if (op === 'f:list') {
+        const view = friendsView(c, id, now);
+        const withStatus = view.friends.map((p) => {
+          const row = this.store.byUsername(p.username);
+          const status = row ? this.book.statusOf(row.id, now) : 'offline';
+          const seen = row && status === 'offline' ? this.sql.exec('SELECT at FROM last_seen WHERE id = ?', row.id).toArray()[0] : undefined;
+          return { ...p, status, ...(seen ? { lastSeen: Number(seen.at) } : {}) };
+        });
+        return Response.json({ ...view, friends: withStatus });
+      }
       if (op === 'f:request') return reply(requestFriend(c, id, body?.username, now));
       if (op === 'f:answer') return reply(answerFriend(c, id, body?.username, answer, now));
       if (op === 'f:remove') return reply(removeFriend(c, id, body?.username));
@@ -507,14 +615,15 @@ export class Accounts {
     const account = id ? getAccount(this.store, id) : null;
     if (!account) return Response.json({ error: 'Account not found.' }, { status: 404 });
 
-    if (op === 'get') return Response.json(account);
+    const xp = this.social.stats(id).xp;
+    if (op === 'get') return Response.json({ ...account, xp });
     if (op === 'update') {
       const checked = validatePatch(body?.patch);
       if (!checked.ok) return Response.json({ error: checked.error }, { status: 400 });
       // An account always keeps an email: a password account cannot drop its only one.
       const row = this.store.byId(id);
       if (checked.patch.contactEmail === null && row && row.role === 'user' && !row.email) return Response.json({ error: 'Keep an email address on your account.' }, { status: 400 });
-      return Response.json(updateProfile(this.store, id, checked.patch));
+      return Response.json({ ...updateProfile(this.store, id, checked.patch), xp });
     }
     if (op === 'link' && typeof body?.email === 'string') {
       const linked = linkGoogle(this.store, id, body.email);

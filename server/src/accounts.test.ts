@@ -258,3 +258,20 @@ describe('Game layouts on the account', () => {
     expect(store.layouts('u2')).toBe('{"choice":{"phone":"large"}}');
   });
 });
+
+describe('the default language on a profile', () => {
+  it('accepts English, Telugu and Hindi, or none, and refuses anything else', () => {
+    expect(validatePatch({ language: 'te' })).toMatchObject({ ok: true, patch: { language: 'te' } });
+    expect(validatePatch({ language: 'hi' })).toMatchObject({ ok: true, patch: { language: 'hi' } });
+    expect(validatePatch({ language: null })).toMatchObject({ ok: true, patch: { language: null } });
+    expect(validatePatch({ language: 'fr' }).ok).toBe(false);
+  });
+  it('is kept on the account and returned with it', () => {
+    const store = new MemoryAccounts();
+    const made = registerUser(store, { username: 'asha', passwordHash: 'x', displayName: 'Asha', contactEmail: null }, 1);
+    if (!made.ok) throw new Error('register failed');
+    expect(made.account.language).toBeNull();
+    expect(updateProfile(store, made.account.id, { language: 'te' })?.language).toBe('te');
+    expect(getAccount(store, made.account.id)?.language).toBe('te');
+  });
+});

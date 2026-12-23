@@ -715,3 +715,100 @@ Setup for Google sign-in (one time, done by the owner):
 - **Manual test:** play: every kill makes a game-style hit, a double kill two hits, a triple kill three hits with a
   sparkle, a revenge a heavy boom; the first coin to the centre plays a fanfare. No voice clip plays by itself. Open the
   speaker list: all 15 clips are there. In Reactions (admin) the old "Automatic game sounds" box is gone.
+
+## Phase 8: Friends, profile card, block and report, presence, challenges (in progress)
+
+Decisions (from the owner): the card shows coins, games played, games won. Guests are not tappable. Block is **light**
+(ends the friendship, stops friend requests, coin gifts and coin asks both ways; the blocked player is not told; it does NOT
+keep two players out of the same room). Friends' status is visible to friends only, with an "Appear offline" switch.
+
+#### [~] 8.1 Server: block, report, profile card, game stats (no screen yet)
+- New `server/src/social.ts` (block, unblock, blocked list, report with reasons cheating/abuse/spam/other and 5 per day,
+  profile card, per-account games played / won). Friend requests, coin gifts and coin asks are refused between blocked players;
+  a blocker is hidden from the blocked player's search and card. New routes: `/api/friends/block`, `/unblock`, `/blocked`,
+  `/report`, `/profile?username=`. Reports are stored in the Accounts object (admin list comes later).
+- Not wired yet: counting a finished game (needs the account of each seat, 8.2).
+- **Manual test:** none in the browser yet; `npm test` covers it (server/src/social.test.ts).
+
+#### [~] 8.2 Tap an opponent's name: profile card with Add friend, Block, Report
+- The room remembers each signed-in player's account and sends the username of each seat; a finished online game adds to
+  played / won (once). In an online game, a signed-in viewer can tap a signed-in opponent's name to open a small card:
+  coins, games played, games won, with Add friend (or Accept), Block (asks first) / Unblock, and Report (cheating, abuse,
+  spam, other). Guests' names are plain text; a guest viewer sees no cards. Not available in Team Up rooms.
+- Needs the Worker deployed (new routes, new tables). Games played before this change are not counted.
+- **Manual test (two accounts, online room):** A and B join one room. Each taps the other's name: the card shows coins, 0
+  games, 0 won. A taps Add friend: B opens A's card and sees Accept; accept, both show Friends. Block asks first, then
+  both lose the friendship and A cannot send B a request. Report: pick a reason, a thank-you shows. Finish a game: the
+  winner's card shows 1 played, 1 won, the other 1 played, 0 won. Join as a guest: names are not tappable.
+
+#### [~] 8.3 Friends list with status (online, playing, in a lobby) and "Appear offline"
+- A signed-in player's game sends a status every 20 seconds: online (anywhere in the app), in a lobby, or playing (any game).
+  The server keeps it in memory; no beat for 45 seconds means offline. The friends list shows a coloured dot and the status
+  for each friend (green online, gold lobby, blue playing, grey offline), friends who are in the game first, and an
+  "N online" count. New **Friends** button on the home screen (next to the coins), with the online count and a number for
+  requests waiting. Settings, Privacy: **Appear offline to friends** (you still play normally; friends see you as offline).
+- Needs the Worker deployed (new route `/api/friends/beat`).
+- **Manual test (two accounts, two browsers, friends already):** A signs in and opens Friends: B shows grey, Offline. B opens
+  the game: within 20 seconds A's list shows B green, Online. B starts a pass-and-play game: blue, Playing. B opens an online
+  lobby: gold, In a lobby. B turns on Appear offline: A sees Offline. B closes the tab: Offline after about a minute.
+
+#### [~] 8.4 Challenge a friend: invite from the room lobby, notification with Join
+- In an online lobby a signed-in player has **Invite friends**: the list shows each friend's status; those who are online
+  (not in a game) have an Invite button. The friend sees, on any screen except a game in progress, "NAME is challenging you.
+  Join their room?" with **Join** (goes straight into the room; leaves a lobby they were in) and **Not now**. An invitation
+  lasts 2 minutes. Only friends, never across a block. If the room is full, closed or needs more coins than they have, the
+  usual message shows.
+- The invitation travels on the status report, which is now every 8 seconds, so it arrives within about 8 seconds (not
+  instantly). A live connection can replace this later if that feels slow.
+- Needs the Worker deployed (new routes `/api/friends/invite`, `/invite/answer`).
+
+#### [~] 8.5 Translations, language in a game, and a default language on the profile
+- Telugu and Hindi text added for every player-facing string (friends, coins and bets, settings, challenge pop-up, profile
+  card, status words). Admin screens stay English. A test checks every translation keeps the same {holes} as the English.
+- In a game: Menu, Settings, **Language** (English, Telugu, Hindi): the whole game changes at once as a preview; Save keeps
+  it, Cancel puts it back.
+- Profile: **Default language** (Same as this device, English, Telugu, Hindi), saved on the account. It is applied every
+  time that player signs in (on any device), and when they change it. After that, the device's own language setting still
+  works as before.
+- **Manual test:** sign in, Profile, Default language: Telugu, Save: the game turns Telugu. Sign out, set the device to
+  English, sign in again: Telugu. Start an online game, Menu, Settings, Language: Hindi, Save: the game is in Hindi.
+
+#### [~] 8.6 Top-bar identity (coins + avatar) and layout polish
+- Every screen with a top bar now shows the coin count and the profile avatar at the top right, on phone, tablet and
+  desktop. Signed-in players see their avatar; guests see a "G" and a random name (e.g. "Tiger 482", kept on the device)
+  in the menu, with the default coins. Tapping the coins opens the coins dialog.
+- Play online: the title sits next to the back button; the coin pill is no longer inside the card.
+- **Manual test:** as a guest, open Home, Play online, Settings, Rules on a phone: coins and "G" are top right on each,
+  nothing overlaps, and "Play online" sits beside the back arrow. Sign in: your avatar replaces the "G". Check a tablet
+  and a desktop window the same way.
+
+#### [~] 8.7 Friends icon in the top bar; account moves into the phone menu
+- The big Friends button on the home screen is gone. A Friends icon sits in the top bar of every screen, next to the
+  coins (guests too: it takes them to sign in). It fades in and out softly while any friend is online or playing; a red number shows
+  requests waiting for you.
+- Tap it: friends who are in the game come first ("Online now", with Online / In a lobby / Playing), then "Offline" with
+  "Last seen 5 min ago" (kept on the server; a player who chose "Appear offline" shows no last seen).
+- Phones: the avatar is no longer in the bar. Profile, Suggest an idea and Log out are back in the burger menu. Coins and
+  the Friends icon stay on the bar. Tablets and desktops keep the avatar.
+- **Manual test:** sign in on two devices and make them friends. On a phone and a tablet, the Friends icon shows beside the
+  coins on Home, Play online and Settings, and pulses while the friend is online. Tap it: the friend is under Online now.
+  Close the friend's tab and wait a minute: they move to Offline with "Last seen". On a phone open the burger menu:
+  Profile and Log out are there.
+
+#### [~] 8.8 Funny win banner and share picture, and XP with levels
+- **Win banner:** a bouncing trophy, "And the seeds go to…", a shimmering winner name, a funny one-liner for the winner
+  (it depends on how they won: many kills, no kills, no coin lost) and a kind tease for the last place. Seeds and
+  sparkles fall with the confetti. **Share picture:** the same trophy, quip and tease, each player's XP, and
+  "Think you can beat me? Play Ashta Chamma".
+- **XP and levels:** every signed-in player starts at level 1; every 50 XP is one level. XP is earned in **online** games
+  only (pass and play and bot games give none, so it cannot be farmed) and never goes down. Examples: win +20, 2nd +12,
+  3rd +8, 4th +4, finishing a game +3, each kill +3 (up to 10), hat-trick of 3+ kills +8, each coin home in the centre +4,
+  revenge +6, first draw/kill/pivot/centre +2/+4/+3/+5, escaped every kill (no coin lost while others made 2+ kills) +10,
+  power throws +1 each (up to 6). All numbers are in one table, `XP_RULES` in `src/game/xp.ts`.
+- Every level reached pays **500 coins** (paid by the server, once per level; the banner shows it with the Level up).
+- Online, the game-over banner shows "+N XP" beside every signed-in player. Your own panel shows the total, a level bar
+  that fills, "Level up!" and the list of what earned it. Your level and bar are on your Profile; other players' level is
+  on their profile card (tap their name).
+- **Manual test:** two signed-in players play an online game to the end: both see "+N XP" next to both names; the winner's
+  XP is highest; your panel lists what you earned; the Profile shows the new XP. Play enough games to cross 50 XP: "Level
+  up!" shows. Tap Share: the picture shows the trophy, the funny line and XP. Pass and play shows the new banner with no XP.

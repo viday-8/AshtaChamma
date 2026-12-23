@@ -3,13 +3,29 @@ import { createPortal } from 'react-dom';
 import { useCoins, coinText } from '../account/coins';
 import {
   answerCoinAsk, answerFriend, askFriendForCoins, cancelCoinAsk, refreshFriends, removeFriend, requestFriend,
-  searchPlayers, sendCoinsTo, useFriends, type Found, type Person,
+  inviteFriends, searchPlayers, sendCoinsTo, useFriends, waitingCount, type Found, type Person, type Status,
 } from '../account/friends';
+import { useSession } from '../admin/session';
 import { SEND_MIN } from '../net/coins';
 import { useOverlayRoot } from './overlayRoot';
 import { CoinIcon } from './Coins';
 import { Ico } from './Ico';
+import { goTo } from './appNav';
 import { t } from '../i18n';
+
+const STATUS_TEXT: Record<Status, string> = { offline: 'Offline', online: 'Online', lobby: 'In a lobby', playing: 'Playing' };
+
+/** "last seen 5 min ago" in the player's language. */
+export function lastSeenText(at: number | undefined, now = Date.now()): string {
+  if (!at) return t('Offline');
+  const min = Math.max(0, Math.floor((now - at) / 60000));
+  if (min < 2) return t('Last seen just now');
+  if (min < 60) return t('Last seen {n} min ago', { n: min });
+  const h = Math.floor(min / 60);
+  if (h < 24) return t('Last seen {n} h ago', { n: h });
+  const d = Math.floor(h / 24);
+  return d === 1 ? t('Last seen yesterday') : t('Last seen {n} days ago', { n: d });
+}
 
 type Mode = { kind: 'send' | 'ask'; username: string } | null;
 
@@ -25,6 +41,7 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; good: boolean } | null>(null);
   const key = useRef('');
+  const onlineCount = v.friends.filter((f) => (f.status ?? 'offline') !== 'offline').length;
 
   // Keep the lists fresh while the window is open (new requests from friends show up).
   useEffect(() => {
@@ -78,9 +95,24 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
     setNote(null);
   };
 
-  const Who = ({ p }: { p: Person }) => (
-    <span className="friend-who"><b>{p.displayName}</b><small>@{p.username}</small></span>
+  const Who = ({ p, status, seen }: { p: Person; status?: Status; seen?: number }) => (
+    <span className="friend-who">
+      <b>{status && <i className={`presence-dot is-${status}`} aria-hidden="true" />}{p.displayName}</b>
+      <small>@{p.username}{status && <> · {status === 'offline' ? lastSeenText(seen) : t(STATUS_TEXT[status])}</>}</small>
+    </span>
   );
+  const friendRow = (p: (typeof v.friends)[number]) => (
+    <li key={p.username}>
+      <Who p={p} status={p.status ?? 'offline'} seen={p.lastSeen} />
+      <span className="friend-actions">
+        <button type="button" className="btn-small" onClick={() => open('send', p.username)}>{t('Send')}</button>
+        <button type="button" className="btn-small is-quiet" onClick={() => open('ask', p.username)}>{t('Borrow')}</button>
+        <button type="button" className="btn-small is-quiet" aria-label={t('Remove {who}', { who: p.username })} title={t('Remove friend')} disabled={busy} onClick={() => void run(() => removeFriend(p.username), t('Removed {who}.', { who: p.username }))}><Ico name="x" size={14} /></button>
+      </span>
+    </li>
+  );
+  const onlineFriends = v.friends.filter((f) => (f.status ?? 'offline') !== 'offline');
+  const offlineFriends = v.friends.filter((f) => (f.status ?? 'offline') === 'offline').sort((a, b) => (b.lastSeen ?? 0) - (a.lastSeen ?? 0));
 
   return createPortal(
     <div className="overlay coins-overlay" onClick={onClose}>
@@ -141,22 +173,19 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
         )}
 
         {!admin && <section className="friend-block">
-          <h3>{t('Your friends')} <small>({v.friends.length})</small></h3>
-          {v.friends.length === 0 ? (
-            <p className="friend-empty">{t('No friends yet. Search a username above and tap Add.')}</p>
-          ) : (
-            <ul className="friend-list">
-              {v.friends.map((p) => (
-                <li key={p.username}>
-                  <Who p={p} />
-                  <span className="friend-actions">
-                    <button type="button" className="btn-small" onClick={() => open('send', p.username)}>{t('Send')}</button>
-                    <button type="button" className="btn-small is-quiet" onClick={() => open('ask', p.username)}>{t('Borrow')}</button>
-                    <button type="button" className="btn-small is-quiet" aria-label={t('Remove {who}', { who: p.username })} title={t('Remove friend')} disabled={busy} onClick={() => void run(() => removeFriend(p.username), t('Removed {who}.', { who: p.username }))}><Ico name="x" size={14} /></button>
-                  </span>
-                </li>
-              ))}
-            </ul>
+          <h3>{t('Your friends')} <small>({onlineCount} {t('online')} · {v.friends.length})</small></h3>
+          {v.friends.length === 0 && <p className="friend-empty">{t('No friends yet. Search a username above and tap Add.')}</p>}
+          {onlineFriends.length > 0 && (
+            <>
+              <h4 className="friend-group">{t('Online now')}</h4>
+              <ul className="friend-list">{onlineFriends.map(friendRow)}</ul>
+            </>
+          )}
+          {offlineFriends.length > 0 && (
+            <>
+              <h4 className="friend-group">{t('Offline')}</h4>
+              <ul className="friend-list">{offlineFriends.map(friendRow)}</ul>
+            </>
           )}
         </section>}
 
@@ -203,6 +232,105 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
         )}
 
         {note && <p role="status" className={`coins-result${note.good ? ' is-good' : ''}`}>{note.text}</p>}
+      </div>
+    </div>,
+    root,
+  );
+}
+
+/**
+ * The Friends icon in the top bar of every screen (signed-in players only). It fades softly in and out while any friend
+ * is in the game; a number shows requests waiting for you. Tapping opens the list: who is online first, then the rest
+ * with when they were last seen.
+ */
+export function FriendsButton() {
+  const session = useSession();
+  const v = useFriends();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!session) return;
+    void refreshFriends();
+    const timer = window.setInterval(() => void refreshFriends(), 15000);
+    return () => window.clearInterval(timer);
+  }, [session]);
+  if (!session) {
+    // Guests see the icon too; it takes them to sign in, because friends need an account.
+    return (
+      <button type="button" className="icon-round friends-icon" onClick={() => goTo('login')} aria-label={t('Sign in to add friends')} title={t('Sign in to add friends')}>
+        <Ico name="users" size={20} />
+      </button>
+    );
+  }
+  const waiting = waitingCount(v);
+  const online = v.friends.filter((f) => (f.status ?? 'offline') !== 'offline').length;
+  return (
+    <>
+      <button
+        type="button"
+        className={`icon-round friends-icon${online > 0 ? ' has-online' : ''}`}
+        onClick={() => setOpen(true)}
+        aria-label={t('Friends: {n} online', { n: online })}
+        title={t('Friends')}
+      >
+        <Ico name="users" size={20} />
+        {online > 0 && <i className="friends-pulse" aria-hidden="true" />}
+        {waiting > 0 && <span className="coin-chip-dot" aria-label={t('{n} waiting', { n: waiting })}>{waiting}</span>}
+      </button>
+      {open && <FriendsDialog onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** In a lobby: pick friends who are online and invite them to this room. */
+export function InviteFriendsDialog({ roomId, onClose }: { roomId: string; onClose: () => void }) {
+  const root = useOverlayRoot();
+  const v = useFriends();
+  const [sent, setSent] = useState<string[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void refreshFriends();
+    const timer = window.setInterval(() => void refreshFriends(), 6000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const list = [...v.friends].sort((a, b) => Number((b.status ?? 'offline') === 'online') - Number((a.status ?? 'offline') === 'online'));
+  const invite = async (username: string) => {
+    if (busy) return;
+    setBusy(true);
+    const r = await inviteFriends([username], roomId);
+    setBusy(false);
+    if (r.ok) {
+      setSent((x) => [...x, username]);
+      setNote(null);
+    } else setNote(t(r.error));
+  };
+  return createPortal(
+    <div className="overlay coins-overlay" onClick={onClose}>
+      <div className="overlay-card coins-card friends-card" role="dialog" aria-modal="true" aria-labelledby="invite-title" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="panel-close" aria-label={t('Close')} title={t('Close')} onClick={onClose}><Ico name="x" size={18} /></button>
+        <h2 id="invite-title">{t('Invite friends')}</h2>
+        {list.length === 0 ? (
+          <p className="friend-empty">{t('No friends yet. Add friends from the Friends icon at the top.')}</p>
+        ) : (
+          <ul className="friend-list">
+            {list.map((p) => {
+              const status: Status = p.status ?? 'offline';
+              return (
+                <li key={p.username}>
+                  <span className="friend-who">
+                    <b><i className={`presence-dot is-${status}`} aria-hidden="true" />{p.displayName}</b>
+                    <small>@{p.username} · {t(STATUS_TEXT[status])}</small>
+                  </span>
+                  {sent.includes(p.username)
+                    ? <span className="friend-state">{t('Invited')}</span>
+                    : <button type="button" className="btn-small" disabled={busy || status !== 'online'} onClick={() => void invite(p.username)}>{t('Invite')}</button>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="friend-hint">{t('Only friends who are online (not in a game) can be invited. They see a message with a Join button.')}</p>
+        {note && <p role="status" className="coins-result">{note}</p>}
       </div>
     </div>,
     root,

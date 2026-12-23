@@ -42,6 +42,13 @@ export function useAccount(): Account | null {
   return session ? current : null;
 }
 
+/** Fetches the account again (after a game, so the XP it earned shows). */
+export async function refreshAccount(): Promise<void> {
+  if (!getSession()) return;
+  const r = await authFetch<Account>('/api/me');
+  if (r.ok) setAccount(r.data);
+}
+
 /** A name worth putting in a name box: the display name, once the player has chosen one. */
 export function chosenDisplayName(a: Account | null): string {
   return a && a.displayName && a.displayName !== 'Player' ? a.displayName : '';

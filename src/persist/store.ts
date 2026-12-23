@@ -127,6 +127,10 @@ export interface Settings {
   palette: PaletteName;
   /** Show the Hint button when there is a choice of move. */
   hints: boolean;
+  /** Keep the screen from dimming during a game. On unless turned off. */
+  keepAwake?: boolean;
+  /** Friends see that you are online. Turn on to show as offline to everyone. */
+  appearOffline?: boolean;
   /** Seconds a player has to move before a move is played for them; 0 = no limit. */
   moveTimer: number;
   /** Draw every player's path on the board as arrows in their colour. On unless turned off. */
@@ -145,6 +149,7 @@ export const DEFAULT_SETTINGS: Settings = {
   animate: true,
   sound: true,
   vibration: true,
+  keepAwake: true,
   colorBlind: false,
   largeText: false,
   hints: true,

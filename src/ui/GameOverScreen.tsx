@@ -1,10 +1,13 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { buildShareLines, shareResult } from './shareCard';
 import { t } from '../i18n';
 import type { GameAwards } from '../game/awards';
 import type { BadgeId } from '../game/types';
 import { BadgeStars } from './BadgeStars';
 import { CoinIcon } from './Coins';
+import { LevelBar } from './LevelBar';
+import { LEVEL_UP_COINS, XP_PER_LEVEL, levelOf, xpIntoLevel, type XpItem } from '../game/xp';
+import type { Quips } from '../game/quips';
 
 export interface PodiumSeat {
   seat: number;
@@ -16,12 +19,25 @@ export interface PodiumSeat {
   badges?: BadgeId[];
   /** Online bet games: the coins this player won (only the first finishers win). */
   coins?: number;
+  /** Online, signed-in players: the XP this game earned them. */
+  xp?: number;
+}
+
+/** What the viewer earned, with the breakdown, and their XP before this game. */
+export interface MyXp {
+  total: number;
+  items: XpItem[];
+  before: number;
 }
 
 interface GameOverScreenProps {
   /** Every seat, in finishing order (1st first). The seat left last is last. */
   placings: PodiumSeat[];
   awards?: GameAwards;
+  /** Funny lines for the winner and for the last place. */
+  quips?: Quips;
+  /** The viewer's own XP (signed-in, online). */
+  myXp?: MyXp;
   /** Play again with the same players (pass and play only). */
   onRematch?: () => void;
   /** Opens the replay of the game (when there is one to watch). */
@@ -35,6 +51,8 @@ interface GameOverScreenProps {
 const CROWN_COLOURS = ['#f2c14e', '#cfd8e3', '#d08a4e'];
 const CONFETTI_COLOURS = ['#f2c14e', '#e9b949', '#ffffff', '#d8362a', '#3b82c4', '#2e9e5b', '#e0763a'];
 const CONFETTI_COUNT = 36;
+/** Some of the confetti are seeds and sparkles, not only paper. */
+const CONFETTI_EMOJI = ['🌰', '✨', '🎉', '🌰', '⭐'];
 
 /** A small crown with the place number on it. Gold, silver and bronze for the top three. */
 function Crown({ place }: { place: number }) {
@@ -54,11 +72,11 @@ function Crown({ place }: { place: number }) {
  * The end of the game: the places, with a crown and number for each seat, shown one by one like a
  * podium. Pure CSS animation. Reduced motion shows the final places straight away.
  */
-export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay, onNewGame, onHome }: GameOverScreenProps) {
+export function GameOverScreen({ placings, awards, quips, myXp, onRematch, rematch, onReplay, onNewGame, onHome }: GameOverScreenProps) {
   const winner = placings[0];
   const [shareNote, setShareNote] = useState<string | null>(null);
   const share = async () => {
-    const result = await shareResult(buildShareLines(placings, awards));
+    const result = await shareResult(buildShareLines(placings, awards, { quip: quips?.share, roast: quips?.last ?? undefined }));
     setShareNote(result === 'saved' ? t('Picture saved') : result === 'shared' ? t('Shared') : null);
     if (result !== 'failed') setTimeout(() => setShareNote(null), 2500);
   };
@@ -68,7 +86,11 @@ export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay,
     duration: 3.2 + ((i * 7) % 20) / 10,
     colour: CONFETTI_COLOURS[i % CONFETTI_COLOURS.length],
     drift: ((i * 29) % 60) - 30,
+    emoji: i % 4 === 0 ? CONFETTI_EMOJI[(i / 4) % CONFETTI_EMOJI.length] : null,
   }));
+  const after = myXp ? myXp.before + myXp.total : 0;
+  const levelUp = !!myXp && myXp.total > 0 && levelOf(after) > levelOf(myXp.before);
+  const lastPlace = placings.length > 1 ? placings[placings.length - 1] : undefined;
 
   return (
     <div className="overlay podium-overlay" role="dialog" aria-modal="true" aria-labelledby="over-title">
@@ -76,7 +98,7 @@ export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay,
         {confetti.map((c, i) => (
           <span
             key={i}
-            className="podium-piece"
+            className={`podium-piece${c.emoji ? ' is-emoji' : ''}`}
             style={{
               left: `${c.left}%`,
               background: c.colour,
@@ -84,15 +106,17 @@ export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay,
               animationDuration: `${c.duration}s`,
               '--drift': `${c.drift}px`,
             } as CSSProperties}
-          />
+          >{c.emoji}</span>
         ))}
       </div>
 
       <div className="overlay-card podium-card">
-        <p className="podium-kicker">{t('Game over')}</p>
-        <h2 id="over-title" className="podium-title" style={{ color: winner?.color }}>
+        <div className="podium-trophy" aria-hidden="true">🏆</div>
+        <p className="podium-kicker">{t('And the seeds go to…')}</p>
+        <h2 id="over-title" className="podium-title" style={{ '--win': winner?.color } as CSSProperties}>
           {winner ? t('{name} wins!', { name: winner.name }) : t('Game over')}
         </h2>
+        {quips?.winner && <p className="podium-quip">“{t(quips.winner)}”</p>}
 
         {winner && (winner.badges?.length ?? 0) > 0 && (
           <p className="podium-badges-line">
@@ -120,6 +144,7 @@ export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay,
                 <span className="podium-name">
                   {p.name}
                   {isLast && <small> · {t('last')}</small>}
+                  {p.xp ? <span className="podium-xp" style={{ '--xd': `${0.9 + i * 0.28}s` } as CSSProperties}>+{p.xp} XP</span> : null}
                 </span>
                 <span className="podium-stats">{t('Centre')} {p.centre} · {t('Kills')} {p.kills}</span>
                 {p.coins ? <span className="podium-coins">+{p.coins.toLocaleString()} <CoinIcon size={14} /></span> : null}
@@ -132,6 +157,23 @@ export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay,
             );
           })}
         </ol>
+
+        {quips?.last && lastPlace && (
+          <p className="podium-roast">😅 <b>{lastPlace.name}:</b> {t(quips.last)}</p>
+        )}
+
+        {myXp && myXp.total > 0 && (
+          <section className="xp-panel" aria-label={t('Your XP')}>
+            <p className="xp-total">+{myXp.total} XP</p>
+            <LevelUp before={myXp.before} total={myXp.total} />
+            {levelUp && <p className="xp-levelup">🎉 {t('Level up! You are now level {n}', { n: levelOf(after) })}<span className="xp-levelcoins">+{(LEVEL_UP_COINS * (levelOf(after) - levelOf(myXp!.before))).toLocaleString()} <CoinIcon size={14} /></span></p>}
+            <ul className="xp-items">
+              {myXp.items.map((it) => (
+                <li key={it.key}><span>{t(it.label)}{it.times ? ` ×${it.times}` : ''}</span><b>+{it.xp}</b></li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {awards && awards.awards.length > 0 && (
           <ul className="award-list" aria-label="Awards">
@@ -162,6 +204,23 @@ export function GameOverScreen({ placings, awards, onRematch, rematch, onReplay,
           <button type="button" onClick={onHome}>{t('Home')}</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The level bar filling from where the player was to where they are now. */
+function LevelUp({ before, total }: { before: number; total: number }) {
+  const [shown, setShown] = useState(before);
+  useEffect(() => {
+    const id = window.setTimeout(() => setShown(before + total), 900);
+    return () => window.clearTimeout(id);
+  }, [before, total]);
+  const crossed = levelOf(before + total) > levelOf(before);
+  // A bar that passes a level fills up, and then shows the new level.
+  return (
+    <div className="xp-level">
+      <LevelBar xp={shown} />
+      {crossed && shown === before + total && <small className="xp-next">{t('{n} XP to level {m}', { n: XP_PER_LEVEL - xpIntoLevel(shown), m: levelOf(shown) + 1 })}</small>}
     </div>
   );
 }

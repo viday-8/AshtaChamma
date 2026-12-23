@@ -32,6 +32,8 @@ export interface RoomUpdate {
   stalled?: boolean;
   /** Online: the coins at stake in this room (absent when there is no bet). */
   bet?: BetView;
+  /** Online: the username of the signed-in player in each seat (guests are absent). */
+  seatUsers?: Record<number, string>;
 }
 
 /**
@@ -290,7 +292,22 @@ export class WebSocketTransport implements GameTransport {
     return this.joinRoom(body.roomId, null, name);
   }
 
+  /** Coming back to the app after switching away: the phone may have dropped the connection, so reconnect at once. */
+  private watchVisibility() {
+    if (this.visibilityWatched || typeof document === 'undefined') return;
+    this.visibilityWatched = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || this.closedByUser || !this.roomId) return;
+      const open = this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING);
+      if (open) return;
+      if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+      this.connect(() => undefined, () => undefined);
+    });
+  }
+  private visibilityWatched = false;
+
   joinRoom(roomId: string, token?: string | null, name?: string): Promise<RoomInfo> {
+    this.watchVisibility();
     this.roomId = roomId;
     this.closedByUser = false;
     this.name = name?.trim() ? name.trim() : null;
@@ -351,6 +368,7 @@ export class WebSocketTransport implements GameTransport {
           offlineSeats: message.offlineSeats,
           stalled: message.stalled,
           bet: message.bet,
+          seatUsers: message.seatUsers,
         };
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);

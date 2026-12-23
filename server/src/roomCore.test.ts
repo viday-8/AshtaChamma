@@ -206,3 +206,23 @@ describe('Chat sender', () => {
     expect(room.senderFor(undefined)).toBeNull();
   });
 });
+
+describe('Signed-in players in a room', () => {
+  const idA = 'u_' + 'a'.repeat(24);
+  it('shows the username in each seat, and counts a finished game once with the winner', () => {
+    const room = RoomCore.create(humanTwoBotTwo);
+    const a = room.join(undefined);
+    const b = room.join(undefined);
+    if (!a.ok || !b.ok) throw new Error('join failed');
+    room.bindAccount(a.token, { id: idA, username: 'anna' });
+    expect(room.hasAccount(a.token)).toBe(true);
+    expect(room.hasAccount(b.token)).toBe(false); // a guest
+    expect(room.seatUsers()).toEqual({ 0: 'anna' });
+    expect(room.statsToRecord()).toBeNull(); // not over yet
+    const data = room.snapshot();
+    data.game = { ...data.game, phase: 'GAME_OVER', winner: 0, placings: [0] };
+    const over = RoomCore.fromData(data);
+    expect(over.statsToRecord()).toMatchObject([{ account: idA, won: true }]);
+    expect(over.statsToRecord()).toBeNull();
+  });
+});

@@ -473,6 +473,14 @@ export default {
       '/api/friends/request': { method: 'POST', op: 'f:request' },
       '/api/friends/answer': { method: 'POST', op: 'f:answer' },
       '/api/friends/remove': { method: 'POST', op: 'f:remove' },
+      '/api/friends/invite': { method: 'POST', op: 'f:invite' },
+      '/api/friends/invite/answer': { method: 'POST', op: 'f:inviteAnswer' },
+      '/api/friends/beat': { method: 'POST', op: 'f:beat' },
+      '/api/friends/block': { method: 'POST', op: 'f:block' },
+      '/api/friends/unblock': { method: 'POST', op: 'f:unblock' },
+      '/api/friends/blocked': { method: 'GET', op: 'f:blocked' },
+      '/api/friends/report': { method: 'POST', op: 'f:report' },
+      '/api/friends/profile': { method: 'GET', op: 'f:profile' },
       '/api/coins/send': { method: 'POST', op: 'f:send' },
       '/api/coins/ask': { method: 'POST', op: 'f:ask' },
       '/api/coins/ask/answer': { method: 'POST', op: 'f:askAnswer' },
@@ -487,7 +495,7 @@ export default {
       const text = friendRoute.method === 'POST' ? await readBody() : '{}';
       if (text === null) return json({ error: 'Too large.' }, 413);
       const parsed = (() => { try { return JSON.parse(text || '{}') as Record<string, unknown>; } catch { return {}; } })();
-      const payload = { ...parsed, q: url.searchParams.get('q') ?? parsed.q, op: friendRoute.op, id: me };
+      const payload = { ...parsed, q: url.searchParams.get('q') ?? parsed.q, username: parsed.username ?? url.searchParams.get('username') ?? undefined, op: friendRoute.op, id: me };
       const res = await callCoins(payload);
       return json(await res.json(), res.status);
     }

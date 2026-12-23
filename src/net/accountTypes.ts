@@ -14,15 +14,20 @@ export interface Account {
   contactEmail: string | null;
   /** The email Google confirmed when the player signed in with Google, or null if not linked. Only the owner sees it. */
   googleEmail: string | null;
+  /** The language this player chose as their default: used every time they sign in. Null until they choose one. */
+  language?: 'en' | 'te' | 'hi' | null;
   /** What the account signs in with: the admin's username, or "Google". */
   loginName: string;
   createdAt: number;
+  /** Experience points (50 for each level). Only ever goes up. */
+  xp?: number;
 }
 
 export interface ProfilePatch {
   displayName?: string;
   avatar?: string | null;
   contactEmail?: string | null;
+  language?: 'en' | 'te' | 'hi' | null;
 }
 
 export const DISPLAY_NAME_MAX = 24;

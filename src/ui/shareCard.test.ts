@@ -23,3 +23,20 @@ describe('The share picture text', () => {
     expect(lines.footer).toBe('');
   });
 });
+
+describe('The funny share picture', () => {
+  it('carries the quip, the tease and each player\'s XP', () => {
+    const lines = buildShareLines(
+      [
+        { seat: 0, name: 'Asha', color: '#d8362a', centre: 7, kills: 3, xp: 42 },
+        { seat: 1, name: 'Ravi', color: '#3b82c4', centre: 1, kills: 0 },
+      ],
+      undefined,
+      { quip: 'The chalk board bows down.', roast: 'Next time the throws will love you.' },
+    );
+    expect(lines.quip).toBe('The chalk board bows down.');
+    expect(lines.roast).toBe('Next time the throws will love you.');
+    expect(lines.places[0].xp).toBe('+42 XP');
+    expect(lines.places[1].xp).toBeUndefined();
+  });
+});

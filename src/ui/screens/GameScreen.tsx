@@ -22,6 +22,9 @@ import { actionForMove } from '../../game/movementEngine';
 
 import { throwKind, rollSeeds } from '../../game/seedEngine';
 import { ThrowField } from '../ThrowField';
+import { PlayerCard } from '../PlayerCard';
+import { useWakeLock } from '../wakeLock';
+import { getSession } from '../../admin/session';
 import { OnlineChat } from '../OnlineChat';
 import { KillFx, killWord } from '../KillFx';
 import { NameCrown, PotBadge } from '../Coins';
@@ -40,6 +43,9 @@ import { BADGES, badgesOfSeat, isRevengeKill } from '../../game/badges';
 import { notify } from '../toastBus';
 import { getCatalog, loadCatalog, useCatalog } from '../../catalog/catalogStore';
 import { GameOverScreen } from '../GameOverScreen';
+import { gameXp } from '../../game/xp';
+import { quipsFor } from '../../game/quips';
+import { refreshAccount, useAccount } from '../../account/account';
 import { usePresenceBeat } from '../../net/presence';
 import { AttackFx, ReactionBadges, ReactionTray } from '../Reactions';
 import { REACTION_SHOW_MS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../../game/reactions';
@@ -47,6 +53,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { RulePopup, RulesSheet } from '../RulesList';
 import { appendHistory, clearGame, loadSettings, saveGame, saveSettings, type Settings } from '../../persist/store';
 import { SEAT_COLORS } from '../../game/playerConfig';
+import { forgetActiveRoom } from '../../net/activeRoom';
 import { INACTIVE_MS, PAUSED_MAX_MS } from '../../game/inactivity';
 import { activeMemberIndex } from '../../game/teamSeats';
 import type { Coin, GameConfig, GameState, LogEntry, Move } from '../../game/types';
@@ -213,6 +220,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const siteTheme = useSiteTheme();
   const cornerLayout = useCornerLayout();
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
+  /** The username whose profile card is open (online: tap an opponent's name). */
+  const [cardOf, setCardOf] = useState<string | null>(null);
   // A bet game has paid its prizes: read the new balance.
   const prizesPaid = !!update?.bet?.payouts;
   useEffect(() => {
@@ -303,6 +312,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     mode === 'local' ? (presencePlayers ?? liveState?.config.seats.filter((seat) => seat.kind === 'human').length ?? 0) : 1,
     !!liveState && liveState.phase !== 'GAME_OVER',
   );
+  // The screen stays bright while a game is on (not once it is over). Can be turned off in Settings.
+  useWakeLock(settings.keepAwake !== false && !!liveState && liveState.phase !== 'GAME_OVER');
   const liveThrow = liveState?.lastThrow ?? null;
   const liveThrowId = liveThrow?.id ?? null;
   // A throw is "new" only when its id changes, not when an unrelated update repeats it.
@@ -412,6 +423,23 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveState?.lastThrow]);
+
+  // XP: remember where the player stood before the game ends, then fetch the new total once it has been paid.
+  const myAccount = useAccount();
+  const xpBefore = useRef<number | null>(null);
+  useEffect(() => {
+    if (liveState && liveState.phase !== 'GAME_OVER' && myAccount?.xp !== undefined) xpBefore.current = myAccount.xp;
+  }, [liveState, myAccount?.xp]);
+  useEffect(() => {
+    if (mode !== 'online' || liveState?.phase !== 'GAME_OVER') return;
+    const ids = [1500, 5000].map((ms) => window.setTimeout(() => { void refreshAccount(); void refreshCoins(); }, ms));
+    return () => ids.forEach((id) => window.clearTimeout(id));
+  }, [mode, liveState?.phase]);
+
+  // A finished online game has nothing to continue.
+  useEffect(() => {
+    if (mode === 'online' && liveState?.phase === 'GAME_OVER') forgetActiveRoom();
+  }, [mode, liveState?.phase]);
 
   // Save local games, and record finished ones in history.
   useEffect(() => {
@@ -1074,6 +1102,12 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
 
   const waiting = update?.waitingFor ?? [];
   const gameOver = state.phase === 'GAME_OVER';
+  // XP is for signed-in players in online games: everyone sees what each signed-in player earned.
+  const xpSeats = new Set(mode === 'online' ? Object.keys(update?.seatUsers ?? {}).map(Number) : []);
+  const myXpResult =
+    gameOver && mySeat !== null && xpSeats.has(mySeat) && xpBefore.current !== null
+      ? { ...gameXp(state, mySeat), before: xpBefore.current }
+      : undefined;
   // The Throw button sits centred under the board, for the player whose turn it is (and only then).
   const showThrowDock = !gameOver && state.phase === 'AWAIT_THROW' && canAct && (mode === 'local' ? current.kind === 'human' : memberMayAct(state, mySeat, myPlayer));
   const lastLog: LogEntry | undefined = state.log[state.log.length - 1];
@@ -1114,6 +1148,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     // Phones: the top player's Throw goes on the right of their home, like the bottom player's. When a right-hand
     // player's card sits there (a full table), it moves to the left of the home instead, where there is room.
     const topCrowded = side === 'top' && state.config.seats.some((x) => displaySideOf(x.side, turns) === 'right');
+    // Online: tap a signed-in opponent's name for their card. Guests have no account, so their name is plain text. A guest viewer has no account to add friends with.
+    const profileUser = mode === 'online' && cfg.seat !== mySeat && !!getSession() ? update?.seatUsers?.[cfg.seat] : undefined;
     const isAway = mode === 'online' && !!update?.offlineSeats?.includes(cfg.seat);
     const reconnecting = isAway && Date.now() - (offlineSince[cfg.seat] ?? Date.now()) < 30000;
     const initial = (cfg.name.trim().charAt(0) || String(cfg.seat + 1)).toUpperCase();
@@ -1157,7 +1193,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             <header className="home-card-head">
               <span className="home-name">
                 <span className="seat-initial" aria-hidden="true">{initial}</span>
-                {cfg.name}
+                {profileUser ? (
+                  <button type="button" className="name-link" onClick={(e) => { e.stopPropagation(); setCardOf(profileUser); }} aria-label={t('Show profile of {who}', { who: cfg.name })}>{cfg.name}</button>
+                ) : cfg.name}
                 {state.placings?.[0] === cfg.seat && <NameCrown />}
                 <small>{cfg.kind === 'bot' ? ` · ${t('bot')}` : mode === 'online' && cfg.seat === mySeat ? ` · ${t('you')}` : ''}</small>
                 {siteTheme === 'doomsday' && <small className="hero-tag" title={heroOf(cfg.seat).power}> · {heroOf(cfg.seat).mark} {heroOf(cfg.seat).name}</small>}
@@ -1525,6 +1563,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       {mode === 'online' && <OnlineChat transport={transport} />}
       {editingLayout ? <LayoutEditor onDone={() => { setEditingLayout(false); setLayoutVersion((v) => v + 1); }} /> : <LayoutStyle key={layoutVersion} />}
 
+      {cardOf && <PlayerCard username={cardOf} roomId={inviteLink?.split('room=')[1]?.slice(0, 6) ?? ''} onClose={() => setCardOf(null)} />}
+
       {askConfirm === 'home' && (
         <ConfirmDialog
           title={t('Leave this game?')}
@@ -1561,9 +1601,12 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               kills: state.captures[seat] ?? 0,
               coins: update?.bet?.payouts?.[seat],
               badges: badgesOfSeat(state, seat),
+              xp: xpSeats.has(seat) ? gameXp(state, seat).total : undefined,
             };
           })}
           awards={gameAwards(state)}
+          quips={quipsFor(state)}
+          myXp={myXpResult}
           onReplay={frames.length > 1 ? () => setReplaying(true) : undefined}
           onRematch={
             mode === 'online'
@@ -1626,10 +1669,10 @@ function LiveFeed({ log, seats, onRule }: { log: LogEntry[]; seats: SeatConfig[]
           const color = e.seat !== null && seats[e.seat] ? SEAT_COLORS[e.seat] : undefined;
           return (
             <li key={start + i} style={{ color }}>
-              <span className="feed-text">{commentate(e.text, start + i, tCommentary)}</span>
+              <span className="feed-text">{(() => { const line = commentate(e.text, start + i, tCommentary); return line === e.text ? tLog(e.text) : line; })()}</span>
               {e.rule !== undefined && (
-                <button type="button" className="rule-chip" onClick={() => onRule(e.rule!)} aria-label={`Rule ${e.rule}: show`}>
-                  Rule {e.rule}
+                <button type="button" className="rule-chip" onClick={() => onRule(e.rule!)} aria-label={t('Rule {n}', { n: e.rule })}>
+                  {t('Rule {n}', { n: e.rule })}
                 </button>
               )}
             </li>

@@ -35,3 +35,30 @@ describe('Languages', () => {
     expect(LANGUAGES.map((l) => l.code)).toEqual(['en', 'te', 'hi']);
   });
 });
+
+describe('Translations stay safe', () => {
+  const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
+  it('keep the same {holes} as the English text, in both languages', () => {
+    for (const [name, dict] of [['te', TE], ['hi', HI]] as const) {
+      for (const [key, value] of Object.entries(dict)) {
+        expect(holes(value), `${name}: ${key}`).toBe(holes(key));
+      }
+    }
+  });
+  it('translate the friends, block, challenge and profile-language text', () => {
+    for (const text of ['Add friend', 'Block', 'Report', 'Games won', 'is challenging you. Join their room?', 'Default language', 'Continue your game?', 'Playing', 'Cheating']) {
+      expect(TE[text], `te: ${text}`).toBeTruthy();
+      expect(HI[text], `hi: ${text}`).toBeTruthy();
+    }
+  });
+});
+
+describe('Plain game log lines in the live feed', () => {
+  it('are shown in the chosen language when no commentary wording applies', async () => {
+    const { tLog } = await import('./logText');
+    setLanguage('hi');
+    expect(tLog('Game started.')).toBe('खेल शुरू हुआ।');
+    setLanguage('te');
+    expect(tLog('Game started.')).toBe('ఆట మొదలైంది.');
+  });
+});

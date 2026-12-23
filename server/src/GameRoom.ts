@@ -61,6 +61,15 @@ export class GameRoom {
     if (!(await this.coin(op))?.ok) await this.coin(op);
   }
 
+  /** The game is over: count it for each signed-in player (once). A failure is not retried; stats are only a display. */
+  private async recordStats(): Promise<void> {
+    const room = this.room;
+    const players = room?.statsToRecord();
+    if (!room || !players || players.length === 0) return;
+    await this.save();
+    await this.coin({ op: 'f:gameDone', id: 'room', players });
+  }
+
   /** The game is over: pay the prizes (once). The ledger ignores a repeated reference, so a retry cannot pay twice. */
   private async settle(): Promise<void> {
     const room = this.room;
@@ -219,6 +228,12 @@ export class GameRoom {
           }
         }
       }
+      // A signed-in player is known by username, so others can open their profile card.
+      const accountId = this.accountOf.get(ws) ?? null;
+      if (accountId && accountId !== 'admin' && !room.hasAccount(joined.token)) {
+        const who = (await this.coin({ op: 'who', id: accountId })) as { username?: string } | null;
+        if (who?.username) room.bindAccount(joined.token, { id: accountId, username: who.username });
+      }
       this.sessions.set(ws, joined.token);
       await this.save();
       this.send(ws, { type: 'welcome', roomId: room.roomId(), seat: joined.seat, token: joined.token });
@@ -323,6 +338,7 @@ export class GameRoom {
       }
       await this.save();
       await this.settle();
+      await this.recordStats();
       this.broadcast();
       this.ensureBotTurn();
     }
@@ -368,6 +384,7 @@ export class GameRoom {
     if (!room || !room.botStep(Date.now(), this.connectedTokens())) return;
     await this.save();
     await this.settle();
+    await this.recordStats();
     this.broadcast();
     this.ensureBotTurn();
   }
@@ -384,6 +401,7 @@ export class GameRoom {
       rematch: room.rematchView(this.connectedTokens()) ?? undefined,
       offlineSeats: room.offlineSeats(this.connectedTokens()),
       stalled: room.stalled(this.connectedTokens()),
+      ...(room.seatUsers() ? { seatUsers: room.seatUsers()! } : {}),
       serverNow: Date.now(),
       ...(room.betView() ? { bet: room.betView()! } : {}),
     };

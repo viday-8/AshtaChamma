@@ -8,7 +8,11 @@ import { usePresenceBeat } from '../../net/presence';
 import { t } from '../../i18n';
 import { shareRoom } from '../shareRoom';
 import { coinText, refreshCoins, useCoins } from '../../account/coins';
-import { CoinChip, CoinIcon, CoinsDialog } from '../Coins';
+import { CoinIcon, CoinsDialog } from '../Coins';
+import { InviteFriendsDialog } from '../Friends';
+import { useWakeLock } from '../wakeLock';
+import { loadSettings } from '../../persist/store';
+import { useSession } from '../../admin/session';
 import { GUEST_COINS, MIN_BET, WELCOME_COINS, betProblem, type BetView } from '../../net/coins';
 import { API_BASE } from '../../net/apiBase';
 import { tError } from '../../i18n/logText';
@@ -91,7 +95,6 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
         <button type="button" className="online-back" onClick={back} aria-label={t('Back')}>
           <Ico name="back" size={18} />
         </button>
-        {mode === 'standard' && <CoinChip className="online-coins" onClick={() => setCoinsOpen(true)} />}
         {coinsOpen && <CoinsDialog onClose={() => setCoinsOpen(false)} onSignIn={onSignIn} />}
 
         {step === 'choose' && (
@@ -263,6 +266,9 @@ export interface OnlineLobbyProps {
 export function OnlineLobby({ transport, roomId, seat, link, onReady, onLeave, apiBase }: OnlineLobbyProps) {
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   const [copied, setCopied] = useState<'code' | 'link' | 'share' | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const session = useSession();
+  useWakeLock(loadSettings().keepAwake !== false); // waiting for players: do not let the phone go dark
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
 
@@ -389,6 +395,12 @@ export function OnlineLobby({ transport, roomId, seat, link, onReady, onLeave, a
       ) : (
         <p className="lobby-lede">{t('Waiting for the host to start the game.')}</p>
       )}
+      {session && (
+        <button type="button" className="online-ghost lobby-invite-friends" onClick={() => setInviteOpen(true)}>
+          <Ico name="users" size={16} /> {t('Invite friends')}
+        </button>
+      )}
+      {inviteOpen && <InviteFriendsDialog roomId={roomId} onClose={() => setInviteOpen(false)} />}
       <button type="button" className="online-ghost online-leave" onClick={() => { onLeave(); setTimeout(() => void refreshCoins(), 1200); }}>
         {t('Leave room')}
       </button>
