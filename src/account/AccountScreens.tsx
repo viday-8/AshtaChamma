@@ -274,7 +274,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
         <h1 id="profile-title">{t('Profile')}</h1>
 
         <div className="profile-picture">
-          {isAdmin ? <Avatar src={avatar} name={name || account.loginName} size={84} /> : <XpRing xp={account.xp ?? 0}><Avatar src={avatar} name={name || account.loginName} size={84} /></XpRing>}
+          <XpRing xp={account.xp ?? 0}><Avatar src={avatar} name={name || account.loginName} size={84} /></XpRing>
           <div className="profile-picture-actions">
             <input ref={file} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0])} />
             <button type="button" onClick={() => file.current?.click()}>
@@ -288,7 +288,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
           </div>
         </div>
 
-        {!isAdmin && <LevelBar xp={account.xp ?? 0} detail />}
+        <LevelBar xp={account.xp ?? 0} detail />
 
         <label className="profile-field">
           <span>{t('Display name')}</span>

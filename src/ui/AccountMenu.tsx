@@ -3,6 +3,7 @@ import { guestName } from '../account/guest';
 import { CoinChip, CoinsDialog } from './Coins';
 import { FriendsButton } from './Friends';
 import { XpRing } from './LevelBar';
+import { levelOf } from '../game/xp';
 import { Avatar } from '../account/AccountScreens';
 import { useAccount } from '../account/account';
 import { signOut, useSession } from '../admin/session';
@@ -25,14 +26,20 @@ export function AccountMenuItems({ onPick }: { onPick: () => void }) {
     <>
       {session ? (
         <>
-          <p className="account-who">{account?.displayName ?? '…'}</p>
+          <p className="account-who with-pic">
+            <XpRing xp={account?.xp ?? 0}><Avatar src={account?.avatar} name={account?.displayName ?? '?'} size={30} /></XpRing>
+            <span>{account?.displayName ?? '…'} <span className="level-badge">{t('Level {n}', { n: levelOf(account?.xp ?? 0) })}</span></span>
+          </p>
           <MenuItem icon="profile" label={t('Profile')} onClick={run(() => goTo('profile'))} />
           {isAdmin && <MenuItem icon="analytics" label={t('Analytics')} onClick={run(() => goTo('admin'))} />}
           {isAdmin && <MenuItem icon="reactions" label={t('Reactions')} onClick={run(() => goTo('reactions'))} />}
         </>
       ) : (
         <>
-          <p className="account-who">{guestName()} <small>({t('guest')})</small></p>
+          <p className="account-who with-pic">
+            <XpRing xp={0}><Avatar src={null} name="G" size={30} /></XpRing>
+            <span>{guestName()} <small>({t('guest')})</small></span>
+          </p>
           <MenuItem icon="signin" label={t('Sign in')} onClick={run(() => goTo('login'))} />
         </>
       )}
@@ -93,10 +100,10 @@ export function AccountMenu() {
         <FriendsButton />
         <CoinChip compact className="top-coins" onClick={() => { setOpen(false); setCoinsOpen(true); }} />
         <button type="button" className="icon-round account-btn" aria-label={t('Account and feedback')} title={who} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {session && account && account.role !== 'admin' ? (
-            <XpRing xp={account.xp ?? 0} level><Avatar src={account.avatar} name={account.displayName} size={30} /></XpRing>
+          {session ? (
+            <XpRing xp={account?.xp ?? 0} level={!!account}><Avatar src={account?.avatar} name={account?.displayName ?? '?'} size={30} /></XpRing>
           ) : (
-            <Avatar src={session && account ? account.avatar : null} name={session && account ? account.displayName : 'G'} size={38} />
+            <XpRing xp={0}><Avatar src={null} name="G" size={30} /></XpRing>
           )}
         </button>
       </div>

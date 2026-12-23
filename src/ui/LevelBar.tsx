@@ -30,6 +30,6 @@ export function XpRing({ xp, level = false, children }: { xp: number; level?: bo
 export function LevelDot() {
   const session = useSession();
   const account = useAccount();
-  if (!session || !account || account.role === 'admin') return null;
+  if (!session || !account) return null;
   return <b className="level-dot" aria-label={t('Level {n}', { n: levelOf(account.xp ?? 0) })}>{levelOf(account.xp ?? 0)}</b>;
 }

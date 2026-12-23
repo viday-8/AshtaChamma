@@ -13858,3 +13858,6 @@ main.screen.settings-page.is-popup { max-width: 100%; }
   .reaction-tray .reaction-toggle, .reaction-tray .voice-toggle,
   .game-screen .seat-info .reaction-tray .reaction-toggle, .game-screen .seat-info .reaction-tray .voice-toggle { width: 34px; height: 34px; }
 }
+.account-who.with-pic { display: flex; align-items: center; gap: 0.6rem; }
+.account-who.with-pic > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.account-wrap .xp-ring .avatar { width: 30px !important; height: 30px !important; font-size: 0.85rem !important; }
