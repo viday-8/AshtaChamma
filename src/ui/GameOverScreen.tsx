@@ -167,11 +167,11 @@ export function GameOverScreen({ placings, awards, quips, myXp, onRematch, remat
             <p className="xp-total">+{myXp.total} XP</p>
             <LevelUp before={myXp.before} total={myXp.total} />
             {levelUp && <p className="xp-levelup">🎉 {t('Level up! You are now level {n}', { n: levelOf(after) })}<span className="xp-levelcoins">+{(LEVEL_UP_COINS * (levelOf(after) - levelOf(myXp!.before))).toLocaleString()} <CoinIcon size={14} /></span></p>}
-            <ul className="xp-items">
+            {myXp.items.length > 0 && <ul className="xp-items">
               {myXp.items.map((it) => (
                 <li key={it.key}><span>{t(it.label)}{it.times ? ` ×${it.times}` : ''}</span><b>+{it.xp}</b></li>
               ))}
-            </ul>
+            </ul>}
           </section>
         )}
 

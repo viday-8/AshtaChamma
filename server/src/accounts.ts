@@ -346,15 +346,17 @@ export function registrationStats(store: AccountStore, since: number, until: num
   };
 }
 
+/** Level-up coins for XP that moved a player from `before` to their current XP. */
+function payLevels(social: SocialStore, coins: CoinStore, id: string, before: number, now: number): void {
+  const to = levelOf(social.stats(id).xp);
+  for (let level = levelOf(before) + 1; level <= to; level += 1) credit(coins, id, LEVEL_UP_COINS, 'level', `level-${level}`, now);
+}
+
 /** Counts a finished game and pays 500 coins for every level a player reached. The reference names the level, so a repeat never pays twice. */
 export function recordGameWithRewards(social: SocialStore, coins: CoinStore, list: { account: string; won: boolean; xp?: number }[], now: number): void {
   const before = new Map(list.map((p) => [p.account, social.stats(p.account).xp]));
   recordGame(social, list);
-  for (const p of list) {
-    const from = levelOf(before.get(p.account) ?? 0);
-    const to = levelOf(social.stats(p.account).xp);
-    for (let level = from + 1; level <= to; level += 1) credit(coins, p.account, LEVEL_UP_COINS, 'level', `level-${level}`, now);
-  }
+  for (const p of list) payLevels(social, coins, p.account, before.get(p.account) ?? 0, now);
 }
 
 /* ───────── The Durable Object ───────── */
@@ -538,7 +540,7 @@ export class Accounts {
         return Response.json({ friends, incoming: [], outgoing: [], asksToMe: [], myAsks: [], sentToday: 0, cap: 0 });
       }
       // The admin adds a player as a friend (accepted at once) or takes them off the list of added friends.
-      if (id === 'admin' && op === 'f:request') return reply(adminAddFriend(c, body?.username, now));
+      if (id === 'admin' && op === 'f:request') { const r = adminAddFriend(c, body?.username, now); return Response.json(r, { status: r.ok ? 200 : 400 }); }
       if (id === 'admin' && op === 'f:remove') { const row = this.store.byUsername(typeof body?.username === 'string' ? body.username.trim().toLowerCase() : ''); if (row) this.friends.deleteLink('admin', row.id); return Response.json({ ok: true }); }
       // The admin is not a player: only the list, search, adding friends and sending coins. Everything else here is for players.
       if (id === 'admin' && op !== 'f:search' && op !== 'f:send') return Response.json({ error: 'Not for the admin account.' }, { status: 400 });

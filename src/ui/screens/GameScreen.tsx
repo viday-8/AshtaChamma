@@ -44,7 +44,7 @@ import { BADGES, badgesOfSeat, isRevengeKill } from '../../game/badges';
 import { notify } from '../toastBus';
 import { getCatalog, loadCatalog, useCatalog } from '../../catalog/catalogStore';
 import { GameOverScreen } from '../GameOverScreen';
-import { gameXp } from '../../game/xp';
+import { gameXp, xpEvents } from '../../game/xp';
 import { quipsFor } from '../../game/quips';
 import { refreshAccount, useAccount } from '../../account/account';
 import { usePresenceBeat } from '../../net/presence';
@@ -424,6 +424,30 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveState?.lastThrow]);
+
+  // XP exists only in online games, for signed-in seats. Bot and pass-and-play games give none.
+  const xpSeatList: number[] = mode === 'online' ? Object.keys(update?.seatUsers ?? {}).map(Number) : [];
+  const xpSeatKey = xpSeatList.join(',');
+
+  // While the game is on, "+3 XP" floats beside the name of whoever just earned some (no reason given, just the number).
+  const [xpPops, setXpPops] = useState<{ id: number; seat: number; xp: number }[]>([]);
+  const xpPopId = useRef(0);
+  const xpAlive = useRef(true);
+  useEffect(() => { xpAlive.current = true; return () => { xpAlive.current = false; }; }, []);
+  const prevShown = useRef<GameState | null>(null);
+  useEffect(() => {
+    const prev = prevShown.current;
+    prevShown.current = state;
+    if (!state || !prev || prev === state) return;
+    const mine = new Set(xpSeatKey ? xpSeatKey.split(',').map(Number) : []);
+    const events = xpEvents(prev, state).filter((e) => mine.has(e.seat));
+    if (events.length === 0) return;
+    const added = events.map((e) => ({ id: (xpPopId.current += 1), seat: e.seat, xp: e.xp }));
+    setXpPops((list) => [...list, ...added]);
+    // Not cleared when the state changes again, or the earlier numbers would stay on screen for good.
+    window.setTimeout(() => { if (xpAlive.current) setXpPops((list) => list.filter((p) => !added.some((a) => a.id === p.id))); }, 1800);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
 
   // XP: remember where the player stood before the game ends, then fetch the new total once it has been paid.
   const myAccount = useAccount();
@@ -1116,11 +1140,13 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   // The result card (and its confetti) appears only after the last move, kill and centre celebration have finished.
   const showOver = gameOver && overReady;
   // XP is for signed-in players in online games: everyone sees what each signed-in player earned.
-  const xpSeats = new Set(mode === 'online' ? Object.keys(update?.seatUsers ?? {}).map(Number) : []);
+  const xpSeats = new Set(xpSeatList);
   const myXpResult =
-    gameOver && mySeat !== null && xpSeats.has(mySeat) && xpBefore.current !== null
-      ? { ...gameXp(state, mySeat), before: xpBefore.current }
-      : undefined;
+    !gameOver || xpBefore.current === null
+      ? undefined
+      : mode === 'online' && mySeat !== null && xpSeats.has(mySeat)
+        ? { ...gameXp(state, mySeat), before: xpBefore.current }
+        : undefined;
   // The Throw button sits centred under the board, for the player whose turn it is (and only then).
   const showThrowDock = !gameOver && state.phase === 'AWAIT_THROW' && canAct && (mode === 'local' ? current.kind === 'human' : memberMayAct(state, mySeat, myPlayer));
   const lastLog: LogEntry | undefined = state.log[state.log.length - 1];
@@ -1203,6 +1229,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             </span>
           )}
           <div className="seat-namerow">
+            {xpPops.filter((p) => p.seat === cfg.seat).map((p) => <span key={p.id} className="xp-pop" role="status">+{p.xp} XP</span>)}
             <header className="home-card-head">
               <span className="home-name">
                 <span className="seat-initial" aria-hidden="true">{initial}</span>

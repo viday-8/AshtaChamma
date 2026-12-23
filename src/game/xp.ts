@@ -81,3 +81,31 @@ export function gameXp(state: GameState, seat: number): XpResult {
 
   return { total: items.reduce((a, i) => a + i.xp, 0), items };
 }
+
+/** What each seat just earned between two states, for the "+3 XP" shown at the name (online games only). */
+export function xpEvents(prev: GameState, next: GameState): { seat: number; xp: number }[] {
+  if (prev.config.seats.length !== next.config.seats.length || next.phase === 'GAME_OVER' && prev.phase === 'GAME_OVER') return [];
+  const R = XP_RULES;
+  const out: { seat: number; xp: number }[] = [];
+  for (const { seat } of next.config.seats) {
+    let xp = 0;
+    const k0 = prev.captures[seat] ?? 0;
+    const k1 = next.captures[seat] ?? 0;
+    if (k1 > k0) {
+      xp += (Math.min(k1, R.killCap) - Math.min(k0, R.killCap)) * R.kill;
+      if (k0 < R.hatTrickKills && k1 >= R.hatTrickKills) xp += R.hatTrick;
+    }
+    const fin = (s: GameState) => s.coins.filter((c) => c.seat === seat && c.state === 'FINISHED').length;
+    if (fin(next) > fin(prev)) xp += (fin(next) - fin(prev)) * R.centreCoin;
+    const p0 = prev.stats?.powers?.[seat] ?? 0;
+    const p1 = next.stats?.powers?.[seat] ?? 0;
+    if (p1 > p0) xp += (Math.min(p1, R.powerCap) - Math.min(p0, R.powerCap)) * R.powerThrow;
+    const had = new Set(badgesOfSeat(prev, seat));
+    for (const b of badgesOfSeat(next, seat)) {
+      if (had.has(b)) continue;
+      xp += b === 'revenge' ? R.revenge : (R.firstBadge[b] ?? 0);
+    }
+    if (xp > 0) out.push({ seat, xp });
+  }
+  return out;
+}

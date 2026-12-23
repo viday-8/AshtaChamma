@@ -37,7 +37,7 @@ export function PlayerCard({ username, roomId, anchor, onClose }: { username: st
     setPos({ left, top });
   }, [anchor, card, step, note]);
 
-  // Close on a tap anywhere else (the tap still reaches the game), on Escape, or when the screen changes size.
+  // Close on a tap anywhere else (the tap still reaches the game), or on Escape (phone browser bars resizing the screen must not close it).
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       if (box.current && !box.current.contains(e.target as Node)) onClose();
@@ -45,11 +45,9 @@ export function PlayerCard({ username, roomId, anchor, onClose }: { username: st
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('pointerdown', onDown, true);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onClose);
     return () => {
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onClose);
     };
   }, [onClose]);
 

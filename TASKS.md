@@ -847,3 +847,12 @@ keep two players out of the same room). Friends' status is visible to friends on
 - **Manual test:** open Reports and Suggestions on a phone, tablet and desktop: cards wrap. Turn on a site theme as admin,
   go fullscreen in a game: the theme backdrop stays. As admin Add friend a player, then sign in as them: Admin is in their
   list. As a player with 500 coins, Send coins is disabled. Home: move the mouse over the grid; tap the grid on a phone.
+
+#### [~] 8.12 XP while playing (online games only), floating +XP at the name
+- **XP is for online games only.** Bot and pass-and-play games give no XP, no floating numbers and no XP on the result card.
+- **Floating XP:** in an online game, "+3 XP" (just the number) floats up beside the name of a signed-in player when they earn XP
+  (kill, centre coin, power throw, badge).
+- **Result card:** online, signed-in players see their XP total, the level bar and level-up coins.
+- **Name card:** it no longer closes when the phone browser bar resizes the screen.
+- **Manual test:** two signed-in players in an online game: kill a coin, "+3 XP" floats by the name. Finish: XP and the level bar
+  show on the card. Play a bot game: no XP anywhere. Tap an opponent's name online: the small card stays open.

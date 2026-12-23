@@ -54,3 +54,19 @@ describe('end-of-game quips', () => {
     expect(a.last).not.toBeNull();
   });
 });
+
+import { xpEvents } from './xp';
+describe('XP while the game is on', () => {
+  it('shows what a kill, a coin in the centre and a power throw are worth, and nothing for no change', () => {
+    const a = makeGame({ total: 2, humans: 2 });
+    expect(xpEvents(a, a)).toEqual([]);
+    const b: GameState = { ...a, captures: [1, 0], stats: { throws: [1, 0], powers: [1, 0], lost: [0, 0] } };
+    expect(xpEvents(a, b)).toEqual([{ seat: 0, xp: 3 + 1 }]);
+    const coins = a.coins.map((c, i) => (i === 0 ? { ...c, state: 'FINISHED' as const } : c));
+    expect(xpEvents(a, { ...a, coins })).toEqual([{ seat: a.coins[0].seat, xp: 4 }]);
+  });
+  it('adds the hat-trick bonus when the third kill lands', () => {
+    const a = { ...makeGame({ total: 2, humans: 2 }), captures: [2, 0] };
+    expect(xpEvents(a, { ...a, captures: [3, 0] })).toEqual([{ seat: 0, xp: 3 + 8 }]);
+  });
+});

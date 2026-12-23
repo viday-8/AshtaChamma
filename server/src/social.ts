@@ -37,6 +37,12 @@ export interface SocialStore {
   allReports(limit: number): Report[];
   stats(id: string): Stats;
   addGame(id: string, won: boolean, xp?: number): void;
+  /** XP without a counted game (a practice game). */
+  addXp(id: string, xp: number): void;
+  /** Practice XP already given for this reference, or for this account since a time. */
+  hasLocalRef(id: string, ref: string): boolean;
+  localXpSince(id: string, since: number): number;
+  addLocalXp(id: string, ref: string, xp: number, at: number): void;
 }
 
 export class MemorySocial implements SocialStore {
@@ -91,6 +97,9 @@ export class SqlSocial implements SocialStore {
   stats(id: string) {
     const r = this.sql.exec('SELECT played, won, xp FROM player_stats WHERE account_id = ?', id).toArray()[0];
     return r ? { played: Number(r.played), won: Number(r.won), xp: Number(r.xp) } : { played: 0, won: 0, xp: 0 };
+  }
+  addXp(id: string, xp: number) {
+    this.sql.exec('INSERT INTO player_stats (account_id, played, won, xp) VALUES (?, 0, 0, ?) ON CONFLICT(account_id) DO UPDATE SET xp = xp + excluded.xp', id, xp);
   }
   addGame(id: string, won: boolean, xp = 0) {
     this.sql.exec(
