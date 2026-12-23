@@ -840,8 +840,9 @@ keep two players out of the same room). Friends' status is visible to friends on
   accept step. Players cannot see the admin until then.
 - **Coins:** tapping your coins shows Send coins and Borrow coins (not for the admin or guests). Sending needs more than 500
   coins (checked on the server too), so a new account with 500 cannot send yet.
-- **Home:** the coins still wander; move the mouse over the chalk grid (or tap it on a phone or tablet) and they race to
-  that spot. The first to arrive wins ("Red wins!"), then they wander again.
+- **Home:** the coins wander along the chalk lines (never diagonally, never off the grid). Move the mouse over the grid
+  (or tap it on a phone or tablet) and they walk there slowly along the lines. The first to arrive wins ("Red wins!"),
+  then they scatter away fast and go back to wandering. Nothing happens while a pop-up or menu is open, or on a button.
 - **Total visits** rolls up like an odometer.
 - **Manual test:** open Reports and Suggestions on a phone, tablet and desktop: cards wrap. Turn on a site theme as admin,
   go fullscreen in a game: the theme backdrop stays. As admin Add friend a player, then sign in as them: Admin is in their

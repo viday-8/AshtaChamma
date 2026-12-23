@@ -17,3 +17,29 @@ describe('home coins', () => {
     expect(stepToward({ x: 0, y: 0 }, { x: 3, y: 4 }, 10)).toEqual({ pos: { x: 3, y: 4 }, arrived: true });
   });
 });
+
+import { fleeCell, nodeOf, nodePos, stepCell, wanderCell } from './homeCoins';
+describe('coins stay on the grid lines', () => {
+  it('maps a point to the nearest crossing and back', () => {
+    expect(nodeOf({ x: 3, y: 500 })).toEqual({ gx: 0, gy: 7 });
+    expect(nodePos({ gx: 2, gy: 1 })).toEqual({ x: 140, y: 100 });
+  });
+  it('walks one line at a time, never diagonally', () => {
+    const from = { gx: 1, gy: 1 };
+    const to = { gx: 4, gy: 3 };
+    const a = stepCell(from, to, true);
+    expect(a).toEqual({ gx: 2, gy: 1 });
+    expect(stepCell(from, to, false)).toEqual({ gx: 1, gy: 2 });
+    expect(stepCell(to, to, true)).toEqual(to);
+  });
+  it('scatters away from the pointer without leaving the grid', () => {
+    for (let r = 0; r < 1; r += 0.2) {
+      const n = fleeCell({ gx: 4, gy: 4 }, { gx: 3, gy: 3 }, r);
+      expect(n.gx).toBeGreaterThanOrEqual(0);
+      expect(n.gy).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(n.gx - 3) + Math.abs(n.gy - 3)).toBe(3); // from 2 away to 3 away
+    }
+    const corner = wanderCell({ gx: 7, gy: 7 }, { gx: 6, gy: 7 }, 0.9);
+    expect(corner).toEqual({ gx: 7, gy: 6 });
+  });
+});
