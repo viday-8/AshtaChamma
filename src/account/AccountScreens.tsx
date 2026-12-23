@@ -5,7 +5,7 @@ import { LANGUAGES, t, type Language } from '../i18n';
 import type { Account } from '../net/accountTypes';
 import { chooseGuest, chosenDisplayName, createAccount, deleteMyAccount, pictureToAvatar, saveProfile, signInWithPassword, startGoogle, useAccount } from './account';
 import { Ico } from '../ui/Ico';
-import { LevelBar } from '../ui/LevelBar';
+import { LevelBar, XpRing } from '../ui/LevelBar';
 
 /* ───────── Small pieces ───────── */
 
@@ -274,7 +274,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
         <h1 id="profile-title">{t('Profile')}</h1>
 
         <div className="profile-picture">
-          <Avatar src={avatar} name={name || account.loginName} size={84} />
+          {isAdmin ? <Avatar src={avatar} name={name || account.loginName} size={84} /> : <XpRing xp={account.xp ?? 0}><Avatar src={avatar} name={name || account.loginName} size={84} /></XpRing>}
           <div className="profile-picture-actions">
             <input ref={file} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0])} />
             <button type="button" onClick={() => file.current?.click()}>

@@ -527,7 +527,17 @@ export class Accounts {
           return !l ? 'none' : l.status === 'accepted' ? 'friend' : l.requester === me ? 'sent' : 'received';
         },
       };
-      // The admin is not a player: only search and send, to any username. Everything else here is for players.
+      const statusOf = (rowId: string | undefined) => {
+        const status = rowId ? this.book.statusOf(rowId, now) : 'offline';
+        const seen = rowId && status === 'offline' ? this.sql.exec('SELECT at FROM last_seen WHERE id = ?', rowId).toArray()[0] : undefined;
+        return { status, ...(seen ? { lastSeen: Number(seen.at) } : {}) };
+      };
+      // The admin sees every signed-in player as a friend (no requests to send or accept; the players never see the admin).
+      if (id === 'admin' && op === 'f:list') {
+        const friends = this.store.users().flatMap((u) => (u.role === 'user' && u.username ? [{ username: u.username, displayName: u.displayName, ...statusOf(u.id) }] : []));
+        return Response.json({ friends, incoming: [], outgoing: [], asksToMe: [], myAsks: [], sentToday: 0, cap: 0 });
+      }
+      // The admin is not a player: only the list, search and send coins, to any username. Everything else here is for players.
       if (id === 'admin' && op !== 'f:search' && op !== 'f:send') return Response.json({ error: 'Not for the admin account.' }, { status: 400 });
       const ref = typeof body?.ref === 'string' ? body.ref.slice(0, 80) : crypto.randomUUID();
       const answer = body?.accept === true;
@@ -583,9 +593,7 @@ export class Accounts {
         const view = friendsView(c, id, now);
         const withStatus = view.friends.map((p) => {
           const row = this.store.byUsername(p.username);
-          const status = row ? this.book.statusOf(row.id, now) : 'offline';
-          const seen = row && status === 'offline' ? this.sql.exec('SELECT at FROM last_seen WHERE id = ?', row.id).toArray()[0] : undefined;
-          return { ...p, status, ...(seen ? { lastSeen: Number(seen.at) } : {}) };
+          return { ...p, ...statusOf(row?.id) };
         });
         return Response.json({ ...view, friends: withStatus });
       }

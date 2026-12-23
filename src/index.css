@@ -13804,3 +13804,57 @@ html[data-site-theme='doomsday'] .kill-fx-word { margin: 0 auto; }
 .podium-card { z-index: 1; }
 .podium-confetti { z-index: 2; pointer-events: none; }
 .xp-levelcoins { display: inline-flex; align-items: center; gap: 0.2rem; margin-left: 0.5rem; padding: 0 0.45rem; border-radius: 999px; background: rgba(243, 205, 107, 0.16); }
+
+/* ───────── Pop-ups always keep an even margin from the screen edge (phones and tablets) ───────── */
+.overlay-card, .coins-card, .confirm-card, .feedback-card, .game-settings-card, .replay-card, .welcome-card, .pause-card, .rules-sheet, .podium-card, .reaction-panel, .voice-panel {
+  box-sizing: border-box;
+}
+main.screen.settings-page.is-popup { max-width: 100%; }
+.overlay { padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); box-sizing: border-box; }
+
+/* ───────── XP ring around the picture, level number, and the opponent tooltip ───────── */
+.xp-ring {
+  --ring: #46d17b;
+  position: relative; display: inline-grid; place-items: center; flex: none; border-radius: 50%;
+  padding: 2px; border: 3px solid transparent;
+  background: linear-gradient(var(--surface, #141c28), var(--surface, #141c28)) padding-box,
+    conic-gradient(from 0deg, var(--ring) calc(var(--p) * 1turn), rgba(255, 255, 255, 0.16) 0) border-box;
+}
+.xp-badge, .level-dot {
+  display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 999px;
+  background: linear-gradient(135deg, #f2c14e, #e0763a); color: #2a1a05; font-size: 0.66rem; font-weight: 900; line-height: 1;
+  box-shadow: 0 0 0 2px var(--bg-2, #0b111a);
+}
+.xp-badge { position: absolute; right: -5px; bottom: -5px; }
+.level-dot { position: absolute; right: -3px; bottom: -3px; display: none; }
+.icon-round { position: relative; }
+@media (max-width: 719px) { .level-dot { display: inline-grid; } }
+.account-cluster .xp-ring .avatar { width: 30px !important; height: 30px !important; font-size: 0.85rem !important; }
+.profile-picture .xp-ring { padding: 3px; border-width: 4px; --ring: #46d17b; }
+
+.player-pop {
+  position: fixed; z-index: 80; width: min(300px, calc(100vw - 16px)); box-sizing: border-box; padding: 0.7rem 0.8rem 0.75rem;
+  border-radius: 14px; background: var(--glass-strong, #1b2430); border: 1px solid var(--glass-line, rgba(255,255,255,.14));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); animation: pop-in 160ms ease-out both;
+}
+.player-pop h2 { margin: 0 1.6rem 0.1rem 0; font-size: 1rem; }
+.player-pop h2 small { color: var(--muted); font-weight: 500; font-size: 0.78rem; }
+.player-pop .pop-close { position: absolute; top: 0.35rem; right: 0.35rem; width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.player-pop .pcard-stats { margin: 0.4rem 0; }
+.player-pop .pcard-stats dd { font-size: 1.05rem; }
+.player-pop .level-bar { margin: 0.25rem 0; }
+.player-pop .coins-result { margin: 0.4rem 0 0; font-size: 0.8rem; }
+.pcard-level { margin: 0.15rem 0 0.2rem; }
+
+/* The smiley and the voice button: the same size, in line, and big enough to tap and see */
+.reaction-tray, .game-screen .seat-info .reaction-tray { display: inline-flex !important; align-items: center; gap: 0.3rem; }
+.reaction-tray .reaction-toggle, .reaction-tray .voice-toggle,
+.game-screen .seat-info .reaction-tray .reaction-toggle, .game-screen .seat-info .reaction-tray .voice-toggle {
+  display: inline-grid; place-items: center; width: 38px; height: 38px; min-height: 0; padding: 0; margin: 0; border-radius: 50%; vertical-align: middle;
+}
+.reaction-tray .reaction-toggle svg, .reaction-tray .voice-toggle svg,
+.game-screen .seat-info .reaction-toggle svg, .game-screen .seat-info .voice-toggle svg { width: 24px; height: 24px; }
+@media (max-width: 360px) {
+  .reaction-tray .reaction-toggle, .reaction-tray .voice-toggle,
+  .game-screen .seat-info .reaction-tray .reaction-toggle, .game-screen .seat-info .reaction-tray .voice-toggle { width: 34px; height: 34px; }
+}

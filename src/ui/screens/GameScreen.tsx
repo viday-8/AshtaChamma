@@ -221,7 +221,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const cornerLayout = useCornerLayout();
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
   /** The username whose profile card is open (online: tap an opponent's name). */
-  const [cardOf, setCardOf] = useState<string | null>(null);
+  const [cardOf, setCardOf] = useState<{ username: string; rect: DOMRect } | null>(null);
   // A bet game has paid its prizes: read the new balance.
   const prizesPaid = !!update?.bet?.payouts;
   useEffect(() => {
@@ -1194,7 +1194,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               <span className="home-name">
                 <span className="seat-initial" aria-hidden="true">{initial}</span>
                 {profileUser ? (
-                  <button type="button" className="name-link" onClick={(e) => { e.stopPropagation(); setCardOf(profileUser); }} aria-label={t('Show profile of {who}', { who: cfg.name })}>{cfg.name}</button>
+                  <button type="button" className="name-link" onClick={(e) => { e.stopPropagation(); setCardOf({ username: profileUser, rect: e.currentTarget.getBoundingClientRect() }); }} aria-label={t('Show profile of {who}', { who: cfg.name })}>{cfg.name}</button>
                 ) : cfg.name}
                 {state.placings?.[0] === cfg.seat && <NameCrown />}
                 <small>{cfg.kind === 'bot' ? ` · ${t('bot')}` : mode === 'online' && cfg.seat === mySeat ? ` · ${t('you')}` : ''}</small>
@@ -1563,7 +1563,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       {mode === 'online' && <OnlineChat transport={transport} />}
       {editingLayout ? <LayoutEditor onDone={() => { setEditingLayout(false); setLayoutVersion((v) => v + 1); }} /> : <LayoutStyle key={layoutVersion} />}
 
-      {cardOf && <PlayerCard username={cardOf} roomId={inviteLink?.split('room=')[1]?.slice(0, 6) ?? ''} onClose={() => setCardOf(null)} />}
+      {cardOf && <PlayerCard username={cardOf.username} anchor={cardOf.rect} roomId={inviteLink?.split('room=')[1]?.slice(0, 6) ?? ''} onClose={() => setCardOf(null)} />}
 
       {askConfirm === 'home' && (
         <ConfirmDialog

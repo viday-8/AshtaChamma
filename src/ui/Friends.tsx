@@ -45,11 +45,10 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
 
   // Keep the lists fresh while the window is open (new requests from friends show up).
   useEffect(() => {
-    if (admin) return;
     void refreshFriends();
     const timer = window.setInterval(() => void refreshFriends(), 15000);
     return () => window.clearInterval(timer);
-  }, [admin]);
+  }, []);
 
   // Search a moment after the last key.
   useEffect(() => {
@@ -106,8 +105,8 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
       <Who p={p} status={p.status ?? 'offline'} seen={p.lastSeen} />
       <span className="friend-actions">
         <button type="button" className="btn-small" onClick={() => open('send', p.username)}>{t('Send')}</button>
-        <button type="button" className="btn-small is-quiet" onClick={() => open('ask', p.username)}>{t('Borrow')}</button>
-        <button type="button" className="btn-small is-quiet" aria-label={t('Remove {who}', { who: p.username })} title={t('Remove friend')} disabled={busy} onClick={() => void run(() => removeFriend(p.username), t('Removed {who}.', { who: p.username }))}><Ico name="x" size={14} /></button>
+        {!admin && <button type="button" className="btn-small is-quiet" onClick={() => open('ask', p.username)}>{t('Borrow')}</button>}
+        {!admin && <button type="button" className="btn-small is-quiet" aria-label={t('Remove {who}', { who: p.username })} title={t('Remove friend')} disabled={busy} onClick={() => void run(() => removeFriend(p.username), t('Removed {who}.', { who: p.username }))}><Ico name="x" size={14} /></button>}
       </span>
     </li>
   );
@@ -121,8 +120,8 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
         <div className="coins-balance">
           <CoinIcon size={32} />
           <div>
-            <h2 id="friends-title">{admin ? t('Send coins to a player') : t('Friends')}</h2>
-            <p className="friends-sub">{t('You have {n} coins', { n: coinText(balance) })}</p>
+            <h2 id="friends-title">{t('Friends')}</h2>
+            <p className="friends-sub">{admin ? t('Every signed-in player is your friend. Send coins from here.') : t('You have {n} coins', { n: coinText(balance) })}</p>
           </div>
         </div>
 
@@ -172,9 +171,9 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
           </section>
         )}
 
-        {!admin && <section className="friend-block">
-          <h3>{t('Your friends')} <small>({onlineCount} {t('online')} · {v.friends.length})</small></h3>
-          {v.friends.length === 0 && <p className="friend-empty">{t('No friends yet. Search a username above and tap Add.')}</p>}
+        <section className="friend-block">
+          <h3>{admin ? t('All players') : t('Your friends')} <small>({onlineCount} {t('online')} · {v.friends.length})</small></h3>
+          {v.friends.length === 0 && <p className="friend-empty">{admin ? t('No players have signed up yet.') : t('No friends yet. Search a username above and tap Add.')}</p>}
           {onlineFriends.length > 0 && (
             <>
               <h4 className="friend-group">{t('Online now')}</h4>
@@ -187,7 +186,7 @@ export function FriendsDialog({ onClose, admin = false }: { onClose: () => void;
               <ul className="friend-list">{offlineFriends.map(friendRow)}</ul>
             </>
           )}
-        </section>}
+        </section>
 
         {mode && (
           <form className="friend-amount" onSubmit={(e) => { e.preventDefault(); void confirm(); }}>
@@ -276,7 +275,7 @@ export function FriendsButton() {
         {online > 0 && <i className="friends-pulse" aria-hidden="true" />}
         {waiting > 0 && <span className="coin-chip-dot" aria-label={t('{n} waiting', { n: waiting })}>{waiting}</span>}
       </button>
-      {open && <FriendsDialog onClose={() => setOpen(false)} />}
+      {open && <FriendsDialog admin={session.role !== 'user'} onClose={() => setOpen(false)} />}
     </>
   );
 }

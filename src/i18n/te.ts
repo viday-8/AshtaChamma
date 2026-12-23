@@ -744,4 +744,7 @@ export const TE: Record<string, string> = {
   'First to the centre': 'మధ్యకు మొదట',
   'Escaped every kill': 'ప్రతి కిల్ నుండి తప్పించుకున్నారు',
   'Power throws': 'పవర్ త్రోలు',
+  'All players': 'అందరు ఆటగాళ్లు',
+  'Every signed-in player is your friend. Send coins from here.': 'సైన్ ఇన్ చేసిన ప్రతి ఆటగాడు మీ స్నేహితుడే. ఇక్కడి నుండి కాయిన్లు పంపండి.',
+  'No players have signed up yet.': 'ఇంకా ఎవరూ సైన్ అప్ చేయలేదు.',
 };

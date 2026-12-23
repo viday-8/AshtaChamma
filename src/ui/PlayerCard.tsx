@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { coinText } from '../account/coins';
 import {
@@ -8,16 +8,50 @@ import {
 import { useOverlayRoot } from './overlayRoot';
 import { CoinIcon } from './Coins';
 import { Ico } from './Ico';
-import { LevelBar } from './LevelBar';
+import { levelOf } from '../game/xp';
 import { t } from '../i18n';
 
-/** The small card shown when a player taps an opponent's name: coins, games played, games won, and Add friend, Block, Report. */
-export function PlayerCard({ username, roomId, onClose }: { username: string; roomId: string; onClose: () => void }) {
+/**
+ * The small tooltip shown next to an opponent's name when it is tapped: level, coins, games, and Add friend, Block, Report.
+ * It is not a pop-up: nothing is dimmed or blurred, the game stays visible and playable, and it closes when you tap elsewhere.
+ */
+export function PlayerCard({ username, roomId, anchor, onClose }: { username: string; roomId: string; anchor: DOMRect; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>({ left: -999, top: -999 });
   const root = useOverlayRoot();
   const [card, setCard] = useState<ProfileCard | null | 'gone'>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [step, setStep] = useState<'card' | 'block' | 'report'>('card');
+
+  // Sit beside the name: below it when there is room, above it otherwise, and always inside the screen.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const gap = 8;
+    const left = Math.min(Math.max(8, anchor.left + anchor.width / 2 - w / 2), window.innerWidth - w - 8);
+    const below = anchor.bottom + gap;
+    const top = below + h <= window.innerHeight - 8 ? below : Math.max(8, anchor.top - gap - h);
+    setPos({ left, top });
+  }, [anchor, card, step, note]);
+
+  // Close on a tap anywhere else (the tap still reaches the game), on Escape, or when the screen changes size.
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onClose);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onClose);
+    };
+  }, [onClose]);
 
   const load = async () => setCard((await fetchProfile(username)) ?? 'gone');
   useEffect(() => {
@@ -38,15 +72,14 @@ export function PlayerCard({ username, roomId, onClose }: { username: string; ro
   };
 
   return createPortal(
-    <div className="overlay coins-overlay" onClick={onClose}>
-      <div className="overlay-card coins-card player-card" role="dialog" aria-modal="true" aria-labelledby="pcard-title" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="panel-close" aria-label={t('Close')} title={t('Close')} onClick={onClose}><Ico name="x" size={18} /></button>
+    <div ref={box} className="player-pop" style={pos} role="dialog" aria-labelledby="pcard-title">
+        <button type="button" className="pop-close" aria-label={t('Close')} title={t('Close')} onClick={onClose}><Ico name="x" size={16} /></button>
         {card === null && <p role="status">{t('Loading…')}</p>}
         {card === 'gone' && <p role="alert">{t('This player is not available.')}</p>}
         {card && card !== 'gone' && (
           <>
             <h2 id="pcard-title">{card.displayName} <small>@{card.username}</small></h2>
-            <LevelBar xp={card.xp ?? 0} />
+            <p className="pcard-level"><span className="level-badge">{t('Level {n}', { n: levelOf(card.xp ?? 0) })}</span></p>
             <dl className="pcard-stats">
               <div><dt><CoinIcon size={16} /> {t('Coins')}</dt><dd>{coinText(card.coins)}</dd></div>
               <div><dt>{t('Games played')}</dt><dd>{card.played}</dd></div>
@@ -90,7 +123,6 @@ export function PlayerCard({ username, roomId, onClose }: { username: string; ro
           </>
         )}
         {note && <p role="status" className="coins-result is-good">{note}</p>}
-      </div>
     </div>,
     root,
   );

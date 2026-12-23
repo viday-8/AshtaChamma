@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { guestName } from '../account/guest';
 import { CoinChip, CoinsDialog } from './Coins';
 import { FriendsButton } from './Friends';
+import { XpRing } from './LevelBar';
 import { Avatar } from '../account/AccountScreens';
 import { useAccount } from '../account/account';
 import { signOut, useSession } from '../admin/session';
@@ -92,7 +93,11 @@ export function AccountMenu() {
         <FriendsButton />
         <CoinChip compact className="top-coins" onClick={() => { setOpen(false); setCoinsOpen(true); }} />
         <button type="button" className="icon-round account-btn" aria-label={t('Account and feedback')} title={who} aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Avatar src={session && account ? account.avatar : null} name={session && account ? account.displayName : 'G'} size={38} />
+          {session && account && account.role !== 'admin' ? (
+            <XpRing xp={account.xp ?? 0} level><Avatar src={account.avatar} name={account.displayName} size={30} /></XpRing>
+          ) : (
+            <Avatar src={session && account ? account.avatar : null} name={session && account ? account.displayName : 'G'} size={38} />
+          )}
         </button>
       </div>
       {coinsOpen && <CoinsDialog onClose={() => setCoinsOpen(false)} onSignIn={() => goTo('login')} />}

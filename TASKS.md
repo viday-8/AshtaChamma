@@ -812,3 +812,20 @@ keep two players out of the same room). Friends' status is visible to friends on
 - **Manual test:** two signed-in players play an online game to the end: both see "+N XP" next to both names; the winner's
   XP is highest; your panel lists what you earned; the Profile shows the new XP. Play enough games to cross 50 XP: "Level
   up!" shows. Tap Share: the picture shows the trophy, the funny line and XP. Pass and play shows the new banner with no XP.
+
+#### [~] 8.9 Admin sees every signed-in player as a friend
+- The admin's Friends list is automatic: every signed-in player is in it (Online now first, then Offline with last seen),
+  with no request to send or accept. Players never see the admin in their lists. Coins can be sent from the row. The
+  admin has unlimited coins, so there is no Borrow for the admin.
+- **Manual test:** sign in as admin, tap the Friends icon: all players are listed with online status; Send coins to one
+  and check that player's balance. Sign in as that player: the admin is not in their friends list.
+
+#### [~] 8.10 XP ring on the picture, level number, and the opponent tooltip
+- The picture is wrapped in a round ring that fills as the player goes through the current level (0 to 50 XP). In the top
+  bar (tablet and desktop) there is also a small level number on the picture; on phones the picture is in the menu, so the
+  level number sits on the menu button. The Profile shows the big picture with the ring (no number), and the level bar
+  and "73 XP · 27 to level 3" under it.
+- In a game, tapping an opponent's name opens a small tooltip beside it (level only, no XP; coins, games played and won, Add friend,
+  Block, Report). Nothing is dimmed or blurred, the game stays playable, and a tap anywhere else (or Esc) closes it.
+- **Manual test:** sign in, look at the top bar: ring and level number. Open Profile: ring and level bar. Play online,
+  tap the opponent's name: a tooltip next to the name, no blur; tap the board: it closes and the tap still works.

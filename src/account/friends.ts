@@ -35,8 +35,7 @@ export async function refreshFriends(): Promise<void> {
     if (!getSession()) set(EMPTY);
     return;
   }
-  // The admin has no friends list (a refused call would sign the admin out), so only players ask.
-  if (getAdminSession()) return;
+  // The admin's list is every signed-in player (the server builds it); the admin has no requests.
   const res = await authFetch<FriendsView>('/api/friends');
   if (res.ok) set(res.data);
 }

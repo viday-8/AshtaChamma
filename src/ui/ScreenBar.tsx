@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 
 import { t } from '../i18n';
 import { AccountMenu, AccountMenuItems, LogoutItem } from './AccountMenu';
+import { LevelDot } from './LevelBar';
 import { MenuItem } from './MenuItems';
 import { useExclusiveMenu } from './menuBus';
 /** The home icon (a small house). */
@@ -36,6 +37,7 @@ export function ScreenBar({ onHome, dev, bottom }: { onHome: () => void; dev?: R
           onClick={() => setOpen(!open)}
         >
           <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>
+          <LevelDot />
         </button>
         {open && (
           <nav className="home-menu" aria-label={t('More')}>

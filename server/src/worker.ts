@@ -489,7 +489,7 @@ export default {
     const friendRoute = friendRoutes[url.pathname];
     if (friendRoute && request.method === friendRoute.method) {
       // Players use all of these; the admin can only search and send coins (to any username, no friendship needed).
-      const adminOnly = friendRoute.op === 'f:search' || friendRoute.op === 'f:send';
+      const adminOnly = friendRoute.op === 'f:search' || friendRoute.op === 'f:send' || friendRoute.op === 'f:list';
       const me = (await playerOf()) ?? (adminOnly && (await ownerSignedIn()) ? 'admin' : null);
       if (!me) return json({ error: 'Sign in with a player account to use friends.' }, 401);
       const text = friendRoute.method === 'POST' ? await readBody() : '{}';

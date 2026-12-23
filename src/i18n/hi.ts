@@ -744,4 +744,7 @@ export const HI: Record<string, string> = {
   'First to the centre': 'केंद्र में सबसे पहले',
   'Escaped every kill': 'हर कट से बच निकले',
   'Power throws': 'पावर थ्रो',
+  'All players': 'सभी खिलाड़ी',
+  'Every signed-in player is your friend. Send coins from here.': 'साइन इन किया हर खिलाड़ी आपका दोस्त है। यहीं से सिक्के भेजें।',
+  'No players have signed up yet.': 'अभी तक किसी ने साइन अप नहीं किया।',
 };

@@ -8,6 +8,7 @@ import { notify } from '../toastBus';
 import { ThemesAdmin } from '../../admin/ThemesAdmin';
 import { useSiteTheme } from '../../theme/siteThemeStore';
 import { RulesList } from '../RulesList';
+import { LevelDot } from '../LevelBar';
 import { AccountMenu, AccountMenuItems, LogoutItem } from '../AccountMenu';
 import { MenuIcon, MenuItem } from '../MenuItems';
 import { useLayoutSync } from '../../account/layoutSync';
@@ -210,6 +211,7 @@ export function HomeScreen(props: {
             onClick={() => setMenuOpen((o) => !o)}
           >
             <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>
+            <LevelDot />
           </button>
           {menuOpen && (
             <nav id="home-menu" className="home-menu" aria-label={t('More')}>
