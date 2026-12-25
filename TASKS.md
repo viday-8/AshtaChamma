@@ -856,3 +856,20 @@ keep two players out of the same room). Friends' status is visible to friends on
 - **Name card:** it no longer closes when the phone browser bar resizes the screen.
 - **Manual test:** two signed-in players in an online game: kill a coin, "+3 XP" floats by the name. Finish: XP and the level bar
   show on the card. Play a bot game: no XP anywhere. Tap an opponent's name online: the small card stays open.
+
+#### [~] 8.13 Voice messages in online chat (hold to record, 10 seconds, like Snapchat)
+- **Send:** in an online game open Chat. With nothing typed, the Send button is a microphone. Press and hold it to record (a timer,
+  level bars and a ring that fills up to 10 s show), let go to send, slide left to cancel. A tap shorter than half a second is
+  thrown away. At 10 s it stops and sends by itself. Keyboard: Enter or Space starts, again sends, Escape cancels.
+- **Receive:** everyone in the room sees a voice bubble (play / pause, bars that fill, length). It stays for its length plus
+  10 s. One note plays at a time. Nothing is stored on the server, like text chat.
+- **Plays by itself, then clears:** a voice note from another player plays on its own (after a short two-note chime, so it never
+  sounds like a voice reaction), one at a time. One second after it has finished it is gone: the bubble, the audio and its
+  address are released and nothing is kept. Your own note only shows for 2.5 s. Sound off: it does not play by itself (tap play).
+- **Typing, speaking, reacting:** the others see "Sam is typing…" (while you type), "Sam is speaking…" (while you hold the mic)
+  and "Sam is reacting…" (while your reaction tray is open), with animated dots. They fade a few seconds after you stop.
+- **Light on the device:** the microphone and the meter are closed the moment you let go, notes are 24 kbit/s mono (about 30 KB
+  for 10 s), and the server accepts only short, small audio from joined players, one note every 1.5 s.
+- **Manual test:** two phones (and a computer) in one online room. Hold the mic 3 s: the other player sees the bubble and hears
+  it. Slide left while holding: nothing is sent. Hold for 10 s: it sends by itself. Deny the microphone: a clear message shows.
+  Needs https (or localhost) for the microphone.

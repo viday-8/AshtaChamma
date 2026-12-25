@@ -5,7 +5,7 @@ import { buildTeamSeats } from '../game/teamSeats';
 import type { TeamLayout } from '../game/teamLayout';
 import type { ClientAction, GameConfig, GameState } from '../game/types';
 import type { CreateRoomResponse, ServerMessage, ClientMessage, LobbyView, OnlineSetup, RematchView } from './protocol';
-import type { ChatEvent } from './chat';
+import type { ChatEvent, TypingEvent, TypingKind, VoiceNote } from './chat';
 import type { Reaction, ReactionEvent } from '../game/reactions';
 import type { BetView } from './coins';
 import { getSession } from '../admin/session';
@@ -61,6 +61,12 @@ export interface GameTransport {
   disconnect(): Promise<void>;
   /** Online only: sends a chat message to the room. */
   sendChat?(text: string): void;
+  /** Online only: sends a voice note (at most 10 seconds) to the room. */
+  sendVoice?(note: VoiceNote): void;
+  /** Online only: tells the others you are typing, speaking or picking a reaction (null = stopped). */
+  sendTyping?(kind: TypingKind | null): void;
+  /** Online only: receives the others' typing signals. */
+  subscribeToTyping?(callback: (event: TypingEvent) => void): () => void;
   /** Online only: receives chat messages from the room. Returns an unsubscribe function. */
   subscribeToChat?(callback: (event: ChatEvent) => void): () => void;
   /** Sends a reaction. `fromSeat` is the seat it is sent for (a pass-and-play device can send for any seat). */
@@ -258,6 +264,7 @@ export class WebSocketTransport implements GameTransport {
   private updateListeners = new Set<Listener<RoomUpdate>>();
   private errorListeners = new Set<Listener<string>>();
   private chatListeners = new Set<Listener<ChatEvent>>();
+  private typingListeners = new Set<Listener<TypingEvent>>();
   private closedListeners = new Set<Listener<string>>();
   private reactionListeners = new Set<Listener<ReactionEvent>>();
 
@@ -373,7 +380,9 @@ export class WebSocketTransport implements GameTransport {
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);
       } else if (message.type === 'chat') {
-        emitTo(this.chatListeners, { seat: message.seat, name: message.name, text: message.text });
+        emitTo(this.chatListeners, { seat: message.seat, name: message.name, text: message.text, ...(message.voice ? { voice: message.voice } : {}) });
+      } else if (message.type === 'typing') {
+        emitTo(this.typingListeners, { seat: message.seat, name: message.name, kind: message.kind });
       } else if (message.type === 'reaction') {
         emitTo(this.reactionListeners, { id: message.id, seat: message.seat, name: message.name, reaction: message.reaction });
       } else if (message.type === 'closed') {
@@ -470,6 +479,27 @@ export class WebSocketTransport implements GameTransport {
     }
     const message: ClientMessage = { type: 'chat', text };
     this.socket.send(JSON.stringify(message));
+  }
+
+  sendVoice(note: VoiceNote): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      emitTo(this.errorListeners, 'Not connected to the game. Reconnecting…');
+      return;
+    }
+    const message: ClientMessage = { type: 'voice', mime: note.mime, ms: note.ms, data: note.data };
+    this.socket.send(JSON.stringify(message));
+  }
+
+  /** A typing signal is a hint: when the connection is down it is dropped quietly (no error message). */
+  sendTyping(kind: TypingKind | null): void {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
+    const message: ClientMessage = { type: 'typing', kind };
+    this.socket.send(JSON.stringify(message));
+  }
+
+  subscribeToTyping(callback: Listener<TypingEvent>): () => void {
+    this.typingListeners.add(callback);
+    return () => this.typingListeners.delete(callback);
   }
 
   sendReaction(reaction: Reaction): void {

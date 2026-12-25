@@ -138,6 +138,7 @@ export function ReactionTray({
   onSend,
   onArm,
   direct = false,
+  onBusy,
 }: {
   /** The attack waiting for a target, if any (it is highlighted). */
   armed: AttackKind | null;
@@ -145,9 +146,17 @@ export function ReactionTray({
   onArm: (kind: AttackKind) => void;
   /** Two players: an attack goes straight to the opponent, so there is nothing to pick. */
   direct?: boolean;
+  /** Told when the tray opens or closes, so the others can see "reacting…". */
+  onBusy?: (busy: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const busyRef = useRef(onBusy);
+  busyRef.current = onBusy;
+  useEffect(() => {
+    busyRef.current?.(open || voiceOpen);
+    return () => busyRef.current?.(false);
+  }, [open, voiceOpen]);
   // In fullscreen only the fullscreen element is drawn, so the panel must open inside it, not in the page body.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {

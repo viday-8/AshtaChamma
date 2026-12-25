@@ -1,7 +1,7 @@
 import { RoomCore, type RoomCreateRequest, type RoomData } from './roomCore';
 import type { ClientMessage, ServerMessage } from '../../src/net/protocol';
 import { BUILTIN_ALLOWED, isReaction, type AllowedReactions } from '../../src/game/reactions';
-import { cleanChatText } from '../../src/net/chat';
+import { cleanChatText, cleanTyping, cleanVoice } from '../../src/net/chat';
 
 /** Bots play instantly. */
 const BOT_DELAY_MS = 0;
@@ -10,6 +10,8 @@ const ABSENT_GRACE_MS = 8000;
 const STORAGE_KEY = 'room';
 /** Minimum time between chat messages from one player (ms). */
 const CHAT_MIN_GAP_MS = 400;
+/** Minimum time between voice notes from one player (ms). */
+const VOICE_MIN_GAP_MS = 1500;
 /** Minimum time between reactions from one player (ms). Stops spamming. */
 const REACT_MIN_GAP_MS = 700;
 
@@ -34,6 +36,10 @@ export class GameRoom {
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   /** When each connection last sent a chat message (for the short gap). */
   private chatAt = new WeakMap<WebSocket, number>();
+  /** When each connection last sent a voice note. */
+  private voiceAt = new WeakMap<WebSocket, number>();
+  /** When each connection last sent a typing signal. */
+  private typingAt = new WeakMap<WebSocket, number>();
   /** When each connection last sent a reaction (for the short gap). */
   private reactAt = new WeakMap<WebSocket, number>();
   private reactionId = 0;
@@ -190,6 +196,10 @@ export class GameRoom {
       return;
     }
 
+    if (raw.length > 200_000) {
+      this.send(ws, { type: 'error', message: 'That message is too large.' });
+      return;
+    }
     let message: ClientMessage;
     try {
       message = JSON.parse(raw) as ClientMessage;
@@ -323,6 +333,48 @@ export class GameRoom {
       await this.save();
       // Relayed to every joined player. Nothing is saved.
       const event: ServerMessage = { type: 'chat', seat: who.seat, name: who.name, text };
+      for (const [socket, token] of this.sessions) {
+        if (token !== undefined) this.send(socket, event);
+      }
+      return;
+    }
+
+    if (message.type === 'typing') {
+      const who = room.senderFor(this.sessions.get(ws));
+      if (!who) return;
+      const kind = cleanTyping(message.kind);
+      const now = Date.now();
+      // A hint, not an action: it does not keep the room awake, is not saved, and is dropped if it comes too fast (a stop always goes through).
+      if (kind !== null && now - (this.typingAt.get(ws) ?? 0) < 400) return;
+      this.typingAt.set(ws, now);
+      const event: ServerMessage = { type: 'typing', seat: who.seat, name: who.name, kind };
+      for (const [socket, token] of this.sessions) {
+        if (socket !== ws && token !== undefined) this.send(socket, event);
+      }
+      return;
+    }
+
+    if (message.type === 'voice') {
+      const who = room.senderFor(this.sessions.get(ws));
+      if (!who) {
+        this.send(ws, { type: 'error', message: 'Join the room before chatting.' });
+        return;
+      }
+      const note = cleanVoice(message);
+      if (!note) {
+        this.send(ws, { type: 'error', message: 'That voice message could not be sent.' });
+        return;
+      }
+      const now = Date.now();
+      if (now - (this.voiceAt.get(ws) ?? 0) < VOICE_MIN_GAP_MS) {
+        this.send(ws, { type: 'error', message: 'Wait a moment before sending another message.' });
+        return;
+      }
+      this.voiceAt.set(ws, now);
+      room.touch(now);
+      await this.save();
+      // Relayed to every joined player. Nothing is saved.
+      const event: ServerMessage = { type: 'chat', seat: who.seat, name: who.name, text: '', voice: note };
       for (const [socket, token] of this.sessions) {
         if (token !== undefined) this.send(socket, event);
       }

@@ -49,6 +49,7 @@ import { quipsFor } from '../../game/quips';
 import { refreshAccount, useAccount } from '../../account/account';
 import { usePresenceBeat } from '../../net/presence';
 import { AttackFx, ReactionBadges, ReactionTray } from '../Reactions';
+import { typingSignalFor } from '../typingSignal';
 import { REACTION_SHOW_MS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../../game/reactions';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { RulePopup, RulesSheet } from '../RulesList';
@@ -1263,6 +1264,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               armed={armed?.from === cfg.seat ? armed.kind : null}
               onSend={(r) => sendReaction(r, cfg.seat)}
               direct={state.config.seats.length === 2}
+              onBusy={mode === 'online' && transport.sendTyping ? (busy) => typingSignalFor(transport).set('react', busy ? 'react' : null) : undefined}
               onArm={(kind) => {
                 // Two players: the attack goes straight to the opponent. More: pick who to aim at.
                 const others = state.config.seats.filter((s) => s.seat !== cfg.seat);

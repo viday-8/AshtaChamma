@@ -2,7 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from 'react-dom';
 import { Ico } from './Ico';
 import { useOverlayRoot } from './overlayRoot';
-import { cleanChatText, CHAT_MAX_LENGTH, CHAT_SHOW_MS } from '../net/chat';
+import { cleanChatText, CHAT_MAX_LENGTH, CHAT_SHOW_MS, TYPING_EXPIRE_MS, type TypingKind, type VoiceNote } from '../net/chat';
+import { typingSignalFor } from './typingSignal';
+import { VoiceBubble, VoiceMic } from './VoiceNote';
+import { voicePlayer, voiceSupported } from './voiceAudio';
 import type { GameTransport } from '../net/transport';
 
 import { t } from '../i18n';
@@ -10,6 +13,11 @@ interface Bubble {
   key: number;
   name: string;
   text: string;
+  voice?: VoiceNote;
+  /** A voice note from someone else: it plays by itself and clears a second after it has played. */
+  incoming?: boolean;
+  /** How long this bubble stays (ms). A voice note stays for its own length as well, so it can be played. */
+  showMs: number;
 }
 
 /** Keeps at most this many bubbles on screen at once. The oldest one is dropped when a new one arrives. */
@@ -53,6 +61,40 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
       setView(null);
     };
   }, [open, compact]);
+  // Who else is typing, speaking or reacting right now (each fades by itself if their signal stops).
+  const [typers, setTypers] = useState<Record<number, { name: string; kind: TypingKind }>>({});
+  const signal = typingSignalFor(transport);
+  // "typing…": while the box has text that was changed in the last 3 seconds.
+  useEffect(() => {
+    if (!open || !draft.trim()) { signal.set('chat', null); return; }
+    signal.set('chat', 'text');
+    const idle = setTimeout(() => signal.set('chat', null), 3000);
+    return () => clearTimeout(idle);
+  }, [open, draft, signal]);
+  useEffect(() => () => { signal.set('chat', null); signal.set('voice', null); }, [signal]);
+  // The first tap or key press lets incoming voice notes play by themselves (phones insist on a tap first).
+  useEffect(() => {
+    const wake = () => voicePlayer.unlock();
+    const evs = ['pointerdown', 'touchstart', 'keydown'] as const;
+    for (const ev of evs) window.addEventListener(ev, wake, { once: true, passive: true });
+    return () => { for (const ev of evs) window.removeEventListener(ev, wake); };
+  }, []);
+  /** The data of the note I just sent: the room sends it back to me too, and my own note should not play at me. */
+  const lastSent = useRef<string | null>(null);
+  const endTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = endTimers.current;
+    return () => { timers.forEach((x) => clearTimeout(x)); timers.clear(); };
+  }, []);
+  const clearAfterPlay = (key: number) => {
+    // Played: gone one second later. Nothing of it is kept.
+    const timer = setTimeout(() => {
+      endTimers.current.delete(timer);
+      setBubbles((list) => list.filter((b) => b.key !== key));
+    }, 1000);
+    endTimers.current.add(timer);
+  };
+
   const nextKey = useRef(0);
   const listRef = useRef<HTMLUListElement>(null);
   /** Where each bubble was on screen before this update, so it can slide from there. */
@@ -84,11 +126,15 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
     const off = transport.subscribeToChat((event) => {
       nextKey.current += 1;
       const key = nextKey.current;
-      setBubbles((list) => [...list.slice(-(MAX_BUBBLES - 1)), { key, name: event.name, text: event.text }]);
+      const own = !!event.voice && event.voice.data === lastSent.current;
+      // My own note only shows briefly, as a "sent" tick; a note from someone else stays until it has played.
+      const showMs = event.voice ? (own ? 2500 : CHAT_SHOW_MS + event.voice.ms) : CHAT_SHOW_MS;
+      setTypers((m) => { if (!(event.seat in m)) return m; const { [event.seat]: _gone, ...rest } = m; return rest; });
+      setBubbles((list) => [...list.slice(-(MAX_BUBBLES - 1)), { key, name: event.name, text: event.text, voice: event.voice, incoming: !!event.voice && !own, showMs }]);
       const timer = setTimeout(() => {
         timers.delete(timer);
         setBubbles((list) => list.filter((b) => b.key !== key));
-      }, CHAT_SHOW_MS);
+      }, showMs);
       timers.add(timer);
     });
     return () => {
@@ -96,6 +142,20 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
       timers.forEach((t) => clearTimeout(t));
       timers.clear();
     };
+  }, [transport]);
+
+  useEffect(() => {
+    if (!transport.subscribeToTyping) return;
+    const expire = new Map<number, ReturnType<typeof setTimeout>>();
+    const drop = (seat: number) => setTypers((m) => { if (!(seat in m)) return m; const { [seat]: _gone, ...rest } = m; return rest; });
+    const off = transport.subscribeToTyping((e) => {
+      clearTimeout(expire.get(e.seat));
+      if (e.kind === null) { drop(e.seat); return; }
+      const kind = e.kind;
+      setTypers((m) => (m[e.seat]?.kind === kind && m[e.seat]?.name === e.name ? m : { ...m, [e.seat]: { name: e.name, kind } }));
+      expire.set(e.seat, setTimeout(() => drop(e.seat), TYPING_EXPIRE_MS));
+    });
+    return () => { off(); expire.forEach((x) => clearTimeout(x)); };
   }, [transport]);
 
   // Escape closes the input.
@@ -117,17 +177,63 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
     setOpen(false);
   };
 
+  const sendVoice = (note: VoiceNote) => {
+    lastSent.current = note.data;
+    transport.sendVoice?.(note);
+    // Like a sent text, the card closes and the game is back in view.
+    setOpen(false);
+  };
+  // The mic takes the place of Send while nothing is typed (as in Snapchat and WhatsApp).
+  const canVoice = !!transport.sendVoice && voiceSupported();
+  const field = (
+    <div className="chat-field">
+      <input
+        className="chat-input"
+        aria-label={t('Message')}
+        placeholder={t('Message')}
+        value={draft}
+        maxLength={CHAT_MAX_LENGTH}
+        autoFocus
+        autoComplete="off"
+        enterKeyHint="send"
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      {canVoice && !draft.trim() ? (
+        <VoiceMic onSend={sendVoice} onRecording={(on) => signal.set('voice', on ? 'voice' : null)} />
+      ) : (
+        <button type="submit" className="chat-send" aria-label={t('Send')} title={t('Send')} disabled={!cleanChatText(draft)}>
+          <Ico name="send" size={18} />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="chat-dock">
       <ul ref={listRef} className="chat-bubbles" aria-live="polite">
         {bubbles.map((b) => (
-          <li key={b.key} data-bubble={b.key}>
-            <div className="chat-bubble">
-              <span className="chat-name">{b.name}</span> {b.text}
-            </div>
+          <li key={b.key} data-bubble={b.key} className={b.voice ? 'is-voice' : undefined} style={b.voice ? ({ '--show': `${b.showMs}ms` } as CSSProperties) : undefined}>
+            {b.voice ? (
+              <VoiceBubble id={`v${b.key}`} name={b.name} note={b.voice} autoplay={b.incoming} onEnded={(ok) => { if (ok) clearAfterPlay(b.key); }} />
+            ) : (
+              <div className="chat-bubble">
+                <span className="chat-name">{b.name}</span> {b.text}
+              </div>
+            )}
           </li>
         ))}
       </ul>
+      {Object.keys(typers).length > 0 && (
+        <ul className="chat-typing" aria-live="polite">
+          {Object.entries(typers).map(([seat, who]) => (
+            <li key={seat} className={`typing-${who.kind}`}>
+              {who.kind === 'voice' ? <Ico name="mic" size={13} /> : who.kind === 'react' ? <span aria-hidden="true">😊</span> : null}
+              <span>{who.kind === 'voice' ? t('{name} is speaking…', { name: who.name }) : who.kind === 'react' ? t('{name} is reacting…', { name: who.name }) : t('{name} is typing…', { name: who.name })}</span>
+              <i className="typing-dots" aria-hidden="true"><b /><b /><b /></i>
+            </li>
+          ))}
+        </ul>
+      )}
       {open && compact && createPortal(
         <div className="chat-scrim" onClick={() => setOpen(false)} style={view ? ({ '--vv-top': `${view.top}px`, '--vv-h': `${view.height}px` } as CSSProperties) : undefined}>
           <form
@@ -149,22 +255,7 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
                 <button key={e} type="button" onClick={() => setDraft((d) => (d + e).slice(0, CHAT_MAX_LENGTH))}>{e}</button>
               ))}
             </div>
-            <div className="chat-field">
-              <input
-                className="chat-input"
-                aria-label={t('Message')}
-                placeholder={t('Message')}
-                value={draft}
-                maxLength={CHAT_MAX_LENGTH}
-                autoFocus
-                autoComplete="off"
-                enterKeyHint="send"
-                onChange={(e) => setDraft(e.target.value)}
-              />
-              <button type="submit" className="chat-send" aria-label={t('Send')} title={t('Send')} disabled={!cleanChatText(draft)}>
-                <Ico name="send" size={18} />
-              </button>
-            </div>
+            {field}
             <span className="chat-count" aria-hidden="true">{draft.length}/{CHAT_MAX_LENGTH}</span>
           </form>
         </div>,
@@ -190,22 +281,7 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
               <button key={e} type="button" onClick={() => setDraft((d) => (d + e).slice(0, CHAT_MAX_LENGTH))}>{e}</button>
             ))}
           </div>
-          <div className="chat-field">
-            <input
-              className="chat-input"
-              aria-label={t('Message')}
-              placeholder={t('Message')}
-              value={draft}
-              maxLength={CHAT_MAX_LENGTH}
-              autoFocus
-              autoComplete="off"
-              enterKeyHint="send"
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <button type="submit" className="chat-send" aria-label={t('Send')} title={t('Send')} disabled={!cleanChatText(draft)}>
-              <Ico name="send" size={18} />
-            </button>
-          </div>
+            {field}
           <span className="chat-count" aria-hidden="true">{draft.length}/{CHAT_MAX_LENGTH}</span>
         </form>
       )}

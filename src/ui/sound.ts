@@ -25,7 +25,8 @@ export type SoundName =
   | 'pop'
   | 'whoosh'
   | 'boom'
-  | 'tap';
+  | 'tap'
+  | 'voicenote';
 
 let soundOn = true;
 let vibrateOn = true;
@@ -127,6 +128,11 @@ function fragHit(c: AudioContext, t: number, pitch: number, loud: number): void 
 }
 
 const recipes: Record<SoundName, (c: AudioContext, t: number) => void> = {
+  // A voice message is coming: two soft rising bell notes (different from the reaction clips, which start with no chime).
+  voicenote(c, t) {
+    tone(c, t, 880, 0.16, 'sine', 0.2);
+    tone(c, t + 0.1, 1320, 0.2, 'sine', 0.2);
+  },
   // Seeds clattering on the ground: a scatter of dry clicks and a few hollow knocks.
   seeds(c, t) {
     for (let i = 0; i < 9; i++) {
