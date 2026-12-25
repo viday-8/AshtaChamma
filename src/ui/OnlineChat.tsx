@@ -5,7 +5,7 @@ import { useOverlayRoot } from './overlayRoot';
 import { cleanChatText, CHAT_MAX_LENGTH, CHAT_SHOW_MS, TYPING_EXPIRE_MS, type TypingKind, type VoiceNote } from '../net/chat';
 import { typingSignalFor } from './typingSignal';
 import { VoiceBubble, VoiceMic } from './VoiceNote';
-import { voicePlayer, voiceSupported } from './voiceAudio';
+import { voicePlayer } from './voiceAudio';
 import type { GameTransport } from '../net/transport';
 
 import { t } from '../i18n';
@@ -185,7 +185,7 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
     transport.sendVoice?.(note);
   };
   // The mic sits beside the chat icon, outside the message box: hold it from the game screen, no need to open chat.
-  const canVoice = !!transport.sendVoice && voiceSupported();
+  const canVoice = !!transport.sendVoice; // always shown: if this browser cannot record, tapping it says why
   const field = (
     <div className="chat-field">
       <input

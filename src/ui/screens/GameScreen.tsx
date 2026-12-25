@@ -45,6 +45,7 @@ import { notify } from '../toastBus';
 import { shareRoom } from '../shareRoom';
 import { getCatalog, loadCatalog, useCatalog } from '../../catalog/catalogStore';
 import { GameOverScreen } from '../GameOverScreen';
+import { easedStepMs } from '../stepEase';
 import { gameXp, xpEvents } from '../../game/xp';
 import { quipsFor } from '../../game/quips';
 import { refreshAccount, useAccount } from '../../account/account';
@@ -90,6 +91,8 @@ interface Anim {
   coinId: string;
   index: number;
   target: number;
+  /** Where the walk began (for easing: slow start, quick middle, slow end). */
+  from?: number;
   /** Time per cell (ms). A coin walking home after a kill moves faster. */
   stepMs?: number;
 }
@@ -509,7 +512,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     // A coin going into the centre walks every box on the way, including the one just before the centre.
     const end = moved.pathIndex;
     if (settings.animate && !prefersReducedMotion() && end > start) {
-      setAnim({ coinId: moved.id, index: start, target: end });
+      setAnim({ coinId: moved.id, index: start, target: end, from: start });
     } else {
       setAnim(null);
     }
@@ -525,7 +528,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     const step = Math.sign(anim.target - anim.index);
     const t = setTimeout(() => {
       setAnim((a) => (a ? { ...a, index: a.index + step } : a));
-    }, anim.stepMs ?? STEP_MS);
+    }, easedStepMs(anim.stepMs ?? STEP_MS, anim.from ?? anim.index, anim.index, anim.target));
     return () => clearTimeout(t);
   }, [anim]);
 
@@ -772,7 +775,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   /** The word has reached the killed player's card: the killed coin now walks home. */
   const finishKill = (k: KillEvent) => {
     setKill((cur) => (cur && cur.id === k.id ? { ...cur, stage: 'walk' } : cur));
-    setAnim({ coinId: k.victim.id, index: k.victim.pathIndex, target: -1, stepMs: WALK_HOME_STEP_MS });
+    setAnim({ coinId: k.victim.id, index: k.victim.pathIndex, target: -1, from: k.victim.pathIndex, stepMs: WALK_HOME_STEP_MS });
   };
   // Once the killed coin is at home, the kill is over.
   useEffect(() => {

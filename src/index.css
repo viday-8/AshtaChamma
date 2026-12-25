@@ -14038,3 +14038,8 @@ html[data-palette='gold'] .seat-left .seat-invite { color: #231a05; }
 /* "A new version is available" bar */
 .update-banner { position: fixed; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 9999; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 20px); padding: 8px 8px 8px 14px; border-radius: 999px; background: rgba(20,28,44,0.96); color: #fff; border: 1px solid rgba(255,255,255,0.18); box-shadow: 0 6px 24px rgba(0,0,0,0.4); font-size: 0.85rem; }
 .update-banner button { min-height: 36px; padding: 0 16px; border-radius: 999px; border: 0; background: #f5b82e; color: #1a1305; font-weight: 700; cursor: pointer; }
+
+/* The mic icon: on the gold palette the filled-button rule made it dark brown on a dark circle. Always light, and a touch larger. */
+html[data-palette] .chat-actions .voice-mic { color: var(--accent); }
+html[data-palette] .chat-actions .voice-mic.is-rec, html[data-palette] .chat-actions .voice-mic.is-cancel { color: #fff; }
+.chat-actions .voice-mic svg { width: 20px; height: 20px; stroke-width: 2; }

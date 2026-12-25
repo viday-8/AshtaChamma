@@ -905,13 +905,37 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.2.0 now). It shows as a very light "V0.2.0" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.3.1 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
-- **Manual test:** open Home: "V0.2.0" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
-  account button): the last line is "V0.2.0". After the next change, bump the number and check it updates.
+- **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
+  account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
 
 #### [~] 8.18 "New version available" bar
 - The server answers `GET /api/version` with the deployed version. The page checks it on start, when it comes back to the front, and
   every 5 minutes. If the server is newer than the page, a small bar says "A new version (Vx) is available" with a **Reload** button.
 - **Manual test:** open the game on a phone; bump `version` in `package.json` and redeploy; bring the old tab back to the front (or
   wait up to 5 minutes): the bar appears; Reload loads the new page and the bar is gone, and Home shows the new V number.
+
+#### [~] 8.19 The mic button is always shown (v0.2.1)
+- The voice mic was hidden on browsers that cannot record (or on a page that is not https). It now always sits beside the chat
+  button; where recording is not possible, tapping it says why.
+- **Manual test:** open an online game on a phone: the mic is beside the chat circle. Hold it to record (needs the microphone
+  permission); on a browser that cannot record, tapping it shows a message instead.
+
+#### [~] 8.20 Mic icon visible on the gold theme (v0.2.2)
+- On the gold palette the mic icon was dark brown on the dark circle, so only the circle showed. It now uses the accent colour like
+  the chat icon, and is a little larger.
+- **Manual test:** with the gold look on, open an online game: the mic circle shows a clear mic. Hold it: the circle turns red.
+
+#### [~] 8.21 Coins ease in and ease out (v0.3.0)
+- A coin's walk starts slowly, speeds up in the middle and slows down as it arrives (also for a coin walking home after a kill).
+  A one-cell move is unchanged.
+- **Manual test:** move a coin a long way (4 or more cells): it eases away from its cell, runs quicker through the middle and settles
+  gently on its final cell. Turn Animations off in Settings: the coin jumps straight there as before.
+
+#### [~] 8.22 Realistic throwing seeds (v0.3.1)
+- The seven seeds that are tossed on a throw (not the coins on the board) look more like real polished tamarind seeds: a visible
+  thick edge, richer mahogany shading, fine speckles and the raised oval ring on the dark face, a small scar where the seed joined its
+  pod, and a rubbed cream face with a worn brown edge and grain. A long soft highlight and a bright dot give the gloss.
+- **Manual test:** throw: the seeds fly, flip and land; the cream and dark faces both look like real seeds, also when they narrow edge-on
+  while turning and in the tray at the top right. The coins on the board are unchanged.

@@ -86,19 +86,47 @@ function Seed({ s, t }: { s: SeedLayout; t: number }) {
   const body = bodyPath(s.rx, s.ry, s.bend);
   // No SVG filters here: they are re-run on every frame of the toss, which made the page heavy.
   const edgeWidth = 0.9 / Math.max(width, 0.35);
+  // Fine speckles and grain marks, placed from the seed's own numbers so each seed is a little different (and stays the same every frame).
+  const k = Math.abs(s.tilt) + s.bend * 7 + s.rx;
+  const spots = [0, 1, 2, 3, 4, 5].map((n) => ({
+    x: Math.sin(k * (n + 1.3)) * s.rx * 0.55,
+    y: Math.cos(k * (n + 2.1)) * s.ry * 0.6,
+    r: 0.35 + ((n * 7 + Math.round(k)) % 4) * 0.12,
+    light: n % 2 === 0,
+  }));
   return (
     <g transform={`translate(${st.x} ${st.y}) rotate(${s.tilt}) scale(${st.scale * width}, ${st.scale * (1 - Math.abs(st.sway))})`}>
-      {/* Body: glossy, shaded from the light at top left */}
-      <path d={body} fill="url(#seedBody)" stroke="#23120a" strokeWidth={edgeWidth} />
-      {/* Soft rim light along the top edge */}
-      <path d={body} fill="none" stroke="#e9b98a" strokeOpacity={0.18} strokeWidth={1.4} transform="translate(-0.6 -0.8)" />
-      {/* Seam running along the seed */}
-      <path d={`M ${-s.rx * 0.08} ${-s.ry * 0.78} Q ${s.bend * 1.4} 0 ${-s.rx * 0.08} ${s.ry * 0.76}`} fill="none" stroke="#1d0e05" strokeOpacity={0.4} strokeWidth={0.8} />
-      {/* Specular highlight */}
-      <ellipse cx={-s.rx * 0.38} cy={-s.ry * 0.5} rx={s.rx * 0.24} ry={s.ry * 0.13} fill="#fff" opacity={0.42} transform={`rotate(-18 ${-s.rx * 0.38} ${-s.ry * 0.5})`} />
-      {front && s.bright && (
-        <path d={creamPath(s.rx, s.ry)} fill="url(#seedCream)" opacity={0.96} />
+      {/* Thickness: the seed's edge, seen a little below the face (it shows more as the seed turns on its side) */}
+      <path d={body} fill="url(#seedEdge)" transform={`translate(${front ? 0.5 : -0.5} 1.5)`} />
+      {/* Body: polished mahogany, shaded from the light at top left */}
+      <path d={body} fill="url(#seedBody)" stroke="#1d0e05" strokeWidth={edgeWidth} />
+      {/* The dark face: speckles and the raised oval ring every tamarind seed carries (hidden under the cream patch when it shows) */}
+      {!(front && s.bright) && (
+        <>
+          {spots.map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r={p.r} fill={p.light ? '#c9926a' : '#1a0b04'} opacity={p.light ? 0.16 : 0.3} />
+          ))}
+          <path d={bodyPath(s.rx * 0.62, s.ry * 0.66, s.bend * 0.6)} fill="#000" fillOpacity={0.1} stroke="#e0a878" strokeOpacity={0.28} strokeWidth={0.7} transform={`translate(${-s.rx * 0.04} ${s.ry * 0.02})`} />
+          <path d={bodyPath(s.rx * 0.62, s.ry * 0.66, s.bend * 0.6)} fill="none" stroke="#000" strokeOpacity={0.3} strokeWidth={0.6} transform={`translate(${s.rx * 0.03} ${s.ry * 0.05})`} />
+        </>
       )}
+      {/* Soft rim light along the top edge */}
+      <path d={body} fill="none" stroke="#e9b98a" strokeOpacity={0.22} strokeWidth={1.4} transform="translate(-0.6 -0.8)" />
+      {/* Seam running along the seed */}
+      <path d={`M ${-s.rx * 0.08} ${-s.ry * 0.78} Q ${s.bend * 1.4} 0 ${-s.rx * 0.08} ${s.ry * 0.76}`} fill="none" stroke="#1d0e05" strokeOpacity={0.35} strokeWidth={0.7} />
+      {/* Where the seed was joined to its pod: a small dark scar at the pointed end */}
+      <ellipse cx={0} cy={-s.ry * 0.9} rx={s.rx * 0.14} ry={s.ry * 0.07} fill="#120802" opacity={0.55} />
+      {front && s.bright && (
+        <>
+          {/* The rubbed cream face: a pale patch with a worn brown edge and fine grain */}
+          <path d={creamPath(s.rx, s.ry)} fill="url(#seedCream)" stroke="#8a5a2c" strokeOpacity={0.55} strokeWidth={0.8} />
+          <path d={creamPath(s.rx * 0.8, s.ry * 0.8)} fill="none" stroke="#fff8dc" strokeOpacity={0.45} strokeWidth={0.5} transform={`translate(${-s.rx * 0.05} ${-s.ry * 0.03})`} />
+          <path d={`M ${-s.rx * 0.45} ${-s.ry * 0.1} q ${s.rx * 0.3} ${-s.ry * 0.12} ${s.rx * 0.55} ${s.ry * 0.02} M ${-s.rx * 0.4} ${s.ry * 0.2} q ${s.rx * 0.3} ${s.ry * 0.1} ${s.rx * 0.5} 0`} fill="none" stroke="#a37a3c" strokeOpacity={0.25} strokeWidth={0.45} strokeLinecap="round" />
+        </>
+      )}
+      {/* Specular highlight: a long soft band and a bright dot */}
+      <ellipse cx={-s.rx * 0.38} cy={-s.ry * 0.5} rx={s.rx * 0.26} ry={s.ry * 0.13} fill="#fff" opacity={0.46} transform={`rotate(-18 ${-s.rx * 0.38} ${-s.ry * 0.5})`} />
+      <ellipse cx={-s.rx * 0.44} cy={-s.ry * 0.56} rx={s.rx * 0.09} ry={s.ry * 0.05} fill="#fff" opacity={0.8} transform={`rotate(-18 ${-s.rx * 0.44} ${-s.ry * 0.56})`} />
     </g>
   );
 }
@@ -137,11 +165,15 @@ export function ThrowField({ seeds, value, kind, viewBox }: ThrowFieldProps) {
     >
       <defs>
         <radialGradient id="seedBody" cx="34%" cy="28%" r="78%">
-          <stop offset="0%" stopColor="#c08a58" />
-          <stop offset="40%" stopColor="#7d4a25" />
-          <stop offset="78%" stopColor="#4a2a13" />
-          <stop offset="100%" stopColor="#261308" />
+          <stop offset="0%" stopColor="#c98f5c" />
+          <stop offset="35%" stopColor="#8a4f27" />
+          <stop offset="75%" stopColor="#4d2713" />
+          <stop offset="100%" stopColor="#220f06" />
         </radialGradient>
+        <linearGradient id="seedEdge" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#3a1c0c" />
+          <stop offset="100%" stopColor="#120803" />
+        </linearGradient>
         <radialGradient id="seedCream" cx="38%" cy="34%" r="70%">
           <stop offset="0%" stopColor="#fffbea" />
           <stop offset="60%" stopColor="#f2e1b0" />
