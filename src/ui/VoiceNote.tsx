@@ -3,10 +3,11 @@ import { Ico } from './Ico';
 import { notify } from './toastBus';
 import { t } from '../i18n';
 import { VOICE_MAX_MS, type VoiceNote } from '../net/chat';
+import { useSoundOn } from './useSoundOn';
 import { VoiceRecorder, base64ToBlob, problemOf, voicePlayer, voiceSupported } from './voiceAudio';
 
-/** Slide this far to the left while holding and the note is thrown away. */
-const CANCEL_PX = 70;
+/** Slide this far up while holding and the note is thrown away (the button sits at the left edge, so up, not left). */
+const CANCEL_PX = 60;
 const BARS = 14;
 
 const clock = (ms: number) => `0:${String(Math.min(99, Math.round(ms / 1000))).padStart(2, '0')}`;
@@ -23,7 +24,7 @@ function explain(problem: ReturnType<typeof problemOf>): void {
 
 /**
  * The microphone button, Snapchat style: press and hold to record (up to 10 seconds), let go to send,
- * slide to the left to cancel. From the keyboard: Enter or Space starts, again sends, Escape cancels.
+ * slide up to cancel. From the keyboard: Enter or Space starts, again sends, Escape cancels.
  * While recording it shows a timer, live level bars and a ring that fills up to the 10 second limit.
  */
 export function VoiceMic({ onSend, onRecording }: { onSend: (note: VoiceNote) => void; /** Tells the room "speaking…" while the mic is held. */ onRecording?: (on: boolean) => void }) {
@@ -32,10 +33,13 @@ export function VoiceMic({ onSend, onRecording }: { onSend: (note: VoiceNote) =>
   const [ms, setMs] = useState(0);
   const [level, setLevel] = useState(0);
   const rec = useRef<VoiceRecorder | null>(null);
-  const startX = useRef(0);
+  const startY = useRef(0);
   const pointer = useRef<number | null>(null);
   const cancelRef = useRef(false);
   const timer = useRef(0);
+  const soundOn = useSoundOn();
+  const soundRef = useRef(soundOn);
+  soundRef.current = soundOn;
   const sendRef = useRef(onSend);
   sendRef.current = onSend;
 
@@ -62,6 +66,8 @@ export function VoiceMic({ onSend, onRecording }: { onSend: (note: VoiceNote) =>
 
   const begin = async () => {
     if (rec.current) return;
+    // With Sound off nobody hears voice messages (and you would not hear theirs): say so instead of recording.
+    if (!soundRef.current) { notify(t('Sound is off. Turn on sound to send voice messages.'), 'info'); return; }
     if (!voiceSupported()) { explain(window.isSecureContext === false ? 'insecure' : 'failed'); return; }
     cancelRef.current = false;
     const r = new VoiceRecorder({ onLevel: setLevel, onLimit: () => { void end(true); } });
@@ -99,13 +105,13 @@ export function VoiceMic({ onSend, onRecording }: { onSend: (note: VoiceNote) =>
     e.preventDefault();
     voicePlayer.unlock();
     pointer.current = e.pointerId;
-    startX.current = e.clientX;
+    startY.current = e.clientY;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not supported */ }
     void begin();
   };
   const move = (e: RPointerEvent<HTMLButtonElement>) => {
     if (pointer.current !== e.pointerId || !rec.current) return;
-    const slid = startX.current - e.clientX > CANCEL_PX;
+    const slid = startY.current - e.clientY > CANCEL_PX;
     cancelRef.current = slid;
     setCancelling(slid);
   };
@@ -140,15 +146,16 @@ export function VoiceMic({ onSend, onRecording }: { onSend: (note: VoiceNote) =>
               <b key={i} style={{ transform: `scaleY(${Math.max(0.15, Math.min(1, level * (0.55 + 0.45 * Math.sin(i * 1.7 + ms / 140))))})` }} />
             ))}
           </span>
-          <span className="voice-hint">{cancelling ? t('Release to cancel') : ms >= VOICE_MAX_MS - 3000 ? t('{n}s left', { n: Math.ceil(left / 1000) }) : `‹ ${t('Slide to cancel')}`}</span>
+          <span className="voice-hint">{cancelling ? t('Release to cancel') : ms >= VOICE_MAX_MS - 3000 ? t('{n}s left', { n: Math.ceil(left / 1000) }) : `↑ ${t('Slide up to cancel')}`}</span>
         </div>
       )}
       <button
         type="button"
-        className={`voice-mic${recording ? ' is-rec' : ''}${cancelling ? ' is-cancel' : ''}`}
+        className={`voice-mic${recording ? ' is-rec' : ''}${cancelling ? ' is-cancel' : ''}${soundOn ? '' : ' is-off'}`}
+        aria-disabled={!soundOn}
         style={recording ? ({ '--p': Math.min(1, ms / VOICE_MAX_MS) } as React.CSSProperties) : undefined}
         aria-label={recording ? t('Recording. Release to send.') : t('Hold to record a voice message')}
-        title={t('Hold to record a voice message')}
+        title={soundOn ? t('Hold to record a voice message') : t('Sound is off. Turn on sound to send voice messages.')}
         aria-pressed={recording}
         onPointerDown={down}
         onPointerMove={move}
@@ -165,36 +172,29 @@ export function VoiceMic({ onSend, onRecording }: { onSend: (note: VoiceNote) =>
 }
 
 /**
- * A voice note on screen: a microphone badge, bars that fill as it plays, its length.
- * An incoming note plays by itself (after a chime); `onEnded(true)` tells the chat to clear it a second later.
- * If the browser or the Sound switch stops it playing by itself, the play button is there.
+ * A voice note on screen. It plays by itself the moment it arrives (after a chime) and cannot be stopped or replayed:
+ * there is no button, only the bars filling as it plays. A second after it ends the chat clears it.
  */
 export function VoiceBubble({ id, name, note, autoplay = false, onEnded }: { id: string; name: string; note: VoiceNote; autoplay?: boolean; onEnded?: (ok: boolean) => void }) {
-  // Made and revoked inside the effect (not in render), so a re-run of the effect never leaves a revoked address behind.
-  const [url, setUrl] = useState<string | null>(null);
   const endedRef = useRef(onEnded);
   endedRef.current = onEnded;
   const autoplayRef = useRef(autoplay);
+  // The audio address is made and revoked inside the effect (not in render), so a re-run of the effect never leaves a revoked address behind.
   useEffect(() => {
     const made = URL.createObjectURL(base64ToBlob(note.data, note.mime.split(';')[0]));
-    setUrl(made);
     if (autoplayRef.current) voicePlayer.autoplay(id, made, note.ms, (ok) => endedRef.current?.(ok));
-    return () => { voicePlayer.release(id); URL.revokeObjectURL(made); setUrl(null); };
+    return () => { voicePlayer.release(id); URL.revokeObjectURL(made); };
   }, [id, note]);
   const play = useSyncExternalStore(voicePlayer.subscribe, voicePlayer.snapshot, voicePlayer.snapshot);
-  const mine = play.id === id;
-  const playing = mine && play.playing;
-  const can = useMemo(() => voicePlayer.canPlay(note.mime), [note.mime]);
+  const playing = play.id === id && play.playing;
   // Bars drawn from the note itself, so each note looks its own (cheap and steady between renders).
   const heights = useMemo(() => Array.from({ length: 22 }, (_, i) => 0.3 + 0.7 * Math.abs(Math.sin((note.data.charCodeAt((i * 7) % note.data.length) || 60) * 0.37 + i))), [note]);
-  const shown = mine ? play.progress : 0;
+  const shown = play.id === id ? play.progress : 0;
   return (
-    <div className={`chat-bubble voice-bubble${playing ? ' is-playing' : ''}`}>
-      <button type="button" className="voice-play" disabled={!can || !url} aria-label={playing ? t('Pause voice message') : t('Play voice message')} title={can ? undefined : t('This device cannot play this voice message.')} onClick={() => { if (url) { voicePlayer.unlock(); voicePlayer.toggle(id, url, note.ms, (ok) => endedRef.current?.(ok)); } }}>
-        <Ico name={playing ? 'pause' : 'play'} size={16} />
-      </button>
+    <div className={`chat-bubble voice-bubble${playing ? ' is-playing' : ''}`} role="status" aria-label={t('{name} sent a voice message', { name })}>
+      <span className="voice-badge" aria-hidden="true"><Ico name="mic" size={16} /></span>
       <span className="voice-body">
-        <span className="chat-name"><Ico name="mic" size={11} /> {name}</span>
+        <span className="chat-name">{name}</span>
         <span className="voice-wave" aria-hidden="true">
           {heights.map((h, i) => <b key={i} className={i / heights.length < shown ? 'on' : ''} style={{ height: `${Math.round(h * 100)}%` }} />)}
         </span>

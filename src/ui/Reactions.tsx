@@ -6,6 +6,7 @@ import { ATTACKS, attackIcon, type AttackKind, type Reaction, type ReactionEvent
 import { toggleFavourite, useFavourites, useLoadFavourites } from '../catalog/favourites';
 import { FAVOURITE_MAX, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
 import { notify } from './toastBus';
+import { useSoundOn } from './useSoundOn';
 import { itemsOf, loadCatalog, useCatalog } from '../catalog/catalogStore';
 import { THROW_VALUES } from '../game/seedEngine';
 import { t } from '../i18n';
@@ -138,7 +139,6 @@ export function ReactionTray({
   onSend,
   onArm,
   direct = false,
-  onBusy,
 }: {
   /** The attack waiting for a target, if any (it is highlighted). */
   armed: AttackKind | null;
@@ -146,17 +146,10 @@ export function ReactionTray({
   onArm: (kind: AttackKind) => void;
   /** Two players: an attack goes straight to the opponent, so there is nothing to pick. */
   direct?: boolean;
-  /** Told when the tray opens or closes, so the others can see "reacting…". */
-  onBusy?: (busy: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const busyRef = useRef(onBusy);
-  busyRef.current = onBusy;
-  useEffect(() => {
-    busyRef.current?.(open || voiceOpen);
-    return () => busyRef.current?.(false);
-  }, [open, voiceOpen]);
+  const soundOn = useSoundOn();
   // In fullscreen only the fullscreen element is drawn, so the panel must open inside it, not in the page body.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -186,7 +179,20 @@ export function ReactionTray({
       <button type="button" className="reaction-toggle" aria-label="Reactions" aria-expanded={open} title={t('React')} onClick={() => { setVoiceOpen(false); setOpen((o) => !o); }}>
         <SmileIcon size={17} />
       </button>
-      <button type="button" className="voice-toggle" aria-label={t('Voice reactions')} aria-expanded={voiceOpen} title={t('Voice reactions')} onClick={() => { setOpen(false); setVoiceOpen((o) => !o); }}>
+      <button
+        type="button"
+        className={`voice-toggle${soundOn ? '' : ' is-off'}`}
+        aria-label={t('Voice reactions')}
+        aria-expanded={voiceOpen}
+        aria-disabled={!soundOn}
+        title={soundOn ? t('Voice reactions') : t('Sound is off. Turn on sound to use voice reactions.')}
+        onClick={() => {
+          // With Sound off the clips would be silent: say so instead of opening the list.
+          if (!soundOn) { notify(t('Sound is off. Turn on sound to use voice reactions.'), 'info'); return; }
+          setOpen(false);
+          setVoiceOpen((o) => !o);
+        }}
+      >
         <VoiceIcon />
       </button>
       {voiceOpen &&

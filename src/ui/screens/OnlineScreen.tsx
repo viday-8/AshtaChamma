@@ -75,7 +75,7 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
     ? ((): { text: string; blocked: boolean; needCoins?: boolean; needAccount?: boolean } => {
         const b = roomBet.bet!;
         if (b.guestRoom && !guest) return { text: t('This is a guest room (bet {n}). Sign out to join it.', { n: b.stake }), blocked: true };
-        if (!b.guestRoom && guest) return { text: t('Bet: {n} coins each. This room is for players with an account.', { n: b.stake }), blocked: true, needAccount: true };
+        if (!b.guestRoom && guest) return { text: t('Bet: {n} coins each. As a guest you play for fun: no stake, no prize, no XP.', { n: b.stake }), blocked: false };
         if (!guest && balance < b.stake) return { text: t('Bet: {n} coins each. You have {m}.', { n: b.stake, m: balance }), blocked: true, needCoins: true };
         return { text: t('Bet: {n} coins each. Pot so far: {p}.', { n: b.stake, p: b.pot }), blocked: false };
       })()

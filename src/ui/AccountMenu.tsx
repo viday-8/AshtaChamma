@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { guestName } from '../account/guest';
 import { CoinChip, CoinsDialog } from './Coins';
 import { FriendsButton } from './Friends';
+import { VersionTag } from './VersionTag';
 import { XpRing } from './LevelBar';
 import { levelOf } from '../game/xp';
 import { Avatar } from '../account/AccountScreens';
@@ -12,6 +13,17 @@ import { goTo } from './appNav';
 import { openFeedback } from './FeedbackDialog';
 import { MenuItem } from './MenuItems';
 import { useExclusiveMenu } from './menuBus';
+
+/**
+ * What the menu button shows: the signed-in player's own picture (in its XP ring, with the level), or three lines for a
+ * guest or someone not signed in. No logo and no placeholder letter for them.
+ */
+export function MenuFace() {
+  const session = useSession();
+  const account = useAccount();
+  if (!session) return <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>;
+  return <XpRing xp={account?.xp ?? 0} level={!!account}><Avatar src={account?.avatar} name={account?.displayName ?? '?'} size={30} /></XpRing>;
+}
 
 /** The account entries, each with its icon: Sign in, or Profile, Analytics and Reactions (the last two for the admin only); then Suggest an idea. */
 export function AccountMenuItems({ onPick }: { onPick: () => void }) {
@@ -36,8 +48,7 @@ export function AccountMenuItems({ onPick }: { onPick: () => void }) {
         </>
       ) : (
         <>
-          <p className="account-who with-pic">
-            <XpRing xp={0}><Avatar src={null} name="G" size={30} /></XpRing>
+          <p className="account-who">
             <span>{guestName()} <small>({t('guest')})</small></span>
           </p>
           <MenuItem icon="signin" label={t('Sign in')} onClick={run(() => goTo('login'))} />
@@ -100,11 +111,7 @@ export function AccountMenu() {
         <FriendsButton />
         <CoinChip compact className="top-coins" onClick={() => { setOpen(false); setCoinsOpen(true); }} />
         <button type="button" className="icon-round account-btn" aria-label={t('Account and feedback')} title={who} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {session ? (
-            <XpRing xp={account?.xp ?? 0} level={!!account}><Avatar src={account?.avatar} name={account?.displayName ?? '?'} size={30} /></XpRing>
-          ) : (
-            <XpRing xp={0}><Avatar src={null} name="G" size={30} /></XpRing>
-          )}
+          <MenuFace />
         </button>
       </div>
       {coinsOpen && <CoinsDialog onClose={() => setCoinsOpen(false)} onSignIn={() => goTo('login')} />}
@@ -112,6 +119,7 @@ export function AccountMenu() {
         <nav className="home-menu account-menu" aria-label={t('Account and feedback')}>
           <AccountMenuItems onPick={() => setOpen(false)} />
           <LogoutItem onPick={() => setOpen(false)} />
+          <VersionTag />
         </nav>
       )}
     </div>

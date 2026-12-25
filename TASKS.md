@@ -858,18 +858,60 @@ keep two players out of the same room). Friends' status is visible to friends on
   show on the card. Play a bot game: no XP anywhere. Tap an opponent's name online: the small card stays open.
 
 #### [~] 8.13 Voice messages in online chat (hold to record, 10 seconds, like Snapchat)
-- **Send:** in an online game open Chat. With nothing typed, the Send button is a microphone. Press and hold it to record (a timer,
-  level bars and a ring that fills up to 10 s show), let go to send, slide left to cancel. A tap shorter than half a second is
+- **Send:** in an online game the microphone button sits beside the chat icon (bottom left), outside the message box, so it works
+  straight from the game screen. Press and hold it to record (a timer, level bars and a ring that fills up to 10 s show), let go to
+  send, slide up to cancel. A tap shorter than half a second is
   thrown away. At 10 s it stops and sends by itself. Keyboard: Enter or Space starts, again sends, Escape cancels.
-- **Receive:** everyone in the room sees a voice bubble (play / pause, bars that fill, length). It stays for its length plus
-  10 s. One note plays at a time. Nothing is stored on the server, like text chat.
+- **Receive:** everyone else in the room hears it at once, by itself. The bubble has no play or pause button (only a mic badge,
+  bars that fill and the length), so it cannot be stopped or replayed. One note plays at a time. Nothing is stored on the server, like text chat.
 - **Plays by itself, then clears:** a voice note from another player plays on its own (after a short two-note chime, so it never
   sounds like a voice reaction), one at a time. One second after it has finished it is gone: the bubble, the audio and its
   address are released and nothing is kept. Your own note only shows for 2.5 s. Sound off: it does not play by itself (tap play).
-- **Typing, speaking, reacting:** the others see "Sam is typing…" (while you type), "Sam is speaking…" (while you hold the mic)
-  and "Sam is reacting…" (while your reaction tray is open), with animated dots. They fade a few seconds after you stop.
+- **Typing and speaking:** the others see "Sam is typing…" (while you type), "Sam is speaking…" (while you hold the mic)
+  with animated dots (no "reacting" line). They fade a few seconds after you stop.
 - **Light on the device:** the microphone and the meter are closed the moment you let go, notes are 24 kbit/s mono (about 30 KB
   for 10 s), and the server accepts only short, small audio from joined players, one note every 1.5 s.
 - **Manual test:** two phones (and a computer) in one online room. Hold the mic 3 s: the other player sees the bubble and hears
   it. Slide left while holding: nothing is sent. Hold for 10 s: it sends by itself. Deny the microphone: a clear message shows.
   Needs https (or localhost) for the microphone.
+- **Fade out, no replay:** a played note fades out (the voice fades over its last half second, the bubble fades for one second) and is
+  gone. It never plays past 10 s and cannot be replayed.
+- **Sound off:** the mic and the voice-reaction button look disabled. Tapping either shows "Sound is off. Turn on sound…" instead of
+  recording or opening the list. Turn Sound on and both work again.
+
+#### [~] 8.14 One voice at a time (reactions and voice messages) and "left the game" with an invite button
+- **One voice at a time:** voice reactions and voice messages share one line. A new one never cuts the one playing: it waits until
+  that has finished (a voice message still gets its chime first). If more than 5 are waiting the oldest are dropped. The admin's
+  preview button still plays at once.
+- **A player left:** when a player leaves on purpose, the others see on that player's card "<name> left the game" straight away, with
+  an **Invite others** button (opens the share sheet, or copies the room link). A dropped connection still shows "reconnecting"
+  for 30 s first, then the same notice.
+- **Manual test:** three or more people in a room: two send voice reactions or voice messages together: they play one after the
+  other. One player taps Home and confirms: the others see "left the game" and the Invite others button at once.
+
+#### [~] 8.15 Menu button shows your picture when signed in; XP checked on phones
+- **Menu button:** signed in, the three-line menu button (phone) and the round account button (desktop) show your own picture in its
+  XP ring with your level. As a guest, or not signed in, they show the three lines, with no "G" logo.
+- **XP on phones:** the floating "+N XP" at the player name stays inside the screen on a 390×844 phone; the end card shows XP,
+  level bar and level-up coins.
+- **Manual test:** on a phone: sign in, the top-right button is your picture with the level; open it, the menu works. Sign out or
+  continue as guest: it is the three lines. Finish an online game and watch +XP at your name and on the result card.
+
+#### [~] 8.16 A guest can join an account room (plays for fun)
+- A guest may now join a room created by a signed-in player. The guest puts in no coins, wins no coins and earns no XP; the pot is
+  shared only among the signed-in players who paid, and XP goes to the signed-in seats only. A guest room is still guests only.
+- **Manual test:** a signed-in player creates a room (bet 50); on another device, as a guest, join with the code: the join note says
+  you play for fun. Play to the end: only the signed-in player sees +XP and coins; the guest sees no XP. If the guest wins, the
+  signed-in player gets the pot back (no coins are lost).
+
+#### [~] 8.17 Version number
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.2.0 now). It shows as a very light "V0.2.0" at the
+  bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
+- **Manual test:** open Home: "V0.2.0" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
+  account button): the last line is "V0.2.0". After the next change, bump the number and check it updates.
+
+#### [~] 8.18 "New version available" bar
+- The server answers `GET /api/version` with the deployed version. The page checks it on start, when it comes back to the front, and
+  every 5 minutes. If the server is newer than the page, a small bar says "A new version (Vx) is available" with a **Reload** button.
+- **Manual test:** open the game on a phone; bump `version` in `package.json` and redeploy; bring the old tab back to the front (or
+  wait up to 5 minutes): the bar appears; Reload loads the new page and the bar is gone, and Home shows the new V number.

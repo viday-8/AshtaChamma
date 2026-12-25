@@ -51,6 +51,18 @@ describe('A room with a bet', () => {
     expect(room.betView()?.payouts).toEqual({ 1: 200 });
   });
 
+  it('a guest in the room pays nothing and wins nothing: the pot goes to those who paid', () => {
+    const room = betRoom(2, 100);
+    const a = room.join(undefined, 'Acct');
+    const g = room.join(undefined, 'Guest');
+    if (!a.ok || !g.ok) throw new Error('join failed');
+    room.recordStake(a.token, 'acct-0'); // the guest records no stake
+    expect(room.betView()?.pot).toBe(100);
+    expect(room.startGame(a.token).ok).toBe(true);
+    finish(room, [1, 0]); // the guest (seat 1) finishes first
+    expect(room.settleWinnings()).toEqual([expect.objectContaining({ account: 'acct-0', amount: 100, seat: 0 })]);
+  });
+
   it('three players: 60% and 40% to the first two finishers, nothing to the third', () => {
     const { room } = startedRoom(3);
     finish(room, [2, 0, 1]);

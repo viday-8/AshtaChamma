@@ -16,6 +16,8 @@ interface Bubble {
   voice?: VoiceNote;
   /** A voice note from someone else: it plays by itself and clears a second after it has played. */
   incoming?: boolean;
+  /** The note has played: it fades out and is gone a second later. */
+  leaving?: boolean;
   /** How long this bubble stays (ms). A voice note stays for its own length as well, so it can be played. */
   showMs: number;
 }
@@ -87,7 +89,8 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
     return () => { timers.forEach((x) => clearTimeout(x)); timers.clear(); };
   }, []);
   const clearAfterPlay = (key: number) => {
-    // Played: gone one second later. Nothing of it is kept.
+    // Played: it fades out and is gone a second later. It cannot be replayed, and nothing of it is kept.
+    setBubbles((list) => list.map((b) => (b.key === key ? { ...b, leaving: true } : b)));
     const timer = setTimeout(() => {
       endTimers.current.delete(timer);
       setBubbles((list) => list.filter((b) => b.key !== key));
@@ -180,10 +183,8 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
   const sendVoice = (note: VoiceNote) => {
     lastSent.current = note.data;
     transport.sendVoice?.(note);
-    // Like a sent text, the card closes and the game is back in view.
-    setOpen(false);
   };
-  // The mic takes the place of Send while nothing is typed (as in Snapchat and WhatsApp).
+  // The mic sits beside the chat icon, outside the message box: hold it from the game screen, no need to open chat.
   const canVoice = !!transport.sendVoice && voiceSupported();
   const field = (
     <div className="chat-field">
@@ -198,13 +199,9 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
         enterKeyHint="send"
         onChange={(e) => setDraft(e.target.value)}
       />
-      {canVoice && !draft.trim() ? (
-        <VoiceMic onSend={sendVoice} onRecording={(on) => signal.set('voice', on ? 'voice' : null)} />
-      ) : (
-        <button type="submit" className="chat-send" aria-label={t('Send')} title={t('Send')} disabled={!cleanChatText(draft)}>
-          <Ico name="send" size={18} />
-        </button>
-      )}
+      <button type="submit" className="chat-send" aria-label={t('Send')} title={t('Send')} disabled={!cleanChatText(draft)}>
+        <Ico name="send" size={18} />
+      </button>
     </div>
   );
 
@@ -212,7 +209,7 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
     <div className="chat-dock">
       <ul ref={listRef} className="chat-bubbles" aria-live="polite">
         {bubbles.map((b) => (
-          <li key={b.key} data-bubble={b.key} className={b.voice ? 'is-voice' : undefined} style={b.voice ? ({ '--show': `${b.showMs}ms` } as CSSProperties) : undefined}>
+          <li key={b.key} data-bubble={b.key} className={b.voice ? `is-voice${b.leaving ? ' is-leaving' : ''}` : undefined} style={b.voice ? ({ '--show': `${b.showMs}ms` } as CSSProperties) : undefined}>
             {b.voice ? (
               <VoiceBubble id={`v${b.key}`} name={b.name} note={b.voice} autoplay={b.incoming} onEnded={(ok) => { if (ok) clearAfterPlay(b.key); }} />
             ) : (
@@ -227,8 +224,8 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
         <ul className="chat-typing" aria-live="polite">
           {Object.entries(typers).map(([seat, who]) => (
             <li key={seat} className={`typing-${who.kind}`}>
-              {who.kind === 'voice' ? <Ico name="mic" size={13} /> : who.kind === 'react' ? <span aria-hidden="true">😊</span> : null}
-              <span>{who.kind === 'voice' ? t('{name} is speaking…', { name: who.name }) : who.kind === 'react' ? t('{name} is reacting…', { name: who.name }) : t('{name} is typing…', { name: who.name })}</span>
+              {who.kind === 'voice' ? <Ico name="mic" size={13} /> : null}
+              <span>{who.kind === 'voice' ? t('{name} is speaking…', { name: who.name }) : t('{name} is typing…', { name: who.name })}</span>
               <i className="typing-dots" aria-hidden="true"><b /><b /><b /></i>
             </li>
           ))}
@@ -285,13 +282,16 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
           <span className="chat-count" aria-hidden="true">{draft.length}/{CHAT_MAX_LENGTH}</span>
         </form>
       )}
-      {!open && (
-        <button type="button" className="chat-toggle" aria-label={t('Open chat')} title={t('Chat')} onClick={() => setOpen(true)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 5.5h16v10H9.5L5 19v-3.5H4z" />
-          </svg>
-        </button>
-      )}
+      <div className="chat-actions">
+        {!open && (
+          <button type="button" className="chat-toggle" aria-label={t('Open chat')} title={t('Chat')} onClick={() => setOpen(true)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 5.5h16v10H9.5L5 19v-3.5H4z" />
+            </svg>
+          </button>
+        )}
+        {canVoice && <VoiceMic onSend={sendVoice} onRecording={(on) => signal.set('voice', on ? 'voice' : null)} />}
+      </div>
     </div>
   );
 }

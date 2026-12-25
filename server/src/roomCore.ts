@@ -524,12 +524,13 @@ export class RoomCore {
     const game = this.data.game;
     if (!bet || bet.settled || game.phase !== 'GAME_OVER') return null;
     const pot = bet.stake * Object.keys(bet.stakes).length;
-    const split = splitPot(pot, game.placings ?? [], game.config.seats.length);
     const bySeat = new Map<number, { account: string | null; ref: string }>();
     for (const [p, paid] of Object.entries(bet.stakes)) {
       const seat = this.seatOfPlayer(Number(p));
       if (seat !== undefined) bySeat.set(seat, paid);
     }
+    // A guest in an account room put nothing in and wins nothing: the pot is shared among those who paid.
+    const split = splitPot(pot, (game.placings ?? []).filter((s) => bySeat.has(s)), bySeat.size);
     bet.settled = true;
     bet.payouts = split;
     return Object.entries(split).flatMap(([seat, amount]) => {

@@ -28,6 +28,8 @@ export interface RoomUpdate {
   serverNow?: number;
   /** Online: seats whose player has disconnected. */
   offlineSeats?: number[];
+  /** Online: away seats whose player left on purpose. */
+  leftSeats?: number[];
   /** Online: too few players are left to carry on, so the game waits for an invited player. */
   stalled?: boolean;
   /** Online: the coins at stake in this room (absent when there is no bet). */
@@ -63,7 +65,7 @@ export interface GameTransport {
   sendChat?(text: string): void;
   /** Online only: sends a voice note (at most 10 seconds) to the room. */
   sendVoice?(note: VoiceNote): void;
-  /** Online only: tells the others you are typing, speaking or picking a reaction (null = stopped). */
+  /** Online only: tells the others you are typing or speaking (null = stopped). */
   sendTyping?(kind: TypingKind | null): void;
   /** Online only: receives the others' typing signals. */
   subscribeToTyping?(callback: (event: TypingEvent) => void): () => void;
@@ -373,6 +375,7 @@ export class WebSocketTransport implements GameTransport {
           rematch: message.rematch,
           serverNow: message.serverNow,
           offlineSeats: message.offlineSeats,
+          leftSeats: message.leftSeats,
           stalled: message.stalled,
           bet: message.bet,
           seatUsers: message.seatUsers,
@@ -534,6 +537,11 @@ export class WebSocketTransport implements GameTransport {
   }
 
   async disconnect(): Promise<void> {
+    // Leaving on purpose: said out loud first, so the others see "left the game" at once and not a 30 second "reconnecting".
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      const message: ClientMessage = { type: 'leave' };
+      try { this.socket.send(JSON.stringify(message)); } catch { /* closing anyway */ }
+    }
     this.closedByUser = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.socket?.close();

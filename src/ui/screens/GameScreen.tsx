@@ -42,6 +42,7 @@ import { Replay, recordFrame, type ReplayFrame } from '../Replay';
 import { gameAwards } from '../../game/awards';
 import { BADGES, badgesOfSeat, isRevengeKill } from '../../game/badges';
 import { notify } from '../toastBus';
+import { shareRoom } from '../shareRoom';
 import { getCatalog, loadCatalog, useCatalog } from '../../catalog/catalogStore';
 import { GameOverScreen } from '../GameOverScreen';
 import { gameXp, xpEvents } from '../../game/xp';
@@ -49,7 +50,6 @@ import { quipsFor } from '../../game/quips';
 import { refreshAccount, useAccount } from '../../account/account';
 import { usePresenceBeat } from '../../net/presence';
 import { AttackFx, ReactionBadges, ReactionTray } from '../Reactions';
-import { typingSignalFor } from '../typingSignal';
 import { REACTION_SHOW_MS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../../game/reactions';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { RulePopup, RulesSheet } from '../RulesList';
@@ -1191,7 +1191,10 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     // Online: tap a signed-in opponent's name for their card. Guests have no account, so their name is plain text. A guest viewer has no account to add friends with.
     const profileUser = mode === 'online' && cfg.seat !== mySeat && !!getSession() ? update?.seatUsers?.[cfg.seat] : undefined;
     const isAway = mode === 'online' && !!update?.offlineSeats?.includes(cfg.seat);
-    const reconnecting = isAway && Date.now() - (offlineSince[cfg.seat] ?? Date.now()) < 30000;
+    const stillAway = isAway && Date.now() - (offlineSince[cfg.seat] ?? Date.now()) < 30000;
+    // Chose to leave, or has been gone for a while: the seat says so, with a way to invite someone else.
+    const gone = isAway && (!!update?.leftSeats?.includes(cfg.seat) || !stillAway);
+    const reconnecting = stillAway && !gone;
     const initial = (cfg.name.trim().charAt(0) || String(cfg.seat + 1)).toUpperCase();
     return (
       <Fragment key={cfg.seat}>
@@ -1252,6 +1255,26 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               ))}
             </ul>
           )}
+          {gone && (
+            <div className="seat-left" role="status">
+              <span>{t('{name} left the game', { name: cfg.name })}</span>
+              {inviteLink && (
+                <button
+                  type="button"
+                  className="seat-invite"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void shareRoom(inviteLink, inviteLink.split('room=')[1]?.slice(0, 6) ?? '').then((r) => {
+                      if (r === 'copied') notify(t('Invite link copied. Send it to a friend.'), 'ok');
+                      else if (r === 'failed') notify(t('Could not share the link. Copy it from the address bar.'), 'error');
+                    });
+                  }}
+                >
+                  {t('Invite others')}
+                </button>
+              )}
+            </div>
+          )}
           <p className="home-stats">
             <span>{t('Home')} {c.home} · {t('Track')} {c.board}</span>
             <span>{t('Centre')} {c.finished} · {t('Kills')} {state.captures[cfg.seat]}</span>
@@ -1264,7 +1287,6 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               armed={armed?.from === cfg.seat ? armed.kind : null}
               onSend={(r) => sendReaction(r, cfg.seat)}
               direct={state.config.seats.length === 2}
-              onBusy={mode === 'online' && transport.sendTyping ? (busy) => typingSignalFor(transport).set('react', busy ? 'react' : null) : undefined}
               onArm={(kind) => {
                 // Two players: the attack goes straight to the opponent. More: pick who to aim at.
                 const others = state.config.seats.filter((s) => s.seat !== cfg.seat);
@@ -1549,11 +1571,6 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             <p className="muted" role="status">
               {t('Everyone else left. Invite a player with the room link to carry on.')}
               {inviteLink && <> <a href={inviteLink}>{inviteLink}</a></>}
-            </p>
-          )}
-          {mode === 'online' && !update?.stalled && !!update?.offlineSeats?.length && inviteLink && (
-            <p className="muted">
-              {t('A player left. The game goes on. Invite someone to take their place:')} <a href={inviteLink}>{inviteLink}</a>
             </p>
           )}
           {mode === 'online' && waiting.length > 0 && inviteLink && (

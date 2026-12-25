@@ -10,10 +10,12 @@ export type ClientMessage =
   | { type: 'join'; token?: string; name?: string }
   | { type: 'action'; expectedVersion: number; action: ClientAction }
   | { type: 'chat'; text: string }
+  /** The player is leaving on purpose (not a dropped connection): the others are told straight away. */
+  | { type: 'leave' }
   /** A voice note (at most 10 s). The room checks it and relays it, like a chat message. */
   | { type: 'voice'; mime: string; ms: number; data: string }
-  /** "I am typing / speaking / picking a reaction" (kind), or stopped (null). Relayed to the others, never stored. */
-  | { type: 'typing'; kind: 'text' | 'voice' | 'react' | null }
+  /** "I am typing / speaking" (kind), or stopped (null). Relayed to the others, never stored. */
+  | { type: 'typing'; kind: 'text' | 'voice' | null }
   /** Team Up lobby: move a player to another team slot. The host can move anyone; others move only themselves. */
   | { type: 'move'; player: number; toSlot: number }
   /** Team Up lobby: the host starts the game once everyone has joined. */
@@ -60,12 +62,12 @@ export interface RematchView {
 
 export type ServerMessage =
   | { type: 'welcome'; roomId: string; seat: number; token: string }
-  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView; serverNow?: number; offlineSeats?: number[]; stalled?: boolean; bet?: BetView; seatUsers?: Record<number, string> }
+  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView; serverNow?: number; offlineSeats?: number[]; /** Away seats whose player chose to leave. */ leftSeats?: number[]; stalled?: boolean; bet?: BetView; seatUsers?: Record<number, string> }
   | { type: 'error'; message: string }
   /** The room is closing (nobody was playing). The connection ends right after this. */
   | { type: 'closed'; reason: string }
   | { type: 'chat'; seat: number; name: string; text: string; voice?: { mime: string; ms: number; data: string } }
-  | { type: 'typing'; seat: number; name: string; kind: 'text' | 'voice' | 'react' | null }
+  | { type: 'typing'; seat: number; name: string; kind: 'text' | 'voice' | null }
   | { type: 'reaction'; id: number; seat: number; name: string; reaction: Reaction };
 
 /** The room to make, with the stake each player puts in (a standard room always has one). */

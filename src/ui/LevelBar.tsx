@@ -1,8 +1,6 @@
 import { XP_PER_LEVEL, levelOf, xpIntoLevel } from '../game/xp';
 import type { ReactNode } from 'react';
 import { t } from '../i18n';
-import { useAccount } from '../account/account';
-import { useSession } from '../admin/session';
 
 /** The player's level and how far they are to the next one. 50 XP is one level. */
 export function LevelBar({ xp, detail = false }: { xp: number; detail?: boolean }) {
@@ -24,12 +22,4 @@ export function XpRing({ xp, level = false, children }: { xp: number; level?: bo
       {level && <b className="xp-badge">{levelOf(xp)}</b>}
     </span>
   );
-}
-
-/** The level number on the phone menu button (the picture itself lives in that menu on phones). Signed-in players only. */
-export function LevelDot() {
-  const session = useSession();
-  const account = useAccount();
-  if (!session || !account) return null;
-  return <b className="level-dot" aria-label={t('Level {n}', { n: levelOf(account.xp ?? 0) })}>{levelOf(account.xp ?? 0)}</b>;
 }

@@ -13989,3 +13989,52 @@ html[data-palette='gold'] .voice-play { color: #231a05; }
 /* A voice message: a microphone badge in the name, and a playing glow, so it never looks like a reaction */
 .voice-body .chat-name { display: inline-flex; align-items: center; gap: 3px; }
 .voice-bubble.is-playing { box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.35), 0 0 18px rgb(var(--accent-rgb) / 0.35); }
+
+/* The mic sits beside the chat icon (outside the message box): hold it right from the game screen */
+.chat-actions { position: relative; display: flex; align-items: center; gap: 8px; }
+.chat-actions .voice-mic {
+  width: 40px; min-width: 40px; height: 40px; min-height: 40px;
+  background: rgba(11, 17, 24, 0.6) !important; border: 1px solid rgb(var(--accent-rgb) / 0.45); color: var(--accent); box-shadow: none;
+}
+.chat-actions .voice-mic svg { stroke: currentColor; }
+.chat-actions .voice-mic.is-rec { background: #e5484d !important; border-color: #e5484d; color: #fff; }
+.chat-actions .voice-mic.is-cancel { background: #5b6270 !important; border-color: #5b6270; color: #fff; }
+/* While recording, the timer bar floats above the buttons */
+.chat-actions .voice-rec {
+  inset: auto auto calc(100% + 12px) 0; width: min(78vw, 290px); height: 44px; box-sizing: border-box;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.chat-actions .voice-rec.is-cancel { border-color: #ff8d90; }
+/* An incoming note has no buttons: a mic badge, the bars, the length */
+.voice-bubble { min-width: 180px; padding: 0.3rem 0.7rem 0.3rem 0.3rem; }
+.voice-badge { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: rgb(var(--accent-rgb) / 0.2); color: var(--accent); }
+.voice-bubble.is-playing .voice-badge { background: var(--accent); color: #fff; animation: voice-pulse-soft 1.1s ease-in-out infinite; }
+html[data-palette='gold'] .voice-bubble.is-playing .voice-badge { color: #231a05; }
+@keyframes voice-pulse-soft { 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .voice-bubble.is-playing .voice-badge { animation: none; } }
+/* The game screen allows quick taps on every button; the mic must take the whole drag itself (slide up to cancel) */
+.game-screen .voice-mic, .voice-mic { touch-action: none !important; }
+
+/* No "reacting…" line any more; a voice note that has played fades out, and the mic / voice reactions go quiet when Sound is off */
+.chat-bubbles > li.is-leaving .chat-bubble { animation: voice-leave 1000ms ease-in forwards; }
+@keyframes voice-leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-6px) scale(0.96); } }
+.voice-mic.is-off, .voice-toggle.is-off { opacity: 0.45; filter: grayscale(0.6); }
+@media (prefers-reduced-motion: reduce) { .chat-bubbles > li.is-leaving .chat-bubble { animation: voice-leave 1000ms linear forwards; } }
+
+/* A player who left: their card says so, with a button to invite someone in their place */
+.seat-left { display: grid; gap: 5px; justify-items: start; margin-top: 4px; padding: 6px 10px; border-radius: 12px; background: rgba(229, 72, 77, 0.14); border: 1px solid rgba(229, 72, 77, 0.45); color: var(--text); font-size: 0.8rem; font-weight: 600; line-height: 1.25; max-width: 100%; box-sizing: border-box; pointer-events: auto; }
+.seat-left .seat-invite { min-height: 30px; padding: 0 12px; border-radius: 999px; border: 0; background: var(--accent) !important; color: #fff; font-weight: 700; font-size: 0.8rem; cursor: pointer; box-shadow: none; }
+html[data-palette='gold'] .seat-left .seat-invite { color: #231a05; }
+
+/* The menu button: a signed-in player's picture (in its XP ring) or, for a guest, three lines */
+.icon-round .xp-ring .avatar { width: 30px !important; height: 30px !important; font-size: 0.85rem !important; }
+.home-menu-wrap > .icon-round:has(.xp-ring), .account-btn:has(.xp-ring) { overflow: visible; padding: 0; }
+
+/* Version number: very light, bottom right of the home and About screens, and at the foot of every menu */
+.app-version { color: rgba(255,255,255,0.4); font-size: 0.7rem; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; user-select: none; }
+.app-version-corner { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: max(6px, env(safe-area-inset-bottom)); z-index: 5; pointer-events: none; }
+.menu-version { display: block; padding: 6px 12px 4px; text-align: right; }
+
+/* "A new version is available" bar */
+.update-banner { position: fixed; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 9999; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 20px); padding: 8px 8px 8px 14px; border-radius: 999px; background: rgba(20,28,44,0.96); color: #fff; border: 1px solid rgba(255,255,255,0.18); box-shadow: 0 6px 24px rgba(0,0,0,0.4); font-size: 0.85rem; }
+.update-banner button { min-height: 36px; padding: 0 16px; border-radius: 999px; border: 0; background: #f5b82e; color: #1a1305; font-weight: 700; cursor: pointer; }

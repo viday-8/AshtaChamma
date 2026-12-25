@@ -1,3 +1,4 @@
+import { SERVER_VERSION } from './version';
 import type { CreateRoomResponse } from '../../src/net/protocol';
 import type { RoomCreateRequest } from './roomCore';
 import { GUEST_COINS, betProblem } from '../../src/net/coins';
@@ -142,6 +143,10 @@ export default {
       return a.loginName && a.loginName !== 'Google' ? a.loginName : (a.googleEmail ?? a.displayName);
     };
 
+    // Which version is deployed, so an older page can ask its player to reload.
+    if (url.pathname === '/api/version' && request.method === 'GET') {
+      return new Response(JSON.stringify({ version: SERVER_VERSION }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS } });
+    }
     // The list of emojis, phrases and voice clips (the admin manages it), and the clips the admin uploaded.
     const catalog = env.CATALOG.get(env.CATALOG.idFromName('global'));
     const callCatalog = async (payload: Record<string, unknown>): Promise<Response> =>

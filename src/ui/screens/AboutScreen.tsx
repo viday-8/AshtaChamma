@@ -1,3 +1,4 @@
+import { VersionTag } from '../VersionTag';
 import { CELL, GRID, MARGIN, VIEW } from '../boardGeometry';
 
 import platformLogo from '../../assets/platform-logo.png';
@@ -23,6 +24,7 @@ function BoardBackdrop() {
 export function AboutScreen({ onHome }: { onHome: () => void }) {
   return (
     <main className="about-stage">
+      <VersionTag corner />
       <div className="about-backdrop" aria-hidden="true">
         <BoardBackdrop />
       </div>

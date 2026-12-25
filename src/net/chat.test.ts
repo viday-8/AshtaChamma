@@ -28,17 +28,17 @@ describe('Voice notes', () => {
 
 import { cleanTyping, strongestTyping } from './chat';
 describe('Typing signals', () => {
-  it('accepts the three kinds and null, nothing else', () => {
+  it('accepts the two kinds and null, nothing else', () => {
     expect(cleanTyping('text')).toBe('text');
     expect(cleanTyping('voice')).toBe('voice');
-    expect(cleanTyping('react')).toBe('react');
+    expect(cleanTyping('react')).toBeNull(); // reacting is not shown
     expect(cleanTyping(null)).toBeNull();
     expect(cleanTyping('dance')).toBeNull();
     expect(cleanTyping(5)).toBeNull();
   });
-  it('shows the most telling one when several are going on: speaking, then typing, then reacting', () => {
-    expect(strongestTyping(['react', 'text'])).toBe('text');
-    expect(strongestTyping(['text', 'voice', 'react'])).toBe('voice');
+  it('shows the most telling one when several are going on: speaking, then typing', () => {
+    expect(strongestTyping(['text', 'voice'])).toBe('voice');
+    expect(strongestTyping(['text'])).toBe('text');
     expect(strongestTyping([null, null])).toBeNull();
     expect(strongestTyping([])).toBeNull();
   });

@@ -40,6 +40,8 @@ export class GameRoom {
   private voiceAt = new WeakMap<WebSocket, number>();
   /** When each connection last sent a typing signal. */
   private typingAt = new WeakMap<WebSocket, number>();
+  /** Players who left on purpose (by token). Only kept while the room is awake: after that the seat just shows as away. */
+  private leftOnPurpose = new Set<string>();
   /** When each connection last sent a reaction (for the short gap). */
   private reactAt = new WeakMap<WebSocket, number>();
   private reactionId = 0;
@@ -173,7 +175,14 @@ export class GameRoom {
       this.accountOf.set(server, who && /^(u_[a-f0-9]{24}|admin)$/.test(who) ? who : null);
 
       server.addEventListener('message', (event) => {
-        void this.onMessage(server, String(event.data));
+        const raw = String(event.data);
+        // "I am leaving" is noted at once (before anything awaits), because the connection closes right behind it.
+        if (raw.length < 40 && raw.includes('"leave"')) {
+          const token = this.sessions.get(server);
+          if (token) this.leftOnPurpose.add(token);
+          return;
+        }
+        void this.onMessage(server, raw);
       });
       const left = () => {
         const token = this.sessions.get(server);
@@ -219,12 +228,13 @@ export class GameRoom {
       const bet = room.betInfo();
       if (bet && !returning) {
         const account = this.accountOf.get(ws) ?? null;
-        if (bet.guestRoom === (account !== null)) {
+        // A guest room is for guests only. An account room also lets a guest sit in, playing for fun: no stake, no prize, no XP.
+        if (bet.guestRoom && account !== null) {
           room.leaveLobby(joined.token);
           this.send(ws, { type: 'error', message: bet.guestRoom ? 'This is a guest room. Sign out to join it, or create your own room.' : `This room has a bet of ${bet.stake} coins. Create an account to join it (guests can bet up to 100).` });
           return;
         }
-        room.recordStake(joined.token, account);
+        if (account) room.recordStake(joined.token, account);
         if (account) {
           this.paying += 1;
           const paid = await this.coin({ op: 'coinDebit', id: account, amount: bet.stake, ref: room.stakeRef(joined.token) });
@@ -245,6 +255,7 @@ export class GameRoom {
         if (who?.username) room.bindAccount(joined.token, { id: accountId, username: who.username });
       }
       this.sessions.set(ws, joined.token);
+      this.leftOnPurpose.delete(joined.token);
       await this.save();
       this.send(ws, { type: 'welcome', roomId: room.roomId(), seat: joined.seat, token: joined.token });
       this.broadcast();
@@ -441,6 +452,16 @@ export class GameRoom {
     this.ensureBotTurn();
   }
 
+  /** The seats of players who chose to leave and have not come back. */
+  private leftSeats(room: RoomCore): number[] {
+    const out: number[] = [];
+    for (const token of this.leftOnPurpose) {
+      const seat = room.senderFor(token)?.seat;
+      if (seat !== undefined) out.push(seat);
+    }
+    return out;
+  }
+
   private broadcast(): void {
     const room = this.room;
     if (!room) return;
@@ -452,6 +473,7 @@ export class GameRoom {
       lobby: room.lobbyView() ?? undefined,
       rematch: room.rematchView(this.connectedTokens()) ?? undefined,
       offlineSeats: room.offlineSeats(this.connectedTokens()),
+      leftSeats: this.leftSeats(room),
       stalled: room.stalled(this.connectedTokens()),
       ...(room.seatUsers() ? { seatUsers: room.seatUsers()! } : {}),
       serverNow: Date.now(),

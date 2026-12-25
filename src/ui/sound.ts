@@ -8,6 +8,7 @@
 import { ALL_CLIP_IDS, FADE_OUT_MS, clipFade, clipGain, clipUrl } from '../audio/clips';
 import { customClipUrl, getCatalog } from '../catalog/catalogStore';
 import { CUSTOM_ID } from '../net/catalogTypes';
+import { enqueueAudio } from './audioQueue';
 
 export type SoundName =
   | 'seeds'
@@ -34,8 +35,17 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let unlockBound = false;
 
+const soundListeners = new Set<() => void>();
+/** Hears about the Sound switch being turned on or off. Returns the way to stop listening. */
+export function onSoundChange(cb: () => void): () => void {
+  soundListeners.add(cb);
+  return () => soundListeners.delete(cb);
+}
+const soundChanged = () => soundListeners.forEach((l) => l());
+
 export function setSoundEnabled(on: boolean): void {
   soundOn = on;
+  soundChanged();
 }
 export function setVibrationEnabled(on: boolean): void {
   vibrateOn = on;
@@ -44,6 +54,7 @@ export function setVibrationEnabled(on: boolean): void {
 export function applyFeedbackSettings(settings: { sound?: boolean; vibration?: boolean }): void {
   soundOn = settings.sound !== false;
   vibrateOn = settings.vibration !== false;
+  soundChanged();
 }
 export function isSoundEnabled(): boolean {
   return soundOn;
@@ -337,15 +348,29 @@ function resolveClip(id: string): { url: string; gain: number; volume: number; f
 
 /**
  * Plays a voice clip. `pan` places it left (-1) or right (1) of the middle, so it seems to come from the player
- * who sent it. One voice at a time: a new clip cuts the one before. Silent when Sound is off.
+ * who sent it. One voice at a time, shared with voice messages: a new clip waits until the one playing has finished
+ * (it never cuts it off). The admin's preview (`now`) is the exception: it plays at once. Silent when Sound is off.
  */
-export function playClip(id: string, pan = 0, edits?: ClipPlaybackEdits): void {
+export function playClip(id: string, pan = 0, edits?: ClipPlaybackEdits, when: 'queue' | 'now' = 'queue'): void {
   if (!soundOn || typeof Audio === 'undefined' || import.meta.env.MODE === 'test') return;
+  if (!resolveClip(id)) return;
+  if (when === 'now') {
+    stopSpeaking();
+    startClip(id, pan, edits, () => {});
+    return;
+  }
+  enqueueAudio((done) => {
+    startClip(id, pan, edits, done);
+    return stopSpeaking;
+  }, 20000);
+}
+
+/** Starts one clip right now. `onDone` is called once, when it has ended or could not play. */
+function startClip(id: string, pan: number, edits: ClipPlaybackEdits | undefined, onDone: () => void): void {
   const clip = resolveClip(id);
-  if (!clip) return;
+  if (!clip) { onDone(); return; }
   const url = clip.url;
   try {
-    stopSpeaking();
     const base = preloaded.get(url);
     const el = base ? (base.cloneNode(true) as HTMLAudioElement) : new Audio(url);
     let levelNode: GainNode | null = null;
@@ -366,6 +391,7 @@ export function playClip(id: string, pan = 0, edits?: ClipPlaybackEdits): void {
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
+      onDone();
       if (progressFrame) cancelAnimationFrame(progressFrame);
       notifyStop();
       graphCleanup();
@@ -481,5 +507,6 @@ export function playClip(id: string, pan = 0, edits?: ClipPlaybackEdits): void {
     else el.addEventListener('loadedmetadata', begin, { once: true });
   } catch {
     /* a sound must never break the game */
+    onDone();
   }
 }

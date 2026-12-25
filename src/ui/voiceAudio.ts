@@ -12,6 +12,7 @@ import { VOICE_BITRATE, VOICE_MAX_MS, VOICE_MIN_MS, type VoiceNote } from '../ne
 import { notify } from './toastBus';
 import { t } from '../i18n';
 import { isSoundEnabled, play } from './sound';
+import { enqueueAudio } from './audioQueue';
 
 /** The best clip type this browser can record. mp4/AAC first (plays on every phone, tablet and computer), then WebM/Opus (Firefox). A type with an explicit codec string is avoided: some Chromium builds say yes to it and then record nothing. */
 const TYPES = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
@@ -171,7 +172,7 @@ export class VoiceRecorder {
   }
 }
 
-/* ───────────── Playback: one clip at a time ───────────── */
+/* ───────────── Playback: one voice at a time (shared with voice reactions) ───────────── */
 
 export interface PlayState { id: string | null; playing: boolean; /** 0..1 of the current clip */ progress: number }
 
@@ -179,16 +180,16 @@ export interface PlayState { id: string | null; playing: boolean; /** 0..1 of th
 const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=';
 /** The little chime before an incoming note, so it cannot be mistaken for a reaction clip. */
 const CHIME_MS = 280;
+const FADE_MS = 500;
 
 let audio: HTMLAudioElement | null = null;
 let state: PlayState = { id: null, playing: false, progress: 0 };
 let durationMs = 0;
 let unlocked = false;
-let chime: ReturnType<typeof setTimeout> | null = null;
-/** The note whose chime is sounding right now (it starts when the chime ends). */
-let chimeFor: string | null = null;
-const queue: { id: string; url: string; ms: number }[] = [];
+/** Tells the line that the note now playing is over, so the next voice can start. */
+let lineDone: (() => void) | null = null;
 const endCallbacks = new Map<string, (ok: boolean) => void>();
+const lineHandles = new Map<string, { cancel: () => void }>();
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -198,12 +199,19 @@ function element(): HTMLAudioElement {
   el.preload = 'auto';
   el.addEventListener('timeupdate', () => {
     if (!durationMs) return;
-    state = { ...state, progress: Math.min(1, (el.currentTime * 1000) / durationMs) };
+    const length = Math.min(durationMs, VOICE_MAX_MS);
+    const at = el.currentTime * 1000;
+    state = { ...state, progress: Math.min(1, at / length) };
     emit();
+    // The voice fades out over the last half second, and never runs past 10 seconds.
+    const left = length - at;
+    if (left < FADE_MS) el.volume = Math.max(0, left / FADE_MS);
+    if (left <= 0 && state.id) { el.pause(); finish(true); }
   });
-  el.addEventListener('ended', () => finish(true));
-  el.addEventListener('pause', () => { if (!el.ended && state.playing) { state = { ...state, playing: false }; emit(); } });
+  // A late event from a note that is already over must not end the next one.
+  el.addEventListener('ended', () => { if (state.id) finish(true); });
   el.addEventListener('error', () => {
+    if (!state.id) return;
     // A clip in a format this browser cannot decode (an old phone, or a browser without AAC): say so.
     if (state.id) notify(t('This device cannot play this voice message.'), 'error');
     finish(false);
@@ -212,7 +220,7 @@ function element(): HTMLAudioElement {
   return el;
 }
 
-/** A clip ended (ok) or failed. Whoever was waiting hears about it, then the next one in line starts. */
+/** The note playing has ended (ok) or failed. Its bubble hears about it, then the next voice in line may start. */
 function finish(ok: boolean): void {
   const id = state.id;
   state = { id: null, playing: false, progress: 0 };
@@ -222,35 +230,22 @@ function finish(ok: boolean): void {
   if (id) {
     const done = endCallbacks.get(id);
     endCallbacks.delete(id);
+    lineHandles.delete(id);
     done?.(ok);
   }
-  pump();
+  const next = lineDone;
+  lineDone = null;
+  next?.();
 }
 
 function begin(id: string, url: string, ms: number): void {
   const el = element();
-  if (state.id !== id) {
-    el.src = url;
-    durationMs = ms;
-    state = { id, playing: false, progress: 0 };
-  }
-  state = { ...state, playing: true };
+  el.src = url;
+  durationMs = ms;
+  el.volume = 1;
+  state = { id, playing: true, progress: 0 };
   emit();
   void el.play().catch(() => finish(false));
-}
-
-/** Plays the next waiting note: the chime, then the voice. One at a time. */
-function pump(): void {
-  if (chime || state.id || queue.length === 0) return;
-  const job = queue.shift()!;
-  if (!isSoundEnabled()) { endCallbacks.get(job.id)?.(false); endCallbacks.delete(job.id); pump(); return; }
-  play('voicenote');
-  chimeFor = job.id;
-  chime = setTimeout(() => {
-    chime = null;
-    chimeFor = null;
-    begin(job.id, job.url, job.ms);
-  }, CHIME_MS);
 }
 
 export const voicePlayer = {
@@ -271,39 +266,41 @@ export const voicePlayer = {
     el.src = SILENCE;
     void el.play().then(() => { if (!state.id) { el.pause(); el.removeAttribute('src'); el.load(); } }).catch(() => { unlocked = false; });
   },
-  /** An incoming note: it plays by itself, in turn, with a chime first. `onEnd(ok)` hears how it went. Silent when Sound is off (the person can still tap play). */
+  /**
+   * An incoming note. It waits for any voice that is playing (a reaction clip or another note) and never cuts it off;
+   * then a chime, then it plays by itself and cannot be paused. `onEnd(ok)` hears how it went. Silent when Sound is off.
+   */
   autoplay(id: string, url: string, ms: number, onEnd: (ok: boolean) => void): void {
+    if (!isSoundEnabled()) { onEnd(false); return; }
     endCallbacks.set(id, onEnd);
-    if (!isSoundEnabled()) { endCallbacks.delete(id); onEnd(false); return; }
-    queue.push({ id, url, ms });
-    pump();
+    const handle = enqueueAudio(
+      (done) => {
+        lineDone = done;
+        play('voicenote');
+        const chime = setTimeout(() => begin(id, url, ms), CHIME_MS);
+        return () => {
+          clearTimeout(chime);
+          if (state.id === id && audio) {
+            audio.pause();
+            audio.removeAttribute('src');
+            audio.load();
+            state = { id: null, playing: false, progress: 0 };
+            emit();
+          }
+          lineDone = null;
+        };
+      },
+      Math.min(ms, VOICE_MAX_MS) + 4000,
+      // Pushed out of a long line: it simply does not play.
+      () => { endCallbacks.delete(id); lineHandles.delete(id); onEnd(false); },
+    );
+    lineHandles.set(id, handle);
   },
-  /** Someone tapped play or pause on a note: starts it (cutting in on any other), or pauses it if it is the one playing. */
-  toggle(id: string, url: string, ms: number, onEnd?: (ok: boolean) => void): void {
-    if (typeof Audio === 'undefined') return;
-    if (onEnd) endCallbacks.set(id, onEnd);
-    if (state.id === id && state.playing) { element().pause(); return; }
-    begin(id, url, ms);
-  },
-  /** This note's bubble is going away: stop it, forget it, free the decoder. */
+  /** This note's bubble is going away: stop it (or take it out of the line), forget it, free the decoder. */
   release(id: string): void {
     endCallbacks.delete(id);
-    const at = queue.findIndex((q) => q.id === id);
-    if (at >= 0) queue.splice(at, 1);
-    // Its chime was still sounding: the note does not start after all.
-    if (chime && chimeFor === id) {
-      clearTimeout(chime);
-      chime = null;
-      chimeFor = null;
-      pump();
-      return;
-    }
-    if (state.id !== id || !audio) return;
-    audio.pause();
-    audio.removeAttribute('src');
-    audio.load();
-    state = { id: null, playing: false, progress: 0 };
-    emit();
-    pump();
+    const handle = lineHandles.get(id);
+    lineHandles.delete(id);
+    handle?.cancel();
   },
 };

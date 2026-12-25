@@ -341,7 +341,7 @@ function VoiceCard({
               onDelete={onDelete}
               extra={
                 <>
-                  <button type="button" className="adm-play" aria-label={t('Play {name}', { name: item.text })} title={t('Play')} onClick={() => playClip(item.id)}>
+                  <button type="button" className="adm-play" aria-label={t('Play {name}', { name: item.text })} title={t('Play')} onClick={() => playClip(item.id, 0, undefined, 'now')}>
                     <SpeakerIcon size={16} />
                   </button>
                   <button type="button" className="icon-only" disabled={busy || working} aria-expanded={editingId === item.id} aria-label={editingId === item.id ? t('Close editor') : t('Edit audio')} title={editingId === item.id ? t('Close editor') : t('Edit audio')} onClick={() => { setSavedNote(null); setEditingId((current) => current === item.id ? null : item.id); }}><Ico name={editingId === item.id ? 'x' : 'pencil'} /></button>
@@ -587,7 +587,7 @@ function ClipEditor({
             <input type="range" min="0" max="2" step="0.05" value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
           </label>
           <div className="adm-clip-editor-actions">
-            <button type="button" className="icon-only" aria-label={t('Preview')} title={t('Preview')} disabled={busy || segmentSeconds <= 0} onClick={() => playClip(item.id, 0, playbackEdits)}><Ico name="play" /></button>
+            <button type="button" className="icon-only" aria-label={t('Preview')} title={t('Preview')} disabled={busy || segmentSeconds <= 0} onClick={() => playClip(item.id, 0, playbackEdits, 'now')}><Ico name="play" /></button>
             <button type="button" className="btn-primary icon-only" aria-label={t('Save edits')} title={t('Save edits')} disabled={busy || segmentSeconds <= 0} onClick={() => { onError(null); void onSave(settings); }}><Ico name="check" size={18} /></button>
           </div>
           {savedNote && <p role="status" className="profile-saved">{savedNote}</p>}

@@ -8,10 +8,10 @@ import { notify } from '../toastBus';
 import { ThemesAdmin } from '../../admin/ThemesAdmin';
 import { useSiteTheme } from '../../theme/siteThemeStore';
 import { RulesList } from '../RulesList';
-import { LevelDot } from '../LevelBar';
 import { useChaseCoins } from '../homeCoins';
 import { Odometer } from '../Odometer';
-import { AccountMenu, AccountMenuItems, LogoutItem } from '../AccountMenu';
+import { VersionTag } from '../VersionTag';
+import { AccountMenu, AccountMenuItems, LogoutItem, MenuFace } from '../AccountMenu';
 import { MenuIcon, MenuItem } from '../MenuItems';
 import { useLayoutSync } from '../../account/layoutSync';
 import { DEVICES, EMPTY_LAYOUT, LAYOUT_CHOICES, currentDevice, isCustomised, loadChoice, loadLayout, saveChoice, saveLayout, type LayoutChoice } from '../layoutPrefs';
@@ -215,8 +215,7 @@ export function HomeScreen(props: {
             aria-controls="home-menu"
             onClick={() => setMenuOpen((o) => !o)}
           >
-            <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>
-            <LevelDot />
+            <MenuFace />
           </button>
           {menuOpen && (
             <nav id="home-menu" className="home-menu" aria-label={t('More')}>
@@ -224,6 +223,7 @@ export function HomeScreen(props: {
               <MenuItem icon="about" label="About" onClick={go(props.onAbout)} />
               <AccountMenuItems onPick={() => setMenuOpen(false)} />
               <LogoutItem onPick={() => setMenuOpen(false)} />
+              <VersionTag />
             </nav>
           )}
         </div>
@@ -256,6 +256,7 @@ export function HomeScreen(props: {
         </div>
       </section>
 
+      <VersionTag corner />
       <img className="home-platform-logo" src={platformLogo} alt="VGames" />
 
       <nav className="home-choices" aria-label={t('More choices')}>

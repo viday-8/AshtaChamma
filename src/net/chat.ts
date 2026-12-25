@@ -52,22 +52,22 @@ export function cleanChatText(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_LENGTH);
 }
 
-/** What someone is doing in the chat, shown to the others as "typing…", "speaking…" or "reacting…". null = nothing. */
-export type TypingKind = 'text' | 'voice' | 'react';
-export const TYPING_KINDS: readonly TypingKind[] = ['text', 'voice', 'react'];
+/** What someone is doing in the chat, shown to the others as "typing…" or "speaking…". null = nothing. */
+export type TypingKind = 'text' | 'voice';
+export const TYPING_KINDS: readonly TypingKind[] = ['text', 'voice'];
 /** A sender repeats its signal this often while it lasts (ms)... */
 export const TYPING_BEAT_MS = 2000;
 /** ...and a receiver forgets it after this long without a repeat (ms). */
 export const TYPING_EXPIRE_MS = 4500;
 
-/** Checks a typing signal from a browser: one of the three kinds, or null for "stopped". */
+/** Checks a typing signal from a browser: one of the two kinds, or null for "stopped". */
 export function cleanTyping(raw: unknown): TypingKind | null {
   return typeof raw === 'string' && (TYPING_KINDS as readonly string[]).includes(raw) ? (raw as TypingKind) : null;
 }
 
-/** The most telling thing when several are going on at once: a voice note, then typing, then a reaction. */
+/** The most telling thing when several are going on at once: a voice note, then typing. */
 export function strongestTyping(kinds: readonly (TypingKind | null)[]): TypingKind | null {
-  for (const k of ['voice', 'text', 'react'] as const) if (kinds.includes(k)) return k;
+  for (const k of ['voice', 'text'] as const) if (kinds.includes(k)) return k;
   return null;
 }
 
