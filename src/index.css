@@ -14043,3 +14043,4 @@ html[data-palette='gold'] .seat-left .seat-invite { color: #231a05; }
 html[data-palette] .chat-actions .voice-mic { color: var(--accent); }
 html[data-palette] .chat-actions .voice-mic.is-rec, html[data-palette] .chat-actions .voice-mic.is-cancel { color: #fff; }
 .chat-actions .voice-mic svg { width: 20px; height: 20px; stroke-width: 2; }
+

@@ -45,6 +45,11 @@ export interface BoardProps {
    */
   degrees?: number;
   /**
+   * Pass and play: the number on each coin is turned to face the player who owns it (upside down for the player across the table,
+   * on its side for the players at the sides). Off: every number stays upright.
+   */
+  faceOwner?: boolean;
+  /**
    * Chalk drawing, 0 to 1. When set, the board is drawn from scratch: each line is chalked in
    * order with a chalk stick moving along it. Undefined = the board is fully drawn (game view).
    */
@@ -298,6 +303,7 @@ export function Board({
   onCoinClick,
   showSafeMarks = true,
   degrees = 0,
+  faceOwner = false,
   drawProgress,
 }: BoardProps) {
   const drawing = drawProgress !== undefined;
@@ -316,6 +322,15 @@ export function Board({
     transformBox: 'fill-box',
     transformOrigin: 'center',
     transition: 'transform 800ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+  };
+  /** A coin's number: upright on the screen, or (pass and play) turned to face the seat that owns the coin. */
+  const turnsNow = ((Math.round(degrees / 90) % 4) + 4) % 4;
+  const numberStyle = (seat: number): CSSProperties => {
+    const side = seats.find((s) => s.seat === seat)?.side;
+    if (!faceOwner || !side) return upright;
+    const place = (HOME_SIDE_TURNS[side] + turnsNow) % 4; // 0 top, 1 right, 2 bottom, 3 left, as drawn
+    const face = ((place + 2) % 4) * 90; // bottom 0, left 90, top 180, right 270
+    return { ...upright, transform: `rotate(${-degrees + face}deg)` };
   };
   const { x: gx, y: gy } = gridBounds();
   const routeIds =
@@ -541,7 +556,7 @@ export function Board({
             }
           >
             <Coin3D prefix={gradId} seat={coin.seat} color={colorOf(coin.seat)} scale={scale} selected={isSelected} movable={isLegal} />
-            <text textAnchor="middle" dominantBaseline="central" className="coin-num" fontSize={11 * scale} style={upright}>
+            <text textAnchor="middle" dominantBaseline="central" className="coin-num" fontSize={11 * scale} style={numberStyle(coin.seat)}>
               {index >= FINISHED_INDEX ? (centreTop.get(coin.seat) === coin.id ? centreCount.get(coin.seat) : '') : coinNumber(coin.id)}
             </text>
           </g>

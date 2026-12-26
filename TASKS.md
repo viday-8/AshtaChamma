@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.3.1 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.3.2 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -939,3 +939,10 @@ keep two players out of the same room). Friends' status is visible to friends on
   pod, and a rubbed cream face with a worn brown edge and grain. A long soft highlight and a bright dot give the gloss.
 - **Manual test:** throw: the seeds fly, flip and land; the cream and dark faces both look like real seeds, also when they narrow edge-on
   while turning and in the tray at the top right. The coins on the board are unchanged.
+
+#### [~] 8.23 Pass and play: coin numbers face their player (v0.3.2)
+- With two or more people sharing the device, the number on each coin is turned to face the player who owns it: upside down for the
+  player across the table, on its side for the players at the sides. The Throw button and the throw numbers were already turned
+  per player. Games against bots (one person) are unchanged: all numbers stay upright.
+- **Manual test:** Pass and play with 4 people: each player's coins show their numbers facing that player; the Throw button and the
+  throw numbers appear beside the thrower's home, turned to face them, as for Player 1 at the bottom.

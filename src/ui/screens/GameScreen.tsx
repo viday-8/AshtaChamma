@@ -1152,6 +1152,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
         ? { ...gameXp(state, mySeat), before: xpBefore.current }
         : undefined;
   // The Throw button sits centred under the board, for the player whose turn it is (and only then).
+  // Pass and play (two or more people sharing the device): numbers and throws are turned to face whoever they belong to.
+  const passAndPlay = mode === 'local' && state.config.seats.filter((s) => s.kind === 'human').length >= 2;
   const showThrowDock = !gameOver && state.phase === 'AWAIT_THROW' && canAct && (mode === 'local' ? current.kind === 'human' : memberMayAct(state, mySeat, myPlayer));
   const lastLog: LogEntry | undefined = state.log[state.log.length - 1];
 
@@ -1376,6 +1378,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       <section ref={boardRef} className="board-wrap" aria-label={t('Board')} style={{ viewTransitionName: 'game-board' } as React.CSSProperties}>
           <Board
             degrees={boardDeg}
+            faceOwner={passAndPlay}
             seats={seats}
             coins={state.coins}
             displayIndex={displayIndex}
