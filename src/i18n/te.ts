@@ -808,4 +808,5 @@ export const TE: Record<string, string> = {
   'Nobody has earned XP yet. XP comes from online games between signed-in players.': 'ఇంకా ఎవరికీ XP లేదు. సైన్ ఇన్ చేసిన ఆటగాళ్ల ఆన్‌లైన్ ఆటల నుండి XP వస్తుంది.',
   'Room already running': 'గది ఇప్పటికే నడుస్తోంది',
   'You already have a place in this room. Continue to rejoin it.': 'ఈ గదిలో మీకు ఇప్పటికే చోటు ఉంది. తిరిగి చేరడానికి కొనసాగించండి.',
+  'Your total XP': 'మీ మొత్తం XP',
 };

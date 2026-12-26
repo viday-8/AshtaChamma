@@ -24,6 +24,12 @@ interface Bubble {
 
 /** Keeps at most this many bubbles on screen at once. The oldest one is dropped when a new one arrives. */
 const MAX_BUBBLES = 8;
+/** Makes room for one more bubble: the oldest goes, but a voice note still waiting to play or playing is kept. */
+function dropOldest<T extends { incoming?: boolean; voice?: unknown; leaving?: boolean }>(list: T[]): T[] {
+  if (list.length < MAX_BUBBLES) return list;
+  const at = list.findIndex((b) => !(b.voice && b.incoming && !b.leaving));
+  return list.filter((_, i) => i !== (at < 0 ? 0 : at));
+}
 /** How long a bubble takes to slide up when a newer message arrives (ms). */
 const RISE_MS = 260;
 
@@ -131,9 +137,10 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
       const key = nextKey.current;
       const own = !!event.voice && event.voice.data === lastSent.current;
       // My own note only shows briefly, as a "sent" tick; a note from someone else stays until it has played.
-      const showMs = event.voice ? (own ? 2500 : CHAT_SHOW_MS + event.voice.ms) : CHAT_SHOW_MS;
+      // A note from someone else stays until it has played (it may wait behind another voice); a long safety limit clears it if it never does.
+      const showMs = event.voice ? (own ? 2500 : CHAT_SHOW_MS + event.voice.ms + 60000) : CHAT_SHOW_MS;
       setTypers((m) => { if (!(event.seat in m)) return m; const { [event.seat]: _gone, ...rest } = m; return rest; });
-      setBubbles((list) => [...list.slice(-(MAX_BUBBLES - 1)), { key, name: event.name, text: event.text, voice: event.voice, incoming: !!event.voice && !own, showMs }]);
+      setBubbles((list) => [...dropOldest(list), { key, name: event.name, text: event.text, voice: event.voice, incoming: !!event.voice && !own, showMs }]);
       const timer = setTimeout(() => {
         timers.delete(timer);
         setBubbles((list) => list.filter((b) => b.key !== key));
@@ -211,7 +218,7 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
         {bubbles.map((b) => (
           <li key={b.key} data-bubble={b.key} className={b.voice ? `is-voice${b.leaving ? ' is-leaving' : ''}` : undefined} style={b.voice ? ({ '--show': `${b.showMs}ms` } as CSSProperties) : undefined}>
             {b.voice ? (
-              <VoiceBubble id={`v${b.key}`} name={b.name} note={b.voice} autoplay={b.incoming} onEnded={(ok) => { if (ok) clearAfterPlay(b.key); }} />
+              <VoiceBubble id={`v${b.key}`} name={b.name} note={b.voice} autoplay={b.incoming} onEnded={() => clearAfterPlay(b.key)} />
             ) : (
               <div className="chat-bubble">
                 <span className="chat-name">{b.name}</span> {b.text}

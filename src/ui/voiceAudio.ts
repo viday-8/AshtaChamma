@@ -161,6 +161,8 @@ export class VoiceRecorder {
     const stopped = new Promise<void>((resolve) => {
       if (rec.state === 'inactive') return resolve();
       rec.onstop = () => resolve();
+      // Hand over the last bit of sound still held by the recorder before stopping, so the end of the note is not lost.
+      try { if (rec.state === 'recording') rec.requestData(); } catch { /* the stop below still returns what there is */ }
       try { rec.stop(); } catch { resolve(); }
     });
     await Promise.race([stopped, new Promise<void>((r) => setTimeout(r, 3000))]); // never wait forever for a recorder that has stalled
@@ -186,6 +188,13 @@ let audio: HTMLAudioElement | null = null;
 let state: PlayState = { id: null, playing: false, progress: 0 };
 let durationMs = 0;
 let unlocked = false;
+/** The address of the note that is playing now: an event from any other clip on the shared element (the silent unlock clip, an earlier note) must not end it. */
+let playingUrl: string | null = null;
+/** Notes that must free their audio address once they have finished (the bubble may be gone long before). */
+const revokeAfter = new Map<string, string>();
+const isCurrent = (el: HTMLAudioElement) => !!playingUrl && el.src === playingUrl;
+/** The note's real length once the browser knows it (ms), otherwise null. */
+const realMs = (el: HTMLAudioElement): number | null => (Number.isFinite(el.duration) && el.duration > 0 ? el.duration * 1000 : null);
 /** Tells the line that the note now playing is over, so the next voice can start. */
 let lineDone: (() => void) | null = null;
 const endCallbacks = new Map<string, (ok: boolean) => void>();
@@ -198,20 +207,21 @@ function element(): HTMLAudioElement {
   const el = new Audio();
   el.preload = 'auto';
   el.addEventListener('timeupdate', () => {
-    if (!durationMs) return;
-    const length = Math.min(durationMs, VOICE_MAX_MS);
+    if (!durationMs || !state.id || !isCurrent(el)) return;
+    // The note plays to its real end: the browser's own length wins over the length the sender wrote down, which only
+    // sets the bars when the real one is not known. Nothing is cut short; only a clip running far past 10 seconds is stopped.
+    const length = realMs(el) ?? Math.min(durationMs, VOICE_MAX_MS);
     const at = el.currentTime * 1000;
     state = { ...state, progress: Math.min(1, at / length) };
     emit();
-    // The voice fades out over the last half second, and never runs past 10 seconds.
     const left = length - at;
-    if (left < FADE_MS) el.volume = Math.max(0, left / FADE_MS);
-    if (left <= 0 && state.id) { el.pause(); finish(true); }
+    if (left < FADE_MS && realMs(el) !== null) el.volume = Math.max(0.15, left / FADE_MS);
+    if (at >= VOICE_MAX_MS + 1500) { el.pause(); finish(true); }
   });
-  // A late event from a note that is already over must not end the next one.
-  el.addEventListener('ended', () => { if (state.id) finish(true); });
+  // A late event from a clip that is already over must not end the note now playing.
+  el.addEventListener('ended', () => { if (state.id && isCurrent(el)) finish(true); });
   el.addEventListener('error', () => {
-    if (!state.id) return;
+    if (!state.id || !isCurrent(el)) return;
     // A clip in a format this browser cannot decode (an old phone, or a browser without AAC): say so.
     if (state.id) notify(t('This device cannot play this voice message.'), 'error');
     finish(false);
@@ -224,6 +234,7 @@ function element(): HTMLAudioElement {
 function finish(ok: boolean): void {
   const id = state.id;
   state = { id: null, playing: false, progress: 0 };
+  playingUrl = null;
   // Nothing is kept once a note has played: the audio element lets go of it at once.
   if (id && audio) { audio.removeAttribute('src'); audio.load(); }
   emit();
@@ -232,15 +243,22 @@ function finish(ok: boolean): void {
     endCallbacks.delete(id);
     lineHandles.delete(id);
     done?.(ok);
+    freeAddress(id);
   }
   const next = lineDone;
   lineDone = null;
   next?.();
 }
 
+function freeAddress(id: string): void {
+  const url = revokeAfter.get(id);
+  if (url) { revokeAfter.delete(id); URL.revokeObjectURL(url); }
+}
+
 function begin(id: string, url: string, ms: number): void {
   const el = element();
   el.src = url;
+  playingUrl = el.src;
   durationMs = ms;
   el.volume = 1;
   state = { id, playing: true, progress: 0 };
@@ -273,6 +291,7 @@ export const voicePlayer = {
   autoplay(id: string, url: string, ms: number, onEnd: (ok: boolean) => void): void {
     if (!isSoundEnabled()) { onEnd(false); return; }
     endCallbacks.set(id, onEnd);
+    revokeAfter.set(id, url);
     const handle = enqueueAudio(
       (done) => {
         lineDone = done;
@@ -285,22 +304,29 @@ export const voicePlayer = {
             audio.removeAttribute('src');
             audio.load();
             state = { id: null, playing: false, progress: 0 };
+            playingUrl = null;
             emit();
           }
+          freeAddress(id);
           lineDone = null;
         };
       },
       Math.min(ms, VOICE_MAX_MS) + 4000,
       // Pushed out of a long line: it simply does not play.
-      () => { endCallbacks.delete(id); lineHandles.delete(id); onEnd(false); },
+      () => { endCallbacks.delete(id); lineHandles.delete(id); freeAddress(id); onEnd(false); },
     );
     lineHandles.set(id, handle);
   },
-  /** This note's bubble is going away: stop it (or take it out of the line), forget it, free the decoder. */
+  /**
+   * This note's bubble is going away. A note still waiting in the line is taken out of it. A note that is already
+   * playing is left to finish (the bubble disappearing must never cut the voice), and frees its address when it ends.
+   */
   release(id: string): void {
+    if (state.id === id) { endCallbacks.delete(id); lineHandles.delete(id); return; }
     endCallbacks.delete(id);
     const handle = lineHandles.get(id);
     lineHandles.delete(id);
     handle?.cancel();
+    freeAddress(id);
   },
 };

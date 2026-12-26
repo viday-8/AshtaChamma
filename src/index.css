@@ -14077,3 +14077,5 @@ html .update-banner .update-later:hover { background: rgba(255, 255, 255, 0.1); 
 .adm-lb-bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
 .adm-lb b { font-variant-numeric: tabular-nums; font-size: 0.85rem; }
 @media (max-width: 520px) { .adm-lb li { grid-template-columns: 1.6rem minmax(0, 1fr) auto auto; } .adm-lb-bar { display: none; } }
+
+.xp-mine { margin-left: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 999px; background: rgba(70, 209, 123, 0.16); color: #7ee2a0; font-weight: 800; font-size: 0.75rem; white-space: nowrap; font-variant-numeric: tabular-nums; align-self: center; }

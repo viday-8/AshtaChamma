@@ -332,6 +332,11 @@ export default {
         const r = await callAccounts({ op: 'history', id: me.uid });
         return json(r.data, r.status);
       }
+      if (url.pathname === '/api/me/practice' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as { won?: unknown; xp?: unknown } | null;
+        const r = await callAccounts({ op: 'practice', id: me.uid, won: body?.won === true, xp: body?.xp });
+        return json(r.data, r.status);
+      }
       if (url.pathname === '/api/me/history' && request.method === 'POST') {
         const body = (await request.json().catch(() => null)) as { items?: unknown } | null;
         const r = await callAccounts({ op: 'addHistory', id: me.uid, items: Array.isArray(body?.items) ? body.items : [] });

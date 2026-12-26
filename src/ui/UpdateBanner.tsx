@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { gameActive } from './gameActive';
 import { API_BASE } from '../net/apiBase';
 import { t } from '../i18n';
 import { Ico } from './Ico';
@@ -42,7 +43,9 @@ export function UpdateBanner() {
     const timer = window.setInterval(check, CHECK_EVERY_MS);
     return () => { alive = false; document.removeEventListener('visibilitychange', onShow); window.clearInterval(timer); };
   }, []);
-  if (!latest || dismissed === latest) return null;
+  // Never in the middle of a game: it appears once the game is over or left.
+  const playing = useSyncExternalStore(gameActive.subscribe, gameActive.snapshot, gameActive.snapshot);
+  if (!latest || dismissed === latest || playing) return null;
   return (
     <div className="update-banner" role="status" aria-live="polite">
       <span className="update-icon" aria-hidden="true"><Ico name="reset" size={20} /></span>

@@ -11,7 +11,8 @@ import { openFeedback } from '../FeedbackDialog';
 import { GameSettingsSheet } from '../GameSettingsSheet';
 import { MenuItem } from '../MenuItems';
 import { startPlayTimer, track } from '../../diagnostics/analytics';
-import { recordFinishedGame } from '../../account/account';
+import { setGameActive } from '../gameActive';
+import { recordFinishedGame, recordPracticeGame } from '../../account/account';
 import { formatClock, gameElapsedMs, gameSeconds } from '../../game/gameClock';
 import { anonymiseLine, describeGame, describeOptions, describeSituation, recordStep, setClockProvider, setSnapshotProvider } from '../../diagnostics/stepLog';
 import { setReportContext } from '../../diagnostics/report';
@@ -429,13 +430,31 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveState?.lastThrow]);
 
+  // While a game is on, the "new version" notice waits.
+  const inPlay = !!liveState && liveState.phase !== 'GAME_OVER';
+  useEffect(() => { setGameActive(inPlay); return () => setGameActive(false); }, [inPlay]);
+
   // XP exists only in online games, for signed-in seats. Bot and pass-and-play games give none.
-  const xpSeatList: number[] = mode === 'online' ? Object.keys(update?.seatUsers ?? {}).map(Number) : [];
+  // Against bots, a signed-in player (the only human at the table) earns XP and levels up too; a guest never does.
+  const myAccount = useAccount();
+  const humanSeats = (liveState?.config.seats ?? []).filter((x) => x.kind === 'human').map((x) => x.seat);
+  const botGameSeat = mode === 'local' && !!myAccount && humanSeats.length === 1 && (liveState?.config.seats.length ?? 0) > 1 ? humanSeats[0] : null;
+  /** The seat whose XP this screen's player sees as their own total. */
+  const xpMe = mode === 'online' ? mySeat : botGameSeat;
+  // The seats with a signed-in player. Remembered once known, so one update without the list (a reconnect, a restart) never
+  // makes the XP vanish; and a signed-in player's own seat always counts.
+  const knownSeatUsers = useRef<Record<number, string>>({});
+  if (update?.seatUsers && Object.keys(update.seatUsers).length > 0) knownSeatUsers.current = update.seatUsers;
+  const onlineXpSeats = new Set(Object.keys(knownSeatUsers.current).map(Number));
+  if (mode === 'online' && mySeat !== null && myAccount) onlineXpSeats.add(mySeat);
+  const xpSeatList: number[] = mode === 'online' ? [...onlineXpSeats] : botGameSeat !== null ? [botGameSeat] : [];
   const xpSeatKey = xpSeatList.join(',');
 
   // While the game is on, "+3 XP" floats beside the name of whoever just earned some (no reason given, just the number).
   const [xpPops, setXpPops] = useState<{ id: number; seat: number; xp: number }[]>([]);
   const xpPopId = useRef(0);
+  /** What this player has earned so far in this game (added to the account total they started with). */
+  const [myGain, setMyGain] = useState(0);
   const xpAlive = useRef(true);
   useEffect(() => { xpAlive.current = true; return () => { xpAlive.current = false; }; }, []);
   const prevShown = useRef<GameState | null>(null);
@@ -446,6 +465,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     const mine = new Set(xpSeatKey ? xpSeatKey.split(',').map(Number) : []);
     const events = xpEvents(prev, state).filter((e) => mine.has(e.seat));
     if (events.length === 0) return;
+    if (xpMe !== null) setMyGain((g) => g + events.filter((e) => e.seat === xpMe).reduce((n, e) => n + e.xp, 0));
     const added = events.map((e) => ({ id: (xpPopId.current += 1), seat: e.seat, xp: e.xp }));
     setXpPops((list) => [...list, ...added]);
     // Not cleared when the state changes again, or the earlier numbers would stay on screen for good.
@@ -454,16 +474,25 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   }, [state]);
 
   // XP: remember where the player stood before the game ends, then fetch the new total once it has been paid.
-  const myAccount = useAccount();
   const xpBefore = useRef<number | null>(null);
   useEffect(() => {
     if (liveState && liveState.phase !== 'GAME_OVER' && myAccount?.xp !== undefined) xpBefore.current = myAccount.xp;
   }, [liveState, myAccount?.xp]);
   useEffect(() => {
-    if (mode !== 'online' || liveState?.phase !== 'GAME_OVER') return;
+    if (liveState?.phase !== 'GAME_OVER' || (mode !== 'online' && botGameSeat === null)) return;
     const ids = [1500, 5000].map((ms) => window.setTimeout(() => { void refreshAccount(); void refreshCoins(); }, ms));
     return () => ids.forEach((id) => window.clearTimeout(id));
-  }, [mode, liveState?.phase]);
+  }, [mode, liveState?.phase, botGameSeat]);
+
+  // A finished game against bots: tell the server the signed-in player's XP, once.
+  const practiceSent = useRef(false);
+  useEffect(() => {
+    if (liveState?.phase !== 'GAME_OVER') { practiceSent.current = false; return; }
+    if (botGameSeat === null || practiceSent.current) return;
+    practiceSent.current = true;
+    const won = (liveState.placings?.[0] ?? liveState.winner) === botGameSeat;
+    void recordPracticeGame(won, gameXp(liveState, botGameSeat).total).then(() => { void refreshAccount(); void refreshCoins(); });
+  }, [liveState?.phase, botGameSeat]);
 
   // A finished online game has nothing to continue.
   useEffect(() => {
@@ -1150,8 +1179,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const myXpResult =
     !gameOver || xpBefore.current === null
       ? undefined
-      : mode === 'online' && mySeat !== null && xpSeats.has(mySeat)
-        ? { ...gameXp(state, mySeat), before: xpBefore.current }
+      : xpMe !== null && xpSeats.has(xpMe)
+        ? { ...gameXp(state, xpMe), before: xpBefore.current }
         : undefined;
   // The Throw button sits centred under the board, for the player whose turn it is (and only then).
   // Pass and play (two or more people sharing the device): numbers and throws are turned to face whoever they belong to.
@@ -1241,6 +1270,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           )}
           <div className="seat-namerow">
             {xpPops.filter((p) => p.seat === cfg.seat).map((p) => <span key={p.id} className="xp-pop" role="status">+{p.xp} XP</span>)}
+            {xpMe !== null && cfg.seat === xpMe && xpSeats.has(cfg.seat) && (xpBefore.current ?? myAccount?.xp) !== undefined && (
+              <span className="xp-mine" title={t('Your total XP')}>{(xpBefore.current ?? myAccount?.xp ?? 0) + myGain} XP</span>
+            )}
             <header className="home-card-head">
               <span className="home-name">
                 <span className="seat-initial" aria-hidden="true">{initial}</span>

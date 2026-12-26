@@ -183,7 +183,8 @@ export function VoiceBubble({ id, name, note, autoplay = false, onEnded }: { id:
   useEffect(() => {
     const made = URL.createObjectURL(base64ToBlob(note.data, note.mime.split(';')[0]));
     if (autoplayRef.current) voicePlayer.autoplay(id, made, note.ms, (ok) => endedRef.current?.(ok));
-    return () => { voicePlayer.release(id); URL.revokeObjectURL(made); };
+    // A note that was queued frees its own address (when it has played, or is dropped); one never queued is freed here.
+    return () => { voicePlayer.release(id); if (!autoplayRef.current) URL.revokeObjectURL(made); };
   }, [id, note]);
   const play = useSyncExternalStore(voicePlayer.subscribe, voicePlayer.snapshot, voicePlayer.snapshot);
   const playing = play.id === id && play.playing;

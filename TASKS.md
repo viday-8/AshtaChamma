@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.5.1 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.6.2 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1014,3 +1014,21 @@ keep two players out of the same room). Friends' status is visible to friends on
 - A waiting player who drops out of a bet room keeps the place for 10 minutes (stake refunded only after that, or at once if they leave on purpose). Opening a link to a room you already hold a place in asks "Room already running — Continue?" instead of joining as a new player.
 - The kill, the centre celebration and the result card now follow the state the board is showing, so they wait for the moving coin to arrive (and for the seeds to land).
 - Manual test: (1) host creates a bet room, a friend joins, host closes the browser, reopens the link: prompt appears, Continue returns him as host, the game has not started. (2) Play a game: the kill word appears only after your coin lands on the victim; the centre celebration only after the coin reaches the centre.
+
+#### [~] 8.31 Own running XP total during an online game (v0.5.2)
+- A signed-in player sees a green "N XP" chip beside their own name: the account total they started the game with plus what they have earned so far. Other players' seats still show only the floating "+N XP".
+- Manual test: two signed-in players online; make a kill. Your own chip goes up by 3 and "+3 XP" floats; the opponent's seat shows only the floating "+N XP", no total. A guest sees no chip.
+
+#### [~] 8.32 XP and levels against bots, for signed-in players only (v0.6.0)
+- A signed-in player who is the only human in a bot game earns XP the same way as online (kills, centre coins, badges, play and place at the end) and levels up (500 coins per level). Guests, bots and pass-and-play games earn none. Online games with several signed-in players are unchanged.
+- The finished game is sent to `POST /api/me/practice` (XP capped at 60 a game, at least 45 s between games).
+- Manual test: (1) signed in, start a game against bots: your own "N XP" chip grows and "+N XP" floats; at the end the result card lists the XP and the menu ring level updates. (2) Same as guest: no chip, no pops. (3) Online with two signed-in players still works as before.
+
+#### [~] 8.33 Voice notes play to their real end (v0.6.1)
+- A voice note now plays until the browser says it has ended (its real length), not until the length the sender wrote down. A bubble that goes away (clock, newer messages) no longer stops a note that is playing; a note still waiting for its turn is kept, not dropped. A stray end event from another clip on the shared player (the silent unlock clip) can no longer end a note. The recorder hands over its last piece of sound before stopping. The sender still does not hear their own note; everyone else does.
+- Manual test: two players online. A holds the mic for 4 seconds and lets go. B hears the whole 4 seconds (bars fill to the end). A hears nothing. Repeat while B is moving coins and while a text message arrives; send two notes in a row (the second waits, then plays in full).
+
+#### [~] 8.34 No reload notice during a game; XP display survives reconnects (v0.6.2)
+- The "Update available" notice stays hidden while a game is being played (online or against bots) and shows once the game is over or left.
+- The XP seats are remembered once known, and a signed-in player's own seat always counts, so a reconnect or a reload cannot make the XP chips vanish.
+- Manual test: with a newer version deployed, the notice does not appear in a game, appears on Home. Online game with two signed-in players: reload one of them mid-game; both seats still show "+N XP" and the own chip.

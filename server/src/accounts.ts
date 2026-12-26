@@ -351,6 +351,10 @@ export function registrationStats(store: AccountStore, since: number, until: num
 }
 
 /** Level-up coins for XP that moved a player from `before` to their current XP. */
+/** Practice games (against bots) report their own XP: at most this much a game, and not closer together than this. */
+const PRACTICE_XP_CAP = 60;
+const PRACTICE_GAP_MS = 45_000;
+
 function payLevels(social: SocialStore, coins: CoinStore, id: string, before: number, now: number): void {
   const to = levelOf(social.stats(id).xp);
   for (let level = levelOf(before) + 1; level <= to; level += 1) credit(coins, id, LEVEL_UP_COINS, 'level', `level-${level}`, now);
@@ -476,6 +480,7 @@ export class Accounts {
   private coins: CoinStore;
   private friends: FriendStore;
   private social: SocialStore;
+  private lastPractice = new Map<string, number>();
   private book = new PresenceBook();
   private invites = new InviteBook();
   private sql: SqlStorage;
@@ -662,6 +667,16 @@ export class Accounts {
       return Response.json(JSON.parse(json));
     }
     if (op === 'history') return Response.json(this.store.history(id));
+    if (op === 'practice') {
+      // A finished game against bots: the player's own XP counts (capped, and not more often than a real game could end).
+      if (!/^u_[a-f0-9]{24}$/.test(id)) return Response.json({ ok: false, error: 'Sign in to earn XP.' }, { status: 403 });
+      const last = this.lastPractice.get(id) ?? 0;
+      if (now - last < PRACTICE_GAP_MS) return Response.json({ ok: false, error: 'Too soon.' }, { status: 429 });
+      this.lastPractice.set(id, now);
+      const xp = Math.max(0, Math.min(PRACTICE_XP_CAP, Math.floor(Number(body?.xp) || 0)));
+      recordGameWithRewards(this.social, this.coins, [{ account: id, won: body?.won === true, xp }], now);
+      return Response.json({ ok: true, xp: this.social.stats(id).xp });
+    }
     if (op === 'addHistory') {
       const items = (Array.isArray(body?.items) ? body.items : [body?.item]).slice(0, MAX_HISTORY);
       let kept = 0;

@@ -808,4 +808,5 @@ export const HI: Record<string, string> = {
   'Nobody has earned XP yet. XP comes from online games between signed-in players.': 'अभी किसी ने XP नहीं कमाया। XP साइन-इन खिलाड़ियों के ऑनलाइन खेलों से आता है।',
   'Room already running': 'कमरा पहले से चल रहा है',
   'You already have a place in this room. Continue to rejoin it.': 'इस कमरे में आपकी जगह पहले से है। फिर से जुड़ने के लिए जारी रखें।',
+  'Your total XP': 'आपका कुल XP',
 };

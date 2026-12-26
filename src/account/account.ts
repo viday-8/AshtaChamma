@@ -217,6 +217,12 @@ export function recordFinishedGame(entry: HistoryEntry): void {
   void authFetch('/api/me/history', { body: { items: [entry] } });
 }
 
+/** A finished game against bots: the signed-in player's XP (and win) counts towards their level. */
+export async function recordPracticeGame(won: boolean, xp: number): Promise<void> {
+  if (!getSession()) return;
+  await authFetch('/api/me/practice', { body: { won, xp } });
+}
+
 /** Sends the history already on this device to the account, once per account, right after signing in. */
 export async function syncLocalHistory(accountId: string): Promise<void> {
   const key = `chintapikkala.synced.${accountId}`;
