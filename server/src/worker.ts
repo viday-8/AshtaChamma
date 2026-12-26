@@ -143,6 +143,18 @@ export default {
       return a.loginName && a.loginName !== 'Google' ? a.loginName : (a.googleEmail ?? a.displayName);
     };
 
+    // A signed-in person who is still using the game gets a fresh token before theirs runs out, so they are not signed out mid-use.
+    if (url.pathname === '/api/auth/refresh' && request.method === 'POST') {
+      const me = await sessionFromRequest(env, request);
+      if (!me || !env.ADMIN_TOKEN_SECRET) return json({ error: 'Please sign in again.' }, 401);
+      if (me.role === 'admin') {
+        const expiresAt = Date.now() + TOKEN_LIFETIME_MS;
+        return json({ token: await signToken({ user: me.user, exp: expiresAt, role: 'admin', uid: 'admin' }, env.ADMIN_TOKEN_SECRET), expiresAt, user: me.user, role: 'admin' });
+      }
+      const fresh = await issueUserToken(env.ADMIN_TOKEN_SECRET, me.uid);
+      return json({ ...fresh, user: me.uid, role: 'user' });
+    }
+
     // Which version is deployed, so an older page can ask its player to reload.
     if (url.pathname === '/api/version' && request.method === 'GET') {
       return new Response(JSON.stringify({ version: SERVER_VERSION }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS } });
@@ -526,15 +538,17 @@ export default {
       const setup = parseOnline(body);
       if (!setup) return json({ error: 'Those room settings are not valid.' }, 400);
 
-      // A standard room always has a bet. It is checked here against who is asking: a guest may bet up to 100, an account up to its balance.
+      // Only a signed-in player creates a room. A guest can still join one (with its code or link) and play for fun.
       const account = await coinAccount();
+      if (!account) return json({ error: 'Sign in to create a room. You can still join a room with its code or link.' }, 403);
+      // A standard room always has a bet, checked here against the creator's balance.
       let bet: { stake: number; guestRoom: boolean } | undefined;
       if (!setup.lobby?.teamMode) {
         const stake = (body as { bet?: unknown }).bet;
-        const balance = account ? ((await (await callCoins({ op: 'coins', id: account })).json().catch(() => null)) as { balance?: number } | null)?.balance ?? 0 : GUEST_COINS;
-        const problem = betProblem(stake, { guest: !account, balance });
+        const balance = ((await (await callCoins({ op: 'coins', id: account })).json().catch(() => null)) as { balance?: number } | null)?.balance ?? 0;
+        const problem = betProblem(stake, { guest: false, balance });
         if (problem) return json({ error: problem }, 400);
-        bet = { stake: stake as number, guestRoom: !account };
+        bet = { stake: stake as number, guestRoom: false };
       }
       const roomId = newRoomCode();
       const stub = env.GAME_ROOM.get(env.GAME_ROOM.idFromName(roomId));

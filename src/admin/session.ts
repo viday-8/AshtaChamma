@@ -103,3 +103,50 @@ export async function authFetch<T>(path: string, init: { method?: string; body?:
 }
 
 export const adminFetch = authFetch;
+
+/* ───────── Staying signed in while the game is in use ───────── */
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * Asks the server for a fresh token once less than half of this one's life is left, so someone who keeps using the game is not
+ * signed out. A token the server refuses is a real sign-out; a network problem changes nothing.
+ */
+export async function renewSession(): Promise<void> {
+  const s = read();
+  if (!s) return;
+  const half = (s.role === 'user' ? 30 * 24 * HOUR_MS : 12 * HOUR_MS) / 2;
+  if (s.expiresAt - Date.now() > half) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/refresh`, { method: 'POST', headers: { authorization: `Bearer ${s.token}` } });
+    if (res.status === 401) {
+      saveSession(null);
+      notify(t('Please sign in again.'), 'error');
+      return;
+    }
+    if (!res.ok) return;
+    const data = (await res.json().catch(() => null)) as { token?: unknown; expiresAt?: unknown } | null;
+    if (data && typeof data.token === 'string' && typeof data.expiresAt === 'number') saveSession({ ...s, token: data.token, expiresAt: data.expiresAt });
+  } catch {
+    /* offline: try again later */
+  }
+}
+
+/** Called once when the app starts: tells the person if the saved sign-in ran out while they were away, and keeps it renewed. */
+export function startSessionRenewal(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(KEY);
+    const saved = raw ? (JSON.parse(raw) as AdminSession) : null;
+    if (saved && typeof saved.expiresAt === 'number' && saved.expiresAt <= Date.now()) {
+      localStorage.removeItem(KEY);
+      cache = null;
+      notify(t('Your sign-in ran out. Sign in again to carry on.'), 'info');
+    }
+  } catch {
+    /* ignore */
+  }
+  void renewSession();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void renewSession(); });
+  window.setInterval(() => void renewSession(), 20 * 60 * 1000);
+}

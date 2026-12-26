@@ -133,6 +133,10 @@ export interface PlayerSummary {
   playSeconds: number;
   /** The last time they were seen using the game. */
   lastSeenAt: number | null;
+  /** XP earned in online games, the level it makes (one level per 50 XP), and online games won. */
+  xp: number;
+  level: number;
+  won: number;
 }
 
 /** What the admin sees when opening one registered player. */

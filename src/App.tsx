@@ -608,6 +608,7 @@ export default function App() {
           defaultName={chosenDisplayName(account)}
           initialCode={roomFromUrl()}
           mode="team"
+          onSignIn={() => navigate({ name: 'login' })}
           onCreate={createOnline}
           onJoin={joinOnline}
           onBack={() => navigate({ name: 'teamchoice' })}

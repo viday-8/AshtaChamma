@@ -14035,12 +14035,45 @@ html[data-palette='gold'] .seat-left .seat-invite { color: #231a05; }
 .app-version-corner { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: max(6px, env(safe-area-inset-bottom)); z-index: 5; pointer-events: none; }
 .menu-version { display: block; padding: 6px 12px 4px; text-align: right; }
 
-/* "A new version is available" bar */
-.update-banner { position: fixed; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 9999; display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 20px); padding: 8px 8px 8px 14px; border-radius: 999px; background: rgba(20,28,44,0.96); color: #fff; border: 1px solid rgba(255,255,255,0.18); box-shadow: 0 6px 24px rgba(0,0,0,0.4); font-size: 0.85rem; }
-.update-banner button { min-height: 36px; padding: 0 16px; border-radius: 999px; border: 0; background: #f5b82e; color: #1a1305; font-weight: 700; cursor: pointer; }
 
 /* The mic icon: on the gold palette the filled-button rule made it dark brown on a dark circle. Always light, and a touch larger. */
 html[data-palette] .chat-actions .voice-mic { color: var(--accent); }
 html[data-palette] .chat-actions .voice-mic.is-rec, html[data-palette] .chat-actions .voice-mic.is-cancel { color: #fff; }
 .chat-actions .voice-mic svg { width: 20px; height: 20px; stroke-width: 2; }
 
+
+/* "A new version is available": a small card at the top of the screen */
+html .update-banner {
+  position: fixed; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 9999;
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: max-content; max-width: calc(100vw - 24px);
+  padding: 10px 10px 10px 12px; border-radius: 16px; text-align: left;
+  background: rgba(16, 22, 36, 0.97); color: #fff; border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 0 1px rgb(var(--accent-rgb) / 0.2);
+}
+html .update-banner .update-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: rgb(var(--accent-rgb) / 0.18); color: var(--accent); }
+html .update-banner .update-text { display: grid; gap: 2px; min-width: 0; line-height: 1.25; }
+html .update-banner .update-text strong { font-size: 0.92rem; font-weight: 700; }
+html .update-banner .update-text small { font-size: 0.78rem; color: rgba(255, 255, 255, 0.68); }
+html .update-banner button { flex: none; min-height: 0; min-width: 0; margin: 0; box-shadow: none; text-shadow: none; cursor: pointer; font: inherit; }
+html .update-banner .update-reload { height: 36px; padding: 0 16px; border-radius: 10px; border: 0; background: var(--accent); color: #fff; font-weight: 700; font-size: 0.85rem; }
+html[data-palette='gold'] .update-banner .update-reload { color: #231a05; }
+html .update-banner .update-later { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 0; background: transparent; color: rgba(255, 255, 255, 0.6); }
+html .update-banner .update-later:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+@media (max-width: 420px) { html .update-banner { gap: 10px; } html .update-banner .update-text small { font-size: 0.74rem; } }
+
+/* Admin: levels and top players */
+.adm-lb-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.2rem; margin-top: 1rem; }
+@media (max-width: 800px) { .adm-lb-grid { grid-template-columns: 1fr; } }
+.adm-lb-grid h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.adm-lb { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.adm-lb li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto 56px auto; align-items: center; gap: 0.5rem; padding: 0.4rem 0.5rem; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
+.adm-lb li:nth-child(1) .adm-lb-rank { background: #f2c14e; color: #231a05; }
+.adm-lb li:nth-child(2) .adm-lb-rank { background: #c9d1d9; color: #111; }
+.adm-lb li:nth-child(3) .adm-lb-rank { background: #d08a54; color: #111; }
+.adm-lb-rank { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: rgba(255, 255, 255, 0.1); font-size: 0.78rem; font-weight: 700; }
+.adm-lb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.adm-lb-name small { opacity: 0.55; font-weight: 400; }
+.adm-lb-bar { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.adm-lb-bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.adm-lb b { font-variant-numeric: tabular-nums; font-size: 0.85rem; }
+@media (max-width: 520px) { .adm-lb li { grid-template-columns: 1.6rem minmax(0, 1fr) auto auto; } .adm-lb-bar { display: none; } }

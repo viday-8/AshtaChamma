@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.4.3 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.5.0 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -986,3 +986,26 @@ keep two players out of the same room). Friends' status is visible to friends on
 - **Manual test:** (1) Signed in, open a room link in a new tab: you land in the lobby with your account name, no name box. (2) Reload in
   the lobby: still your name. (3) As a guest open a link: random name filled in; tap Sign in, sign in: you join that room. (4) Send a
   voice message: it still arrives and plays for the others.
+
+#### [~] 8.28 Stay signed in while playing; Sign in button on Home for guests (v0.4.4)
+- **Why people were signed out:** a login token runs out (12 hours for the admin, 30 days for a player), and the page dropped it
+  silently. Now, once less than half of a token's life is left, the page quietly gets a fresh one (on opening the game, when you come
+  back to the tab, and every 20 minutes). Anyone who keeps using the game stays signed in. If you were away so long that it ran out,
+  a message says "Your sign-in ran out. Sign in again to carry on." (A refused token, for example after the server's secret was
+  changed, still signs you out.)
+- **Home:** a guest sees a **Sign in** button right next to **Pass and play**. Signed-in players do not see it.
+- **Manual test:** as a guest, Home shows Pass and play and Sign in side by side (also on a phone); Sign in opens the sign-in page. After
+  signing in the button is gone.
+
+#### [~] 8.29 Cleaner update notice; only signed-in players create rooms; levels and top players in Analytics (v0.5.0)
+- **Update notice:** a small card at the top: icon, "Update available", "Version Vx is ready. Reload to get it.", a **Reload** button and a
+  close (x) to put it off. It no longer stretches or crowds on phones.
+- **Rooms:** only a signed-in player can create an online room (Play online and Team Up online). A guest can play pass and play, and can
+  join a room with its code or link (playing for fun: no stake, no prize, no XP). The Create a room button shows "Sign in to create a room"
+  for a guest and takes them to sign in. The server refuses a guest's room request as well.
+- **Analytics > Players:** a new "Levels and top players" card: leading player, highest and average level, total XP, the top 10 players by
+  XP (rank, level, progress to the next level, XP), most online wins, and how many players are on each level. Each player in the list shows
+  their level and XP, and the list can be sorted by "Top level".
+- **Manual test:** (1) Open the game while a newer version is deployed: the card looks tidy on a phone and a laptop; the x hides it. (2) As a
+  guest: Play online, Create a room shows "Sign in to create a room"; joining with a code still works. (3) Log in as the admin, Analytics,
+  Players: the Levels and top players card and each player's level and XP.

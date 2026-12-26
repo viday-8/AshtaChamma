@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { API_BASE } from '../net/apiBase';
 import { t } from '../i18n';
+import { Ico } from './Ico';
 import { APP_VERSION } from '../version';
 
 /** True when version `a` is newer than `b` ("0.10.0" > "0.9.2"). */
@@ -22,6 +23,7 @@ const CHECK_EVERY_MS = 5 * 60 * 1000;
  */
 export function UpdateBanner() {
   const [latest, setLatest] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     const check = async () => {
@@ -40,11 +42,18 @@ export function UpdateBanner() {
     const timer = window.setInterval(check, CHECK_EVERY_MS);
     return () => { alive = false; document.removeEventListener('visibilitychange', onShow); window.clearInterval(timer); };
   }, []);
-  if (!latest) return null;
+  if (!latest || dismissed === latest) return null;
   return (
-    <div className="update-banner" role="status">
-      <span>{t('A new version (V{v}) is available. Reload to get it.', { v: latest })}</span>
-      <button type="button" onClick={() => window.location.reload()}>{t('Reload')}</button>
+    <div className="update-banner" role="status" aria-live="polite">
+      <span className="update-icon" aria-hidden="true"><Ico name="reset" size={20} /></span>
+      <span className="update-text">
+        <strong>{t('Update available')}</strong>
+        <small>{t('Version {v} is ready. Reload to get it.', { v: `V${latest}` })}</small>
+      </span>
+      <button type="button" className="update-reload" onClick={() => window.location.reload()}>{t('Reload')}</button>
+      <button type="button" className="update-later" aria-label={t('Later')} title={t('Later')} onClick={() => setDismissed(latest)}>
+        <Ico name="x" size={16} />
+      </button>
     </div>
   );
 }

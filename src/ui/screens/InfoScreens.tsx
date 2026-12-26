@@ -139,6 +139,7 @@ export function HomeScreen(props: {
   /** Developer tools, shown inside the menu (development builds only). */
   devItems?: React.ReactNode;
 }) {
+  const homeSession = useSession();
   const [menuOpen, setMenuOpenRaw] = useExclusiveMenu('home');
   const setMenuOpen = (open: boolean | ((o: boolean) => boolean)) => setMenuOpenRaw(typeof open === 'function' ? open(menuOpen) : open);
   // Tapping anywhere outside the open menu (or pressing Escape) closes it.
@@ -248,6 +249,11 @@ export function HomeScreen(props: {
           <button type="button" className="btn-primary start-big" onClick={props.onStart}>
             <span className="btn-icon">{Icon.play}</span> {t('Pass and play')}
           </button>
+          {!homeSession && props.onSignIn && (
+            <button type="button" className="btn-glass" onClick={props.onSignIn}>
+              <span className="btn-icon"><Ico name="logIn" size={18} /></span> {t('Sign in')}
+            </button>
+          )}
           {props.canContinue && (
             <button type="button" className="btn-glass" onClick={props.onContinue}>
               <span className="btn-icon">{Icon.resume}</span> {t('Continue game')}

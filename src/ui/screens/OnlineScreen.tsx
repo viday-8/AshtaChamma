@@ -136,11 +136,11 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
                 : t('Each player plays from their own device. Create a room, then share it.')}
             </p>
             <div className="online-choices">
-              <button type="button" className="online-choice" onClick={() => setStep('setup')}>
-                <span className="online-choice-icon"><Ico name="plus" size={20} /></span>
+              <button type="button" className="online-choice" onClick={() => (session || !onSignIn ? setStep('setup') : onSignIn())}>
+                <span className="online-choice-icon"><Ico name={session || !onSignIn ? 'plus' : 'logIn'} size={20} /></span>
                 <span className="online-choice-text">
                   <span className="online-choice-title">{t('Create a room')}</span>
-                <span className="online-choice-sub">{t('Get a code and a link to share')}</span>
+                <span className="online-choice-sub">{session || !onSignIn ? t('Get a code and a link to share') : t('Sign in to create a room')}</span>
                 </span>
               </button>
               <button type="button" className="online-choice" onClick={() => setStep('code')}>

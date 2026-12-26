@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { UpdateBanner } from './ui/UpdateBanner';
+import { startSessionRenewal } from './admin/session';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { installErrorReporting } from './diagnostics/errors';
 import './index.css';
@@ -22,6 +23,7 @@ if (!supportsDvh) {
 }
 
 installErrorReporting();
+startSessionRenewal();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

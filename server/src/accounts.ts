@@ -314,9 +314,10 @@ export function deleteAccount(store: AccountStore, id: string): boolean {
 /* ───────── What the admin sees about players ───────── */
 
 /** Registered players with how many games they played and for how long. Newest accounts first. */
-export function playerList(store: AccountStore): PlayerSummary[] {
+export function playerList(store: AccountStore, social?: SocialStore): PlayerSummary[] {
   return store.users().map((row) => {
     const games = store.history(row.id);
+    const stats = social?.stats(row.id) ?? { played: 0, won: 0, xp: 0 };
     const last = games.reduce((t, g) => Math.max(t, Date.parse(g.finishedAt) || 0), 0);
     return {
       id: row.id,
@@ -331,6 +332,9 @@ export function playerList(store: AccountStore): PlayerSummary[] {
       // Filled in by the Worker from the usage records.
       playSeconds: 0,
       lastSeenAt: null,
+      xp: stats.xp,
+      level: levelOf(stats.xp),
+      won: stats.won,
     };
   });
 }
@@ -622,7 +626,7 @@ export class Accounts {
       return found ? Response.json(found) : Response.json({ error: 'No such account.' }, { status: 404 });
     }
     if (op === 'stats') return Response.json(registrationStats(this.store, Number(body?.since) || 0, Number(body?.until) || Number.MAX_SAFE_INTEGER));
-    if (op === 'players') return Response.json(playerList(this.store));
+    if (op === 'players') return Response.json(playerList(this.store, this.social));
     if (op === 'playerHistory' && typeof body?.id === 'string') return Response.json(this.store.history(body.id));
     if (op === 'admin' && typeof body?.username === 'string') return Response.json(ensureAdmin(this.store, body.username.slice(0, 80), now));
 

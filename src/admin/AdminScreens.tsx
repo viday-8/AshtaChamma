@@ -463,7 +463,7 @@ function Suggestions({ items, onStatus }: { items: StoredSuggestion[]; onStatus:
 
 /* ───────── Players: who registered, how much they played, and each player's game history ───────── */
 
-type PlayerSort = 'newest' | 'games' | 'time' | 'recent';
+type PlayerSort = 'newest' | 'games' | 'time' | 'recent' | 'xp';
 
 function PlayerHistory({ id }: { id: string }) {
   const [games, setGames] = useState<HistoryItem[] | null>(null);
@@ -596,11 +596,13 @@ function Players({ players, guests }: { players: PlayerSummary[]; guests: number
   const shown = players
     .filter((p) => !q || p.displayName.toLowerCase().includes(q) || p.loginName.toLowerCase().includes(q))
     .sort((a, b) =>
-      sort === 'games' ? b.gamesPlayed - a.gamesPlayed : sort === 'time' ? b.playSeconds - a.playSeconds : sort === 'recent' ? (b.lastSeenAt ?? b.lastPlayedAt ?? 0) - (a.lastSeenAt ?? a.lastPlayedAt ?? 0) : b.createdAt - a.createdAt,
+      sort === 'xp' ? b.xp - a.xp || b.level - a.level : sort === 'games' ? b.gamesPlayed - a.gamesPlayed : sort === 'time' ? b.playSeconds - a.playSeconds : sort === 'recent' ? (b.lastSeenAt ?? b.lastPlayedAt ?? 0) - (a.lastSeenAt ?? a.lastPlayedAt ?? 0) : b.createdAt - a.createdAt,
     );
   const totalGames = players.reduce((n, p) => n + p.gamesPlayed, 0);
   const totalSeconds = players.reduce((n, p) => n + p.playSeconds, 0);
   return (
+    <>
+    <Leaderboard players={players} />
     <Card title={t('Registered players')} wide>
       <p className="muted small">
         {t('{n} registered', { n: players.length })} · {t('{n} games played', { n: totalGames })} · {t('{time} played in total', { time: duration(totalSeconds) })}
@@ -609,7 +611,7 @@ function Players({ players, guests }: { players: PlayerSummary[]; guests: number
       <div className="adm-bar">
         <input className="adm-search" type="search" aria-label={t('Search players')} placeholder={t('Search players')} value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="adm-filter" role="group" aria-label={t('Sort by')}>
-          {([['newest', 'Newest'], ['games', 'Most games'], ['time', 'Most time'], ['recent', 'Played recently']] as const).map(([id, label]) => (
+          {([['newest', 'Newest'], ['xp', 'Top level'], ['games', 'Most games'], ['time', 'Most time'], ['recent', 'Played recently']] as const).map(([id, label]) => (
             <button key={id} type="button" className={sort === id ? 'is-on' : ''} aria-pressed={sort === id} onClick={() => setSort(id)}>
               {t(label)}
             </button>
@@ -622,7 +624,7 @@ function Players({ players, guests }: { players: PlayerSummary[]; guests: number
           <li key={p.id} className="adm-item status-seen">
             <button type="button" className="adm-item-head adm-player" aria-expanded={openId === p.id} onClick={() => setOpenId(openId === p.id ? null : p.id)}>
               <span className="adm-item-title">
-                {p.displayName} <small>@{p.loginName} · {p.method === 'google' ? 'Google' : t('username')}</small>
+                {p.displayName} <span className="level-badge">{t('Level {n}', { n: p.level })}</span> <small>{p.xp} XP · @{p.loginName} · {p.method === 'google' ? 'Google' : t('username')}</small>
               </span>
               <small>
                 {p.emails?.[0] ?? t('no email')} · {t(p.gamesPlayed === 1 ? '{n} game' : '{n} games', { n: p.gamesPlayed })} · {duration(p.playSeconds)} · {t('joined {when}', { when: new Date(p.createdAt).toLocaleDateString() })}
@@ -637,6 +639,60 @@ function Players({ players, guests }: { players: PlayerSummary[]; guests: number
           </li>
         ))}
       </ul>
+    </Card>
+    </>
+  );
+}
+
+/* ───────── Levels and top players ───────── */
+
+/** Levels and XP of the signed-in players: who leads, who wins most, and how the players spread over the levels. */
+export function Leaderboard({ players }: { players: PlayerSummary[] }) {
+  const ranked = [...players].filter((p) => p.xp > 0).sort((a, b) => b.xp - a.xp || b.won - a.won);
+  const top = ranked.slice(0, 10);
+  const winners = [...players].filter((p) => p.won > 0).sort((a, b) => b.won - a.won || b.xp - a.xp).slice(0, 5);
+  const totalXp = players.reduce((n, p) => n + p.xp, 0);
+  const topLevel = players.reduce((m, p) => Math.max(m, p.level), 1);
+  const avgLevel = players.length ? players.reduce((n, p) => n + p.level, 0) / players.length : 0;
+  // How many players are on each level (levels past 10 are counted together).
+  const CAP = Math.min(10, Math.max(5, topLevel));
+  const counts = Array.from({ length: CAP }, (_, i) => players.filter((p) => (i + 1 === CAP ? p.level >= CAP : p.level === i + 1)).length);
+  const labels = counts.map((_, i) => (i + 1 === CAP && topLevel > CAP ? `${CAP}+` : String(i + 1)));
+  const leader = top[0];
+  return (
+    <Card title={t('Levels and top players')} wide>
+      <div className="adm-kpis">
+        <Kpi label={t('Leading player')} value={leader ? leader.displayName : '–'} hint={leader ? `${t('Level {n}', { n: leader.level })} · ${leader.xp} XP` : t('No XP earned yet')} />
+        <Kpi label={t('Highest level')} value={topLevel} hint={t('one level per 50 XP')} />
+        <Kpi label={t('Average level')} value={avgLevel.toFixed(1)} hint={t('{n} players', { n: players.length })} />
+        <Kpi label={t('XP earned in total')} value={totalXp.toLocaleString()} hint={t('{n} players have XP', { n: ranked.length })} />
+      </div>
+      {ranked.length === 0 ? (
+        <p className="muted">{t('Nobody has earned XP yet. XP comes from online games between signed-in players.')}</p>
+      ) : (
+        <div className="adm-lb-grid">
+          <div>
+            <h3>{t('Top players by XP')}</h3>
+            <ol className="adm-lb">
+              {top.map((p, i) => (
+                <li key={p.id}>
+                  <span className="adm-lb-rank">{i + 1}</span>
+                  <span className="adm-lb-name">{p.displayName}<small> @{p.loginName}</small></span>
+                  <span className="level-badge">{t('Level {n}', { n: p.level })}</span>
+                  <span className="adm-lb-bar" aria-hidden="true"><i style={{ width: `${(p.xp % 50) * 2}%` }} /></span>
+                  <b>{p.xp} XP</b>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div>
+            <h3>{t('Most online wins')}</h3>
+            {winners.length === 0 ? <p className="muted small">{t('No wins yet.')}</p> : <HBars data={winners.map((p) => ({ label: p.displayName, value: p.won }))} color={CHART_COLORS[2]} />}
+            <h3>{t('Players by level')}</h3>
+            <BarChart labels={labels} values={counts} color={CHART_COLORS[0]} height={130} />
+          </div>
+        </div>
+      )}
     </Card>
   );
 }
