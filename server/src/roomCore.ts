@@ -59,6 +59,8 @@ export interface LobbyData extends TeamLayout {
   names: string[];
   /** Set when the host starts the game. The room then plays from its team seats. */
   started?: boolean;
+  /** Players whose connection dropped while waiting: their place is held (player index → when they dropped) so they can come back. */
+  absent?: Record<number, number>;
   /** Once started: the team seat for each player index (-1 if none). */
   seatOf?: number[];
 }
@@ -229,6 +231,7 @@ export class RoomCore {
     this.data.lastActiveAt = now;
     this.data.lastManualAt = now;
     if (token !== undefined && this.data.tokens[token] !== undefined) {
+      this.clearLobbyAbsent(token);
       return { ok: true, seat: this.data.tokens[token], token };
     }
     if (this.data.lobby?.started) return this.takeOver(connected, name);
@@ -501,6 +504,46 @@ export class RoomCore {
     lobby.names[player] = '';
     delete bet.stakes[player];
     return paid ? { account: paid.account, ref: paid.ref, amount: bet.stake } : null;
+  }
+
+  /** A waiting player's connection dropped (a closed browser): their place is held for a while instead of being freed at once. */
+  markLobbyAbsent(token: string | undefined, now: number): boolean {
+    const lobby = this.data.lobby;
+    const player = token === undefined ? undefined : this.data.tokens[token];
+    if (!lobby || lobby.started || player === undefined) return false;
+    (lobby.absent ??= {})[player] = now;
+    return true;
+  }
+
+  /** The player is back: their place is theirs again. */
+  clearLobbyAbsent(token: string | undefined): void {
+    const lobby = this.data.lobby;
+    const player = token === undefined ? undefined : this.data.tokens[token];
+    if (lobby?.absent && player !== undefined) delete lobby.absent[player];
+  }
+
+  /** Frees the places of waiting players who have been away longer than `graceMs` (and are not connected), returning their stakes. */
+  sweepLobbyAbsent(now: number, graceMs: number, connected: readonly string[]): { account: string | null; ref: string; amount: number }[] {
+    const lobby = this.data.lobby;
+    if (!lobby?.absent) return [];
+    const back: { account: string | null; ref: string; amount: number }[] = [];
+    for (const [p, since] of Object.entries(lobby.absent)) {
+      const player = Number(p);
+      const token = Object.keys(this.data.tokens).find((t) => this.data.tokens[t] === player);
+      if (token !== undefined && connected.includes(token)) { delete lobby.absent[player]; continue; }
+      if (now - since < graceMs) continue;
+      delete lobby.absent[player];
+      const refund = token === undefined ? null : this.leaveLobby(token);
+      if (refund) back.push(refund);
+    }
+    return back;
+  }
+
+  /** When the next held place may be freed, or null if none is held. */
+  nextLobbySweepAt(graceMs: number): number | null {
+    const absent = this.data.lobby?.absent;
+    const times = absent ? Object.values(absent) : [];
+    return times.length ? Math.min(...times) + graceMs : null;
   }
 
   /** What the room shows everyone about its bet. */

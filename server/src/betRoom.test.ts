@@ -113,3 +113,22 @@ describe('A room with a bet', () => {
     expect(room.refundAll()).toEqual([]);
   });
 });
+
+describe('A waiting player who drops out of a bet room', () => {
+  it('keeps the place for a while, and loses it (with a refund) after the grace', () => {
+    const room = betRoom(2, 100);
+    const a = room.join(undefined, 'Host');
+    if (!a.ok) throw new Error('join failed');
+    room.recordStake(a.token, 'acct-0');
+    expect(room.markLobbyAbsent(a.token, 1000)).toBe(true);
+    // Back before the grace ends: the place is still theirs, nothing is refunded.
+    expect(room.sweepLobbyAbsent(2000, 5000, [])).toEqual([]);
+    const again = room.join(a.token, 'Host');
+    expect(again.ok && again.token).toBe(a.token);
+    // Gone for good: after the grace the place is freed and the stake comes back.
+    room.markLobbyAbsent(a.token, 1000);
+    const back = room.sweepLobbyAbsent(7000, 5000, []);
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ account: 'acct-0', amount: 100 });
+  });
+});

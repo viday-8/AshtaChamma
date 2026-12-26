@@ -806,4 +806,6 @@ export const HI: Record<string, string> = {
   'one level per 50 XP': 'हर 50 XP पर एक स्तर',
   '{n} players have XP': '{n} खिलाड़ियों के पास XP है',
   'Nobody has earned XP yet. XP comes from online games between signed-in players.': 'अभी किसी ने XP नहीं कमाया। XP साइन-इन खिलाड़ियों के ऑनलाइन खेलों से आता है।',
+  'Room already running': 'कमरा पहले से चल रहा है',
+  'You already have a place in this room. Continue to rejoin it.': 'इस कमरे में आपकी जगह पहले से है। फिर से जुड़ने के लिए जारी रखें।',
 };

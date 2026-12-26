@@ -742,24 +742,26 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   /** Kills by the same player in one turn, in a row: 1 is "Kill", 2 is "Double kill", and so on. */
   const streakRef = useRef<{ seat: number; turn: number; count: number } | null>(null);
   const killIdRef = useRef(0);
+  // Driven by the state being SHOWN (not the newest one from the server): while the seeds are still in the air the board shows the
+  // earlier state, and a kill must wait for the killer's coin to walk to the cell like everything else on the board.
   useEffect(() => {
-    if (!liveState) return;
+    if (!state) return;
     const prev = prevSnapRef.current;
-    prevSnapRef.current = { captures: liveState.captures, coins: liveState.coins, kills: liveState.kills, revengeReady: liveState.revengeReady };
+    prevSnapRef.current = { captures: state.captures, coins: state.coins, kills: state.kills, revengeReady: state.revengeReady };
     if (!prev) return;
-    const killer = liveState.captures.findIndex((n, i) => n > (prev.captures[i] ?? 0));
+    const killer = state.captures.findIndex((n, i) => n > (prev.captures[i] ?? 0));
     if (killer < 0) return;
     const victim = prev.coins.find((c) => {
-      const now = liveState.coins.find((x) => x.id === c.id);
+      const now = state.coins.find((x) => x.id === c.id);
       return c.state === 'ON_BOARD' && now?.state === 'HOME' && c.seat !== killer;
     });
     if (!victim) return;
     const last = streakRef.current;
-    const count = last && last.seat === killer && last.turn === liveState.turnNumber ? last.count + 1 : 1;
-    streakRef.current = { seat: killer, turn: liveState.turnNumber, count };
+    const count = last && last.seat === killer && last.turn === state.turnNumber ? last.count + 1 : 1;
+    streakRef.current = { seat: killer, turn: state.turnNumber, count };
     killIdRef.current += 1;
     setKill({ id: killIdRef.current, seat: killer, streak: count, revenge: isRevengeKill(prev.revengeReady ?? prev.kills, killer, victim.seat), victim, stage: 'waiting', x: 0, y: 0 });
-  }, [liveState]);
+  }, [state]);
 
   // The killer's coin has arrived (no coin is walking): the word pops up on the cell.
   useEffect(() => {
@@ -790,7 +792,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const [celebrations, setCelebrations] = useState<{ key: number; seat: number; count: number }[]>([]);
   // The result card waits for the last coin to stop moving (and any kill or centre celebration), then a short beat.
   const [overReady, setOverReady] = useState(false);
-  const isOver = liveState?.phase === 'GAME_OVER';
+  const isOver = state?.phase === 'GAME_OVER';
   useEffect(() => {
     if (!isOver) { setOverReady(false); return; }
     if (anim || kill || celebrations.length > 0) { setOverReady(false); return; }
@@ -801,19 +803,19 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const finishedIdsRef = useRef<Set<string> | null>(null);
   const celebrateKeyRef = useRef(0);
   useEffect(() => {
-    if (!liveState) return;
-    const finished = new Set(liveState.coins.filter((c) => c.state === 'FINISHED').map((c) => c.id));
+    if (!state) return;
+    const finished = new Set(state.coins.filter((c) => c.state === 'FINISHED').map((c) => c.id));
     const before = finishedIdsRef.current;
     finishedIdsRef.current = finished;
     if (!before) return;
-    const arrived = liveState.coins.filter((c) => finished.has(c.id) && !before.has(c.id));
+    const arrived = state.coins.filter((c) => finished.has(c.id) && !before.has(c.id));
     if (arrived.length === 0) return;
     const entries = arrived.map((c) => {
       celebrateKeyRef.current += 1;
-      return { key: celebrateKeyRef.current, seat: c.seat, count: finishedBySeat(liveState, c.seat) };
+      return { key: celebrateKeyRef.current, seat: c.seat, count: finishedBySeat(state, c.seat) };
     });
     setCentreQueue((q) => [...q, ...entries]);
-  }, [liveState]);
+  }, [state]);
   useEffect(() => {
     if (anim || centreQueue.length === 0) return;
     setCelebrations((list) => [...list, ...centreQueue]);

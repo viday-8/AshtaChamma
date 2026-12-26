@@ -442,14 +442,23 @@ export default function App() {
   // The name goes with it (the player's own name, or the guest's), so a seat that was freed while the page was away is taken again
   // under the right name. A signed-in player waits a moment for their account to load.
   const rejoined = useRef(false);
+  const [linkResume, setLinkResume] = useState<string | null>(null);
+  const ownName = () => (session ? chosenDisplayName(account) || account?.displayName || 'Player' : guestName());
   useEffect(() => {
     if (rejoined.current) return;
     const code = roomFromUrl();
     if (!code || !recallRoomToken(code)) { rejoined.current = true; return; }
+    // Opened from a link on a device that already holds a place in that room (the host who closed the browser, say): ask first.
+    // A page reload just carries on.
+    const navType = (performance.getEntriesByType?.('navigation')?.[0] as PerformanceNavigationTiming | undefined)?.type;
+    if (navType !== 'reload' && navType !== 'back_forward') {
+      rejoined.current = true;
+      setLinkResume(code);
+      return;
+    }
     if (session && !account) return;
     rejoined.current = true;
-    const name = session ? chosenDisplayName(account) || account?.displayName || 'Player' : guestName();
-    void joinOnline(code, name);
+    void joinOnline(code, ownName());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, account]);
 
@@ -489,6 +498,24 @@ export default function App() {
       <DoomsdayFx />
       <FeedbackHost />
       <ToastHost />
+      {linkResume && !gate && (
+        <ConfirmDialog
+          title="Room already running"
+          message="You already have a place in this room. Continue to rejoin it."
+          confirmLabel="Continue"
+          cancelLabel="Not now"
+          onConfirm={() => {
+            const code = linkResume;
+            setLinkResume(null);
+            void joinOnline(code, ownName());
+          }}
+          onCancel={() => {
+            setLinkResume(null);
+            window.history.replaceState(null, '', '/');
+            setScreen({ name: 'home' });
+          }}
+        />
+      )}
       {resumeRoom && screen.name === 'home' && !gate && (
         <ConfirmDialog
           title="Continue your game?"

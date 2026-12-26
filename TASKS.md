@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.5.0 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.5.1 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1009,3 +1009,8 @@ keep two players out of the same room). Friends' status is visible to friends on
 - **Manual test:** (1) Open the game while a newer version is deployed: the card looks tidy on a phone and a laptop; the x hides it. (2) As a
   guest: Play online, Create a room shows "Sign in to create a room"; joining with a code still works. (3) Log in as the admin, Analytics,
   Players: the Levels and top players card and each player's level and XP.
+
+#### [~] 8.30 Host rejoin prompt; kill and celebration wait for the coin to arrive (v0.5.1)
+- A waiting player who drops out of a bet room keeps the place for 10 minutes (stake refunded only after that, or at once if they leave on purpose). Opening a link to a room you already hold a place in asks "Room already running — Continue?" instead of joining as a new player.
+- The kill, the centre celebration and the result card now follow the state the board is showing, so they wait for the moving coin to arrive (and for the seeds to land).
+- Manual test: (1) host creates a bet room, a friend joins, host closes the browser, reopens the link: prompt appears, Continue returns him as host, the game has not started. (2) Play a game: the kill word appears only after your coin lands on the victim; the centre celebration only after the coin reaches the centre.

@@ -7,6 +7,8 @@ import { cleanChatText, cleanTyping, cleanVoice } from '../../src/net/chat';
 const BOT_DELAY_MS = 0;
 /** How long the game waits for a player who left before it plays their turn (ms). */
 const ABSENT_GRACE_MS = 8000;
+/** A waiting player whose connection dropped keeps their place this long (a closed browser, a lost signal) before it is freed. */
+const LOBBY_HOLD_MS = 10 * 60 * 1000;
 const STORAGE_KEY = 'room';
 /** Minimum time between chat messages from one player (ms). */
 const CHAT_MIN_GAP_MS = 400;
@@ -133,7 +135,9 @@ export class GameRoom {
   private async save(): Promise<void> {
     if (!this.room) return;
     await this.ctx.storage.put(STORAGE_KEY, this.room.snapshot());
-    await this.ctx.storage.setAlarm(this.room.expiryAt());
+    // The alarm also wakes the room when a held lobby place is due to be freed.
+    const sweep = this.room.nextLobbySweepAt(LOBBY_HOLD_MS);
+    await this.ctx.storage.setAlarm(sweep === null ? this.room.expiryAt() : Math.min(this.room.expiryAt(), sweep));
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -418,11 +422,17 @@ export class GameRoom {
   private async afterLeave(token?: string): Promise<void> {
     const room = await this.load();
     if (!room) return;
-    // Left the lobby of a bet room before the game began (and has not come back on another connection): the place is freed and the stake given back.
+    // Left the lobby of a bet room before the game began (and has not come back on another connection):
+    //  - on purpose (Home, Leave room): the place is freed at once and the stake given back;
+    //  - the connection just dropped (a closed browser): the place is held for a while, so they can come back to it.
     if (token !== undefined && !this.connectedTokens().includes(token)) {
-      const back = room.leaveLobby(token);
-      if (back) {
-        await this.refund(back.account, back.ref, back.amount);
+      if (this.leftOnPurpose.has(token)) {
+        const back = room.leaveLobby(token);
+        if (back) {
+          await this.refund(back.account, back.ref, back.amount);
+          await this.save();
+        }
+      } else if (room.markLobbyAbsent(token, Date.now())) {
         await this.save();
       }
     }
@@ -494,10 +504,19 @@ export class GameRoom {
   }
 
   async alarm(): Promise<void> {
-    // Not yet time (the room was active since the alarm was set): wait again.
     const room = await this.load();
+    // Places held for waiting players who never came back are freed now (their stakes given back).
+    if (room) {
+      const freed = room.sweepLobbyAbsent(Date.now(), LOBBY_HOLD_MS, this.connectedTokens());
+      for (const back of freed) await this.refund(back.account, back.ref, back.amount);
+      if (freed.length > 0) {
+        await this.save();
+        this.broadcast();
+      }
+    }
+    // Not yet time (the room was active since the alarm was set): wait again.
     if (room && Date.now() < room.expiryAt()) {
-      await this.ctx.storage.setAlarm(room.expiryAt());
+      await this.save();
       return;
     }
     // Idle room: tell the players, then delete its state and close connections.
