@@ -13,6 +13,8 @@ import { InviteFriendsDialog } from '../Friends';
 import { useWakeLock } from '../wakeLock';
 import { loadSettings } from '../../persist/store';
 import { useSession } from '../../admin/session';
+import { chosenDisplayName, useAccount } from '../../account/account';
+import { guestName } from '../../account/guest';
 import { GUEST_COINS, MIN_BET, WELCOME_COINS, betProblem, type BetView } from '../../net/coins';
 import { API_BASE } from '../../net/apiBase';
 import { tError } from '../../i18n/logText';
@@ -61,7 +63,14 @@ function useRoomBet(code: string | null): { bet: BetView | null } | null {
 export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', onCreate, onJoin, onBack, onSignIn }: OnlineEntryProps) {
   const [step, setStep] = useState<EntryStep>(initialCode ? 'join' : 'choose');
   const [code, setCode] = useState((initialCode ?? '').toUpperCase());
-  const [name, setName] = useState(defaultName);
+  const session = useSession();
+  const account = useAccount();
+  // Creating a room needs no name: a signed-in player is known by their own name, a guest by their random one.
+  // Only someone joining from a link or a code is asked, with that name already filled in.
+  const autoName = cleanPlayerName(
+    session ? chosenDisplayName(account) || account?.displayName || account?.loginName || 'Player' : guestName(),
+  ) || 'Player';
+  const [name, setName] = useState(defaultName || autoName);
   const cleanName = cleanPlayerName(name);
   const cleanCode = code.replace(/[^A-Z2-9]/g, '');
   const [setup, setSetup] = useState<OnlineSetup | null>(null);
@@ -159,7 +168,8 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
               busy={busy}
               onContinue={(chosen) => {
                 setSetup(chosen);
-                setStep(mode === 'standard' ? 'bet' : 'create');
+                if (mode === 'standard') setStep('bet');
+                else onCreate(chosen, autoName, undefined);
               }}
             />
           </>
@@ -171,7 +181,7 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
             className="online-form bet-form"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!betMessage) setStep('create');
+              if (!betMessage && setup) onCreate(setup, autoName, bet);
             }}
           >
             <h1 id="online-title">{t('Set the bet')}</h1>

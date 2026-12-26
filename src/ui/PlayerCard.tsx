@@ -76,7 +76,7 @@ export function PlayerCard({ username, roomId, anchor, onClose }: { username: st
         {card === 'gone' && <p role="alert">{t('This player is not available.')}</p>}
         {card && card !== 'gone' && (
           <>
-            <h2 id="pcard-title">{card.displayName} <small>@{card.username}</small></h2>
+            <h2 id="pcard-title">{card.displayName} {!/^u_[a-f0-9]{24}$/.test(card.username) && <small>@{card.username}</small>}</h2>
             <p className="pcard-level"><span className="level-badge">{t('Level {n}', { n: levelOf(card.xp ?? 0) })}</span></p>
             <dl className="pcard-stats">
               <div><dt><CoinIcon size={16} /> {t('Coins')}</dt><dd>{coinText(card.coins)}</dd></div>
@@ -86,7 +86,7 @@ export function PlayerCard({ username, roomId, anchor, onClose }: { username: st
 
             {step === 'card' && (
               <div className="friend-actions pcard-actions">
-                {!card.blocked && card.relation === 'none' && <button type="button" className="btn-primary" disabled={busy} onClick={() => void run(() => requestFriend(card.username), t('Request sent to {who}.', { who: card.username }))}>{t('Add friend')}</button>}
+                {!card.blocked && card.relation === 'none' && !/^u_[a-f0-9]{24}$/.test(card.username) && <button type="button" className="btn-primary" disabled={busy} onClick={() => void run(() => requestFriend(card.username), t('Request sent to {who}.', { who: card.username }))}>{t('Add friend')}</button>}
                 {!card.blocked && card.relation === 'received' && <button type="button" className="btn-primary" disabled={busy} onClick={() => void run(() => answerFriend(card.username, true), t('You and {who} are friends.', { who: card.username }))}>{t('Accept request')}</button>}
                 {card.relation === 'sent' && <span className="friend-state">{t('Requested')}</span>}
                 {card.relation === 'friend' && <span className="friend-state">{t('Friends')}</span>}

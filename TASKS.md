@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.3.2 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.4.0 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -946,3 +946,15 @@ keep two players out of the same room). Friends' status is visible to friends on
   per player. Games against bots (one person) are unchanged: all numbers stay upright.
 - **Manual test:** Pass and play with 4 people: each player's coins show their numbers facing that player; the Throw button and the
   throw numbers appear beside the thrower's home, turned to face them, as for Player 1 at the bottom.
+
+#### [~] 8.24 XP and profile card for every signed-in player; no name step when creating a room (v0.4.0)
+- **Cause found:** the room only counted a player as signed in if they had a username. A player who signed in with Google has none,
+  so the room treated them as a guest: no XP, no XP bubble, no result-card XP, and no profile card on their name. The room now knows
+  every signed-in player by account id when there is no username. The profile card also opens for them (it shows stats, not the
+  Add friend button, which needs a username).
+- **Creating a room:** there is no name step. A signed-in player plays under their account name, a guest under their random name
+  (like "Tiger 482"). Someone joining with a link or code still sees the name box, filled in, and can change it.
+- **Manual test:** (1) sign in with Google on two devices, create a room on one and join with the other: float "+N XP" at the names
+  during play, XP next to each name on the result card, your level bar at the bottom, and tapping the opponent's name opens the card.
+  (2) Online, Create a room: after the number of players (and the bet) you land in the lobby straight away, with no name page.
+  (3) Open a room link as a guest: you are asked for a name, with a random one filled in.

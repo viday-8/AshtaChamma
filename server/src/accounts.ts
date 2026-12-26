@@ -508,7 +508,8 @@ export class Accounts {
     // The room server asks who an account is (their public username), and reports a finished game.
     if (op === 'who' && id) {
       const row = this.store.byId(id);
-      return Response.json({ username: row?.role === 'user' ? row.username : null });
+      // A Google account has no username (""): it is still a signed-in player, who earns XP and can be looked at by id.
+      return Response.json({ username: row?.role === 'user' ? (row.username ?? '') : null });
     }
     if (op === 'f:gameDone' && Array.isArray(body?.players)) {
       const list = (body.players as { account?: unknown; won?: unknown; xp?: unknown }[]).flatMap((p) => (typeof p.account === 'string' && /^u_[a-f0-9]{24}$/.test(p.account) ? [{ account: p.account, won: p.won === true, xp: Number(p.xp) || 0 }] : []));

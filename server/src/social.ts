@@ -136,7 +136,8 @@ export interface SocialCtx {
 
 function playerId(c: SocialCtx, username: unknown): string | null {
   const name = typeof username === 'string' ? username.trim().toLowerCase() : '';
-  const row = name ? c.accounts.byUsername(name) : null;
+  // A player without a username (Google sign-in) is named by account id.
+  const row = name ? (/^u_[a-f0-9]{24}$/.test(name) ? c.accounts.byId(name) : c.accounts.byUsername(name)) : null;
   return row && row.role === 'user' ? row.id : null;
 }
 
@@ -187,7 +188,7 @@ export function profileCard(c: SocialCtx, me: string, username: unknown): Done<{
   return {
     ok: true,
     card: {
-      username: row.username!,
+      username: row.username ?? row.id,
       displayName: row.displayName,
       coins: c.coins(other),
       played: stats.played,
