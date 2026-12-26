@@ -785,4 +785,6 @@ export const HI: Record<string, string> = {
   'Bet: {n} coins each. As a guest you play for fun: no stake, no prize, no XP.': 'दाँव: हर एक का {n} सिक्के। मेहमान के रूप में आप मज़े के लिए खेलते हैं: न दाँव, न इनाम, न XP।',
   'A new version (V{v}) is available. Reload to get it.': 'नया संस्करण (V{v}) उपलब्ध है। पाने के लिए रीलोड करें।',
   'Reload': 'रीलोड',
+  '{name}\'s throws {list} cannot all be used, so the whole turn is cancelled.': '{name} के थ्रो {list} सब इस्तेमाल नहीं हो सकते, इसलिए पूरी बारी रद्द हुई।',
+  'Sign in to play with your account name': 'अपने खाते के नाम से खेलने के लिए साइन इन करें',
 };

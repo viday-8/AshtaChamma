@@ -384,12 +384,14 @@ export class GameRoom {
       }
       this.voiceAt.set(ws, now);
       room.touch(now);
-      await this.save();
-      // Relayed to every joined player. Nothing is saved.
+      // Relayed at once to the other players first, then back to the sender (who only shows it). Nothing of the audio is saved,
+      // and the room's activity time is saved after the relay, so the note is not held up by a storage write.
       const event: ServerMessage = { type: 'chat', seat: who.seat, name: who.name, text: '', voice: note };
       for (const [socket, token] of this.sessions) {
-        if (token !== undefined) this.send(socket, event);
+        if (token !== undefined && socket !== ws) this.send(socket, event);
       }
+      this.send(ws, event);
+      await this.save();
       return;
     }
 

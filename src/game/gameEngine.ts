@@ -211,9 +211,17 @@ function resolveThrow(
   // A power number gives another throw only if it can be used somewhere (now, or after using the other queued numbers).
   // A number nothing can use is cancelled below, and gives no bonus throw.
   const usable = legalMovesFor(next, action.seat, thrown.value).length > 0 || couldRevive(next, thrown.value);
-  if (usable && grantsExtraTurn(thrown.value, state.config.extraTurnPolicy)) {
+  // No extra throw once the queued numbers can already bring this player's last coins home: any number thrown after that
+  // could not be used anywhere.
+  if (usable && grantsExtraTurn(thrown.value, state.config.extraTurnPolicy) && !queueCanFinish(next, action.seat)) {
     next = addLog(next, `${seat.name} throws again.`, seat.seat, RULE_OF.throwAgain);
     return ok({ ...next, phase: 'AWAIT_THROW', rolling: true, killThrow: false });
+  }
+  // The throwing is over. If the queued numbers cannot ALL be used by any order of moves, the whole turn is cancelled:
+  // nothing moves, and play passes to the next player.
+  if (next.pending.length >= 2 && !queueFullyUsable(next, action.seat)) {
+    next = addLog(next, `${seat.name}'s throws ${next.pending.join(', ')} cannot all be used, so the whole turn is cancelled.`, seat.seat, RULE_OF.move);
+    return ok(endTurn({ ...next, pending: [], rolling: false, owed: false }));
   }
   return ok(advance({ ...next, rolling: false }));
 }
@@ -258,6 +266,54 @@ function couldRevive(state: GameState, value: number): boolean {
       for (const move of legalMovesFor(s, seat, other)) {
         const after = applyMove(s, { ...move, value: other });
         if (after.phase === 'GAME_OVER' || visit(after)) return true;
+      }
+    }
+    return false;
+  };
+  return visit(state);
+}
+
+/**
+ * True when the numbers waiting in the queue can be played, in some order, so that every coin of `seat` ends in the centre.
+ * Then another throw is pointless (it could not be used). The search is bounded; if it gets too big it says no, so a throw
+ * is never taken away by mistake.
+ */
+function queueCanFinish(state: GameState, seat: number): boolean {
+  let budget = 1200;
+  const seen = new Set<string>();
+  const done = (s: GameState) => s.coins.filter((c) => c.seat === seat).every((c) => c.state === 'FINISHED');
+  const visit = (s: GameState): boolean => {
+    if (done(s)) return true;
+    if (budget-- <= 0 || s.pending.length === 0) return false;
+    const key = `${s.coins.map((c) => `${c.state[0]}${c.pathIndex}`).join(',')}|${[...s.pending].sort((a, b) => a - b).join(',')}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    for (const value of new Set(s.pending)) {
+      for (const move of legalMovesFor(s, seat, value)) {
+        if (visit(applyMove(s, { ...move, value }))) return true;
+      }
+    }
+    return false;
+  };
+  return visit(state);
+}
+
+/**
+ * True when every queued number can be used: some order of legal moves plays them all. If it gets too big to search it says
+ * yes, so a turn is never cancelled by mistake.
+ */
+function queueFullyUsable(state: GameState, seat: number): boolean {
+  let budget = 1500;
+  const seen = new Set<string>();
+  const visit = (s: GameState): boolean => {
+    if (s.pending.length === 0 || s.phase === 'GAME_OVER') return true;
+    if (budget-- <= 0) return true;
+    const key = `${s.coins.map((c) => `${c.state[0]}${c.pathIndex}`).join(',')}|${[...s.pending].sort((a, b) => a - b).join(',')}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    for (const value of new Set(s.pending)) {
+      for (const move of legalMovesFor(s, seat, value)) {
+        if (visit(applyMove(s, { ...move, value }))) return true;
       }
     }
     return false;

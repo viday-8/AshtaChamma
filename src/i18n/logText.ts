@@ -17,6 +17,7 @@ const PATTERNS: Pattern[] = [
   { match: /^(.+) threw (\d+) \((power|normal|unknown)\)\.$/, text: (m) => t('{name} threw {n} ({kind}).', { name: m[1], n: m[2], kind: t(m[3]) }) },
   { match: /^(.+) throws again\.$/, text: (m) => t('{name} throws again.', { name: m[1] }) },
   { match: /^(.+) draws all (\d+) coins with 5 and 11\.$/, text: (m) => t('{name} draws all {n} coins with 5 and 11.', { name: m[1], n: m[2] }) },
+  { match: /^(.+)'s throws ([\d, ]+) cannot all be used, so the whole turn is cancelled\.$/, text: (m) => t("{name}'s throws {list} cannot all be used, so the whole turn is cancelled.", { name: m[1], list: m[2] }) },
   { match: /^(.+)'s (\d+) has no move, so it is cancelled\.$/, text: (m) => t("{name}'s {n} has no move, so it is cancelled.", { name: m[1], n: m[2] }) },
   { match: /^(.+) has no legal move with (.+)\.$/, text: (m) => t('{name} has no legal move with {list}.', { name: m[1], list: m[2] }) },
   { match: /^(.+) killed (.+)'s coin (\d+)\. It goes home\.$/, text: (m) => t("{name} killed {victim}'s coin {n}. It goes home.", { name: m[1], victim: m[2], n: m[3] }) },

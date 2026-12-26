@@ -544,7 +544,7 @@ export class Accounts {
       if (id === 'admin' && op === 'f:request') { const r = adminAddFriend(c, body?.username, now); return Response.json(r, { status: r.ok ? 200 : 400 }); }
       if (id === 'admin' && op === 'f:remove') { const row = this.store.byUsername(typeof body?.username === 'string' ? body.username.trim().toLowerCase() : ''); if (row) this.friends.deleteLink('admin', row.id); return Response.json({ ok: true }); }
       // The admin is not a player: only the list, search, adding friends and sending coins. Everything else here is for players.
-      if (id === 'admin' && op !== 'f:search' && op !== 'f:send') return Response.json({ error: 'Not for the admin account.' }, { status: 400 });
+      if (id === 'admin' && op !== 'f:search' && op !== 'f:send' && op !== 'f:profile') return Response.json({ error: 'Not for the admin account.' }, { status: 400 });
       const ref = typeof body?.ref === 'string' ? body.ref.slice(0, 80) : crypto.randomUUID();
       const answer = body?.accept === true;
       const reply = (r: { ok: boolean }) => Response.json(r, { status: r.ok ? 200 : 400 });

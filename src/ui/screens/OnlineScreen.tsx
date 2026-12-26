@@ -44,6 +44,9 @@ export interface OnlineEntryProps {
 const CODE_LENGTH = 6;
 
 /** The bet of a room, asked from the server once a full code is typed. */
+/** The room a guest was about to join when they chose to sign in: after signing in they come back to it. */
+export const PENDING_ROOM = 'chintapikkala.pendingRoom';
+
 function useRoomBet(code: string | null): { bet: BetView | null } | null {
   const [info, setInfo] = useState<{ code: string; bet: BetView | null } | null>(null);
   useEffect(() => {
@@ -71,6 +74,8 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
     session ? chosenDisplayName(account) || account?.displayName || account?.loginName || 'Player' : guestName(),
   ) || 'Player';
   const [name, setName] = useState(defaultName || autoName);
+  const autoTried = useRef(false);
+  const [autoFailed, setAutoFailed] = useState(false);
   const cleanName = cleanPlayerName(name);
   const cleanCode = code.replace(/[^A-Z2-9]/g, '');
   const [setup, setSetup] = useState<OnlineSetup | null>(null);
@@ -89,6 +94,22 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
         return { text: t('Bet: {n} coins each. Pot so far: {p}.', { n: b.stake, p: b.pot }), blocked: false };
       })()
     : null;
+
+  // Opened from a link as a signed-in player: no name to type. Join with the account name as soon as the room's details are known.
+  // (Only if something goes wrong does the name form appear.)
+  const autoJoining = step === 'join' && !!initialCode && !!session && !autoFailed;
+  useEffect(() => {
+    if (!autoJoining || autoTried.current || busy || !account || !roomBet || joinNote?.blocked) return;
+    autoTried.current = true;
+    onJoin(cleanCode, autoName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoJoining, busy, account, roomBet, joinNote?.blocked]);
+  useEffect(() => {
+    if (autoTried.current && error && !busy) setAutoFailed(true);
+  }, [error, busy]);
+  useEffect(() => {
+    if (autoJoining && joinNote?.blocked) setAutoFailed(true); // show why (a guest room, or not enough coins)
+  }, [autoJoining, joinNote?.blocked]);
 
   const back = () => {
     if (step === 'choose') onBack();
@@ -212,7 +233,14 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
           </form>
         )}
 
-        {(step === 'create' || step === 'join') && (
+        {autoJoining && (
+          <div className="online-form" role="status">
+            <h1 id="online-title">{t('Join {code}', { code: cleanCode })}</h1>
+            <p className="online-lede">{t('Connecting…')}</p>
+          </div>
+        )}
+
+        {(step === 'create' || (step === 'join' && !autoJoining)) && (
           <form
             className="online-form"
             onSubmit={(e) => {
@@ -230,6 +258,11 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
             {step === 'join' && joinNote && <p className={`bet-summary${joinNote.blocked ? ' is-blocked' : ''}`}><CoinIcon size={16} /> {joinNote.text}</p>}
             {step === 'join' && joinNote?.needCoins && <button type="button" className="btn-secondary" onClick={() => setCoinsOpen(true)}>{t('Get more coins')}</button>}
             {step === 'join' && joinNote?.needAccount && onSignIn && <button type="button" className="btn-secondary" onClick={onSignIn}>{t('Create an account: get {n} coins', { n: WELCOME_COINS })}</button>}
+            {step === 'join' && !session && onSignIn && (
+              <button type="button" className="btn-secondary" onClick={() => { try { window.sessionStorage.setItem(PENDING_ROOM, cleanCode); } catch { /* private mode: they just join as a guest */ } onSignIn(); }}>
+                {t('Sign in to play with your account name')}
+              </button>
+            )}
             <input
               className="online-name-input"
               aria-label={t('Your name')}

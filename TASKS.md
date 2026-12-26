@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.4.0 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.4.3 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -958,3 +958,31 @@ keep two players out of the same room). Friends' status is visible to friends on
   during play, XP next to each name on the result card, your level bar at the bottom, and tapping the opponent's name opens the card.
   (2) Online, Create a room: after the number of players (and the bet) you land in the lobby straight away, with no name page.
   (3) Open a room link as a guest: you are asked for a name, with a random one filled in.
+
+#### [~] 8.25 Owner no longer logged out by a profile tap; no pointless last throws (v0.4.1)
+- **Profile tap:** when the owner (admin) account tapped a player's name, the server answered 401 and the page treated it as a
+  logged-out session ("Please sign in again"). The owner can now open the profile card (stats; friend add works), and a signed-in
+  owner on a player-only page gets 403, which never logs anyone out.
+- **Last throws:** a power number gives an extra throw only if some order of the queued numbers does not already bring the player's last
+  coins into the centre. E.g. one coin 16 boxes away: 11 then 5 finish it, so after the 5 there is no further throw.
+- **Manual test:** as the admin, join an online game and tap the opponent's name: the card opens, you stay signed in. Play a game down
+  to one coin 16 boxes from the centre (use the test throws): 11 gives another throw, then 5 ends the throwing and the coin walks home.
+
+#### [~] 8.26 A turn whose numbers cannot all be used is cancelled (v0.4.2)
+- When the throwing ends (after power numbers), the game checks all your coins: can some order of moves use EVERY queued number? If
+  yes, play goes on as usual. If not (a number would be left over whatever you do), the whole turn is cancelled: no coin moves and the
+  next player throws. The log says "<name>'s throws 5, 4 cannot all be used, so the whole turn is cancelled."
+- Together with 8.25: a power number gives an extra throw only if the queued numbers do not already finish all your coins.
+- **Manual test:** (test throws on) a player whose last coin is 8 boxes from the centre: throw 5 (throws again), then 4: nothing
+  moves and it is the next player's turn. With 5 then 3 instead, both are played and the coin finishes.
+
+#### [~] 8.27 Opening a room link or reloading: no name page when signed in; lighter checks (v0.4.3)
+- **Signed in:** opening a room link (or reloading in a room) joins at once under your account name: no name box. If the room is a
+  guest room, or you lack the coins, the form shows why. **Guest:** the form shows a random name already filled in, plus **Sign in to
+  play with your account name**; after signing in you come back to that room and join with your account name.
+- **Reload in a lobby:** a seat freed while the page was away is taken again under your own name (it used to come back as "Player 2").
+- **Lighter:** the "can every number be used" checks search fewer positions before giving up (they never cancel a turn on a guess), and
+  a voice message is passed on to the other players before the room saves its activity time, so it arrives sooner.
+- **Manual test:** (1) Signed in, open a room link in a new tab: you land in the lobby with your account name, no name box. (2) Reload in
+  the lobby: still your name. (3) As a guest open a link: random name filled in; tap Sign in, sign in: you join that room. (4) Send a
+  voice message: it still arrives and plays for the others.

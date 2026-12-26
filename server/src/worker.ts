@@ -494,9 +494,13 @@ export default {
     const friendRoute = friendRoutes[url.pathname];
     if (friendRoute && request.method === friendRoute.method) {
       // Players use all of these; the admin can only search and send coins (to any username, no friendship needed).
-      const adminOnly = friendRoute.op === 'f:search' || friendRoute.op === 'f:send' || friendRoute.op === 'f:list' || friendRoute.op === 'f:request' || friendRoute.op === 'f:remove';
+      const adminOnly = friendRoute.op === 'f:search' || friendRoute.op === 'f:send' || friendRoute.op === 'f:list' || friendRoute.op === 'f:request' || friendRoute.op === 'f:remove' || friendRoute.op === 'f:profile';
       const me = (await playerOf()) ?? (adminOnly && (await ownerSignedIn()) ? 'admin' : null);
-      if (!me) return json({ error: 'Sign in with a player account to use friends.' }, 401);
+      if (!me) {
+        // A signed-in owner on a page that needs a player account is not "signed out": 403, so the page keeps the login.
+        if (await ownerSignedIn()) return json({ error: 'This needs a player account.' }, 403);
+        return json({ error: 'Sign in with a player account to use friends.' }, 401);
+      }
       const text = friendRoute.method === 'POST' ? await readBody() : '{}';
       if (text === null) return json({ error: 'Too large.' }, 413);
       const parsed = (() => { try { return JSON.parse(text || '{}') as Record<string, unknown>; } catch { return {}; } })();

@@ -785,4 +785,6 @@ export const TE: Record<string, string> = {
   'Bet: {n} coins each. As a guest you play for fun: no stake, no prize, no XP.': 'పందెం: ఒక్కొక్కరికి {n} నాణేలు. అతిథిగా మీరు సరదాగా ఆడతారు: పందెం లేదు, బహుమతి లేదు, XP లేదు.',
   'A new version (V{v}) is available. Reload to get it.': 'కొత్త వెర్షన్ (V{v}) అందుబాటులో ఉంది. పొందడానికి రీలోడ్ చేయండి.',
   'Reload': 'రీలోడ్',
+  '{name}\'s throws {list} cannot all be used, so the whole turn is cancelled.': '{name} యొక్క త్రోలు {list} అన్నీ వాడలేము, కాబట్టి మొత్తం వంతు రద్దయింది.',
+  'Sign in to play with your account name': 'మీ ఖాతా పేరుతో ఆడటానికి సైన్ ఇన్ చేయండి',
 };

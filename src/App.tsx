@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { NEEDS_GAME, pathFor, routeName, type RouteName } from './routes';
 import { GameScreen } from './ui/screens/GameScreen';
 import { SetupScreen } from './ui/screens/SetupScreen';
-import { OnlineEntry, OnlineLobby } from './ui/screens/OnlineScreen';
+import { guestName } from './account/guest';
+import { OnlineEntry, OnlineLobby, PENDING_ROOM } from './ui/screens/OnlineScreen';
 import { LocalTeamSetup } from './ui/screens/TeamBoard';
 import type { TeamLayout } from './game/teamLayout';
 import { BoardPreviewScreen, HistoryScreen, HomeScreen, RulesScreen, SettingsPopup, SettingsScreen } from './ui/screens/InfoScreens';
@@ -438,12 +439,19 @@ export default function App() {
   }, []);
 
   // Opened from an invite link on a device that already has a seat in that room: rejoin it straight away.
+  // The name goes with it (the player's own name, or the guest's), so a seat that was freed while the page was away is taken again
+  // under the right name. A signed-in player waits a moment for their account to load.
+  const rejoined = useRef(false);
   useEffect(() => {
+    if (rejoined.current) return;
     const code = roomFromUrl();
-    if (code && recallRoomToken(code)) void joinOnline(code, '');
-    // Runs once, on load.
+    if (!code || !recallRoomToken(code)) { rejoined.current = true; return; }
+    if (session && !account) return;
+    rejoined.current = true;
+    const name = session ? chosenDisplayName(account) || account?.displayName || 'Player' : guestName();
+    void joinOnline(code, name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [session, account]);
 
   if (devCrash) throw new Error('Deliberate test crash (developer tools)');
 
@@ -642,7 +650,17 @@ export default function App() {
     case 'settings':
       return <SettingsScreen onBack={home} devItems={devItems} />;
     case 'login':
-      return <SignInScreen onBack={home} onDone={(a) => navigate({ name: a.displayName === 'Player' ? 'profile' : 'home' })} />;
+      return <SignInScreen onBack={home} onDone={(a) => {
+        // A guest who chose "Sign in" on a room link goes back to that room and joins with their account name.
+        let pending: string | null = null;
+        try { pending = window.sessionStorage.getItem(PENDING_ROOM); window.sessionStorage.removeItem(PENDING_ROOM); } catch { /* ignore */ }
+        if (pending) {
+          window.history.replaceState(null, '', `/?room=${pending}`);
+          setScreen({ name: 'online' });
+          return;
+        }
+        navigate({ name: a.displayName === 'Player' ? 'profile' : 'home' });
+      }} />;
     case 'admin':
       return <AdminDashboard onBack={home} />;
     case 'reactions':
