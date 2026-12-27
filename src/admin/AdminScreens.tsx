@@ -677,7 +677,7 @@ export function Leaderboard({ players }: { players: PlayerSummary[] }) {
               {top.map((p, i) => (
                 <li key={p.id}>
                   <span className="adm-lb-rank">{i + 1}</span>
-                  <span className="adm-lb-name">{p.displayName}<small> @{p.loginName}</small></span>
+                  <span className="adm-lb-name"><span>{p.displayName}</span><small>@{p.loginName}</small></span>
                   <span className="level-badge">{t('Level {n}', { n: p.level })}</span>
                   <span className="adm-lb-bar" aria-hidden="true"><i style={{ width: `${(p.xp % 50) * 2}%` }} /></span>
                   <b>{p.xp} XP</b>

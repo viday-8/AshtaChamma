@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.8.1 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.8.3 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1064,3 +1064,14 @@ keep two players out of the same room). Friends' status is visible to friends on
 - For Tenor and Giphy GIFs the server downloads the small copy the site already makes (Tenor: animated WebP, else the small GIF; Giphy: the 200-pixel GIF), 10 to 20 times lighter than the original. Your test link went from 2.4 MB to 167 KB. A GIF with no small version is kept only if it is under 2 MB (before: 8 MB).
 - GIFs added with an earlier version stay as they are; to shrink one, add its link again.
 - Manual test: paste https://tenor.com/hl54UdxgW7p.gif on a clip; the preview still plays and is sharp enough in the picker and in the small box in the game.
+
+#### [~] 8.41 GIF reaction shows only the GIF; tidy icon rows on player cards (v0.8.2)
+- A voice reaction with a GIF now shows just the GIF at the sender's name: no name, no box, no border or background, and a bigger picture (the clip name stays for screen readers). Reactions without a GIF look as before.
+- The icon rows under each player's name (home, track / centre, kills, deaths) are two tidy rows lined up with the name: left-side cards line up on the left, right-side cards on the right, all rows ending on the same edge.
+- Manual test: send a GIF voice reaction online: only the GIF plays at your name. Look at all four player cards: icons line up with the name side.
+
+#### [~] 8.42 Admin analytics page no longer overflows on phones (v0.8.3)
+- The "Top players by XP" list (Players tab) pushed past the screen edge at 600 px and narrower, and clipped the @username at laptop
+  widths. The grid columns can now shrink, and each name shows the display name with the @username on a line below, each ending in "…" if long.
+- **Manual test:** sign in as admin, open Admin > Players. At 320, 390 and 768 px (browser responsive mode) and on a laptop: nothing
+  is cut off at the right edge, the page does not scroll sideways, and long names end in "…". Check the other tabs too.

@@ -14063,16 +14063,18 @@ html .update-banner .update-later:hover { background: rgba(255, 255, 255, 0.1); 
 
 /* Admin: levels and top players */
 .adm-lb-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.2rem; margin-top: 1rem; }
-@media (max-width: 800px) { .adm-lb-grid { grid-template-columns: 1fr; } }
+@media (max-width: 800px) { .adm-lb-grid { grid-template-columns: minmax(0, 1fr); } }
+.adm-lb-grid > * { min-width: 0; }
 .adm-lb-grid h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
-.adm-lb { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.adm-lb { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; min-width: 0; }
 .adm-lb li { display: grid; grid-template-columns: 1.6rem minmax(0, 1fr) auto 56px auto; align-items: center; gap: 0.5rem; padding: 0.4rem 0.5rem; border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
 .adm-lb li:nth-child(1) .adm-lb-rank { background: #f2c14e; color: #231a05; }
 .adm-lb li:nth-child(2) .adm-lb-rank { background: #c9d1d9; color: #111; }
 .adm-lb li:nth-child(3) .adm-lb-rank { background: #d08a54; color: #111; }
 .adm-lb-rank { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: rgba(255, 255, 255, 0.1); font-size: 0.78rem; font-weight: 700; }
-.adm-lb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.adm-lb-name small { opacity: 0.55; font-weight: 400; }
+.adm-lb-name { min-width: 0; overflow: hidden; font-weight: 600; line-height: 1.25; }
+.adm-lb-name > span, .adm-lb-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adm-lb-name small { opacity: 0.55; font-weight: 400; font-size: 0.78rem; }
 .adm-lb-bar { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 .adm-lb-bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
 .adm-lb b { font-variant-numeric: tabular-nums; font-size: 0.85rem; }
@@ -14136,3 +14138,23 @@ html .update-banner .update-later:hover { background: rgba(255, 255, 255, 0.1); 
 .adm-hidden { margin-top: 0.6rem; }
 .adm-hidden-toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; font-weight: 700; opacity: 0.9; }
 .adm-hidden-list { margin-top: 0.4rem; opacity: 0.85; }
+
+/* A voice reaction with a GIF: only the GIF, a little bigger, with no box, border or name */
+.rx-voice.has-gif, .game-screen .seat-info .rx-voice.has-gif { background: none; border: 0; box-shadow: none; padding: 0; max-width: none; border-radius: 0; animation: rx-pop 5s ease-out both; }
+.rx-voice.has-gif .rx-gif { width: 7.2rem; height: auto; max-height: 6rem; aspect-ratio: auto; background: none; border-radius: 10px; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55)); }
+.game-screen .seat-info .rx-voice.has-gif .rx-gif { width: 5.6rem; height: auto; max-height: 4.6rem; }
+
+/* The numbers under a player's name (home, track, centre, kills, deaths): one tidy row, lined up with the name */
+.game-screen .seat-info .home-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.6rem; justify-content: flex-end; text-align: right; }
+.game-screen .seat-info .home-stats > span { display: inline-flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+.game-screen .seat-info .home-stats .stat-icon { margin-right: 0; }
+/* Cards on the left side of the table (name aligned left) line their icons up on the left; cards on the right side, on the right */
+.game-screen .seat-info.pos-top .home-stats, .game-screen .seat-info.pos-left .home-stats { justify-content: flex-start; text-align: left; }
+.game-screen .seat-info.pos-bottom .home-stats, .game-screen .seat-info.pos-right .home-stats { justify-content: flex-end; text-align: right; }
+.game-screen .seat-info .home-stats { flex-wrap: nowrap; gap: 0.55rem; }
+.game-screen .seat-info .home-stats > span { gap: 0.55rem; }
+/* Final: two tidy rows, every row lined up on the same edge as the player's name */
+.game-screen .seat-info.seat-info .home-stats { display: grid; grid-auto-flow: row; gap: 3px; justify-items: end; text-align: right; flex-wrap: unset; }
+.game-screen .seat-info.seat-info .home-stats > span { display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem; white-space: nowrap; width: 100%; }
+.game-screen .seat-info.seat-info.pos-top .home-stats, .game-screen .seat-info.seat-info.pos-left .home-stats { justify-items: start; text-align: left; }
+.game-screen .seat-info.seat-info.pos-top .home-stats > span, .game-screen .seat-info.seat-info.pos-left .home-stats > span { justify-content: flex-start; }

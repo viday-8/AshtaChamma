@@ -323,7 +323,7 @@ function VoiceBadge({ id }: { id: string }) {
   return (
     <span className={`rx-voice${item?.gif ? ' has-gif' : ''}`}>
       {item?.gif && <GifImage src={item.gif} className="rx-gif" />}
-      <span className="rx-voice-text"><SpeakerIcon size={14} /> {t(label)}</span>
+      {item?.gif ? <span className="sr-only">{t(label)}</span> : <span className="rx-voice-text"><SpeakerIcon size={14} /> {t(label)}</span>}
     </span>
   );
 }
