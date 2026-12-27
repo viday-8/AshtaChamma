@@ -33,6 +33,11 @@ export function itemsOf(list: CatalogItem[], kind: CatalogKind): CatalogItem[] {
   return list.filter((i) => i.kind === kind && i.enabled);
 }
 
+/** Where a clip's GIF is loaded from: our own server keeps a copy (a path), so it needs the server address in front. */
+export function gifSrc(gif: string): string {
+  return gif.startsWith('/') ? `${API_BASE}${gif}` : gif;
+}
+
 export function customClipUrl(id: string): string {
   return `${API_BASE}/api/clips/${id}`;
 }

@@ -8,7 +8,7 @@ import { toggleFavourite, useFavourites, useLoadFavourites } from '../catalog/fa
 import { FAVOURITE_MAX, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
 import { notify } from './toastBus';
 import { useSoundOn } from './useSoundOn';
-import { itemsOf, loadCatalog, useCatalog } from '../catalog/catalogStore';
+import { gifSrc, itemsOf, loadCatalog, useCatalog } from '../catalog/catalogStore';
 import { THROW_VALUES } from '../game/seedEngine';
 import { t } from '../i18n';
 
@@ -313,7 +313,7 @@ function PhraseBadge({ id }: { id: string }) {
 function GifImage({ src, className }: { src: string; className: string }) {
   const [bad, setBad] = useState(false);
   if (bad) return <span className={`${className} is-missing`} aria-hidden="true" />;
-  return <img className={className} src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" draggable={false} onError={() => setBad(true)} />;
+  return <img className={className} src={gifSrc(src)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBad(true)} />;
 }
 
 /** Shows who is speaking, and what they said, on their own name. A clip with a GIF plays the GIF in a small box beside it. */

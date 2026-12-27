@@ -172,6 +172,12 @@ export default {
       const res = await callCatalog({ op: 'theme' });
       return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=15', ...CORS } });
     }
+    const gifMatch = url.pathname.match(/^\/api\/catalog\/gif\/([A-Za-z0-9_.-]{1,40})$/);
+    if (gifMatch && request.method === 'GET') {
+      const res = await callCatalog({ op: 'gif', id: gifMatch[1] });
+      if (!res.ok) return json({ error: 'No such GIF.' }, 404);
+      return new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? 'image/gif', 'cache-control': 'public, max-age=31536000, immutable', ...CORS } });
+    }
     const clipMatch = url.pathname.match(/^\/api\/clips\/(c_[a-f0-9]{16})$/);
     if (clipMatch && request.method === 'GET') {
       const res = await callCatalog({ op: 'clip', id: clipMatch[1] });

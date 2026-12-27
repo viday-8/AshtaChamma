@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.7.1 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.8.1 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1047,3 +1047,20 @@ keep two players out of the same room). Friends' status is visible to friends on
 - Players: in the Reactions and Voice panels the whole list comes first. Below it, "Most used" (the 5 you send most, counted on this device) and then "Favourites" (signed-in players), so both are at the bottom.
 - Admin: the "built in" / "added by you" tags are gone. Every item (emoji, phrase, voice clip; built-in or added) has Hide (eye) and Delete (bin). Hidden items leave the main list and wait under "Hidden (n)"; there you can Show again or Delete. Editing (audio trim, GIF) is only on visible items. Deleting a built-in item removes it for good (it is marked removed on the server).
 - Manual test: (1) as a player, send a clip three times; open Voice reactions: "Most used" with that clip is under the list, "Favourites" under it. (2) Admin > Reactions: hide a clip, open "Hidden (1)", Show again; delete a built-in phrase (it disappears for players too).
+
+#### [~] 8.37 Tenor (and Giphy, Imgur) page links work as GIFs (v0.7.2)
+- Cause: a link copied from the Tenor page bar (tenor.com/view/…) is a web page, not a picture, so the picture box stayed empty. The server now opens such page links (Tenor, Giphy, Imgur only), finds the picture address and saves that. GIFs already saved as page links are repaired the next time the list is loaded. Direct picture links (media.tenor.com/….gif) are used as they are.
+- Manual test: Admin > Reactions > Voice clips > GIF: paste a tenor.com/view/… link and Save; the box shows the picture link and a preview. Open the voice picker as a player: the GIF tile moves and plays when sent.
+
+#### [~] 8.38 GIF editor: clear message for page links (v0.7.3)
+- A pasted web page link (Tenor, Giphy, Imgur) is no longer previewed as a picture (which always failed and showed "did not load"). It says "Press Save GIF and the picture is found for you". A saved link that is still a page (older server) says to reload and save again. A real picture link that fails explains that some sites block other sites from showing their pictures.
+
+#### [~] 8.39 GIFs are downloaded and kept by our server (v0.8.0)
+- Paste a link in Admin > Reactions > Voice clips > GIF: it is added at once (no Save needed). The server opens Tenor, Giphy or Imgur page links, including short links like tenor.com/hl54UdxgW7p.gif (these are pages, not pictures), downloads the picture once (at most 8 MB, GIF/WebP/PNG/JPEG) and keeps it. The preview shows the kept copy. Players load the GIF from our own server (cached for a year), so it keeps working if Tenor changes or blocks links. "Remove GIF" deletes the kept copy; deleting a clip deletes its GIF.
+- GIFs saved by the earlier version as links are downloaded and kept the next time the list loads.
+- Manual test: paste https://tenor.com/hl54UdxgW7p.gif on a clip: "Downloading…", then the preview appears. As a player, open Voice reactions: the clip is in "With GIF", the GIF plays; send it: the small GIF box shows on the sender's name.
+
+#### [~] 8.40 GIFs are kept in their smallest version (v0.8.1)
+- For Tenor and Giphy GIFs the server downloads the small copy the site already makes (Tenor: animated WebP, else the small GIF; Giphy: the 200-pixel GIF), 10 to 20 times lighter than the original. Your test link went from 2.4 MB to 167 KB. A GIF with no small version is kept only if it is under 2 MB (before: 8 MB).
+- GIFs added with an earlier version stay as they are; to shrink one, add its link again.
+- Manual test: paste https://tenor.com/hl54UdxgW7p.gif on a clip; the preview still plays and is sharp enough in the picker and in the small box in the game.

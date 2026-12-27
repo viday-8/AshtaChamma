@@ -115,8 +115,14 @@ export interface CatalogStore {
   siteTheme(): SiteThemeState;
   setSiteTheme(state: SiteThemeState): void;
   /** The GIF (a web link) that plays with a voice clip, by clip id. */
+  /** Clip id -> the address the stored GIF is served at (with a version, so a new GIF is fetched fresh). */
   gifs(): Record<string, string>;
-  setGif(id: string, url: string | null): void;
+  /** Keeps the GIF itself (downloaded once), or removes it with null. */
+  setGifData(id: string, gif: { mime: string; data: Uint8Array } | null): void;
+  gifData(id: string): { mime: string; data: Uint8Array } | null;
+  /** Links saved by an older version (the picture was only linked, not kept): to be downloaded and migrated. */
+  legacyGifs?(): Record<string, string>;
+  dropLegacyGif?(id: string): void;
 }
 
 export interface ClipEditSettings {
@@ -134,9 +140,10 @@ export class MemoryCatalog implements CatalogStore {
   private blobs = new Map<string, Uint8Array>();
   private builtinEdits = new Map<string, ClipEditSettings>();
   private theme: SiteThemeState = NO_SITE_THEME;
-  private gifMap = new Map<string, string>();
-  gifs() { return Object.fromEntries(this.gifMap); }
-  setGif(id: string, url: string | null) { if (url) this.gifMap.set(id, url); else this.gifMap.delete(id); }
+  private gifMap = new Map<string, { mime: string; data: Uint8Array; stamp: number }>();
+  gifs() { return Object.fromEntries([...this.gifMap].map(([id, g]) => [id, gifPath(id, g.stamp)])); }
+  setGifData(id: string, gif: { mime: string; data: Uint8Array } | null) { if (gif) this.gifMap.set(id, { ...gif, stamp: Date.now() }); else this.gifMap.delete(id); }
+  gifData(id: string) { const g = this.gifMap.get(id); return g ? { mime: g.mime, data: g.data } : null; }
   siteTheme() {
     return this.theme;
   }
@@ -274,7 +281,113 @@ export function updateClipSettings(store: CatalogStore, id: string, raw: unknown
   return { ok: true };
 }
 
-/** A link to a GIF (https, a picture address) for a voice clip; an empty link takes it away. */
+const GIF_CHUNK = 1_000_000;
+/** The biggest picture kept (bytes). The small versions the GIF sites offer are a few hundred KB; a big original is refused. */
+export const GIF_MAX_BYTES = 2_000_000;
+export const gifPath = (id: string, stamp: number): string => `/api/catalog/gif/${id}?v=${stamp}`;
+
+/** The sites whose normal page links (not picture links) we know how to open to find the GIF. */
+const GIF_PAGE_HOSTS = /^(www\.)?(tenor\.com|giphy\.com|imgur\.com)$/;
+
+/**
+ * True when the link already points at a picture file (a GIF, WebP, PNG or JPEG). A short link on a GIF site such as
+ * "tenor.com/abc123.gif" ends in .gif but is really a page that leads to the picture, so it does not count.
+ */
+export function isDirectImage(url: string): boolean {
+  try {
+    const u = new URL(url);
+    if (GIF_PAGE_HOSTS.test(u.hostname)) return false;
+    return /\.(gif|webp|png|jpe?g|apng)$/i.test(u.pathname) || /^(media\d*\.tenor\.com|c\.tenor\.com|media\d*\.giphy\.com|i\.giphy\.com|i\.imgur\.com)$/.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A pasted link may be a page ("tenor.com/view/…", "tenor.com/abc.gif") rather than the picture. For the known GIF sites, open
+ * the page and take the picture address it advertises (og:image). Returns the picture link, or null if none could be found.
+ */
+export async function resolveGifUrl(url: string, fetcher: typeof fetch = fetch): Promise<string | null> {
+  if (isDirectImage(url)) return url;
+  let host: string;
+  try { host = new URL(url).hostname; } catch { return null; }
+  if (!GIF_PAGE_HOSTS.test(host)) return null;
+  try {
+    const res = await fetcher(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; GameBot)', accept: 'text/html' }, redirect: 'follow' });
+    if (!res.ok) return null;
+    const html = (await res.text()).slice(0, 400_000);
+    const tag = html.match(/<meta[^>]+property=["']og:image["'][^>]*>/i)?.[0] ?? html.match(/<meta[^>]+name=["']twitter:image["'][^>]*>/i)?.[0];
+    const found = tag?.match(/content=["']([^"']+)["']/i)?.[1]?.replace(/&amp;/g, '&');
+    const clean = found ? cleanGifUrl(found) : null;
+    return clean ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Smaller copies of the same GIF, smallest first. Tenor and Giphy keep small versions of every GIF (about 200 pixels wide,
+ * 10 to 20 times lighter than the original); a player sees the GIF in a box less than 200 pixels wide, so the small copy is
+ * all that is kept. Returns nothing for pictures from other places.
+ */
+export function smallerVersions(picture: string): string[] {
+  try {
+    const u = new URL(picture);
+    if (/^media\d*\.tenor\.com$/.test(u.hostname)) {
+      // …/<id>AAAAC/<name>.gif is the full GIF. The same id ending AAAA1 is a small animated WebP, AAAAM a small GIF.
+      const m = /^\/(?:m\/)?(.+)AAAA[A-Za-z0-9]\/([^/]+)\.[a-z0-9]+$/i.exec(u.pathname);
+      if (m) return [`https://media.tenor.com/${m[1]}AAAA1/${m[2]}.webp`, `https://media.tenor.com/${m[1]}AAAAM/${m[2]}.gif`];
+    }
+    if (/^(media\d*|i)\.giphy\.com$/.test(u.hostname)) {
+      const m = /^(\/media\/(?:v1\.[^/]+\/)?[A-Za-z0-9]+\/)[^/]+\.gif$/.exec(u.pathname);
+      if (m) return [`https://i.giphy.com${m[1]}200w.gif`];
+    }
+  } catch { /* not a link */ }
+  return [];
+}
+
+/** One picture, downloaded if it is a real image of an acceptable size. */
+async function fetchPicture(url: string, fetcher: typeof fetch): Promise<{ ok: true; mime: string; data: Uint8Array } | { ok: false; error: string }> {
+  try {
+    const res = await fetcher(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; GameBot)', accept: 'image/*' }, redirect: 'follow' });
+    if (!res.ok) return { ok: false, error: 'That picture could not be downloaded.' };
+    const mime = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    if (!/^image\/(gif|webp|png|jpeg|apng)$/.test(mime)) return { ok: false, error: 'That link is not a picture.' };
+    const tooBig = { ok: false as const, error: `That GIF is too big (over ${GIF_MAX_BYTES / 1_000_000} MB) and has no smaller version. Pick a lighter GIF.` };
+    if (Number(res.headers.get('content-length') ?? 0) > GIF_MAX_BYTES) return tooBig;
+    const data = new Uint8Array(await res.arrayBuffer());
+    if (data.length === 0) return { ok: false, error: 'That picture is empty.' };
+    if (data.length > GIF_MAX_BYTES) return tooBig;
+    return { ok: true, mime, data };
+  } catch {
+    return { ok: false, error: 'That picture could not be downloaded.' };
+  }
+}
+
+/** Finds the picture behind a link and downloads it once, in its smallest available version. */
+export async function downloadGif(url: string, fetcher: typeof fetch = fetch): Promise<{ ok: true; mime: string; data: Uint8Array } | { ok: false; error: string }> {
+  const picture = await resolveGifUrl(url, fetcher);
+  if (!picture) return { ok: false, error: 'No picture was found at that link. On Tenor, open the GIF and paste its page link, or right-click it and choose "Copy image address".' };
+  for (const small of smallerVersions(picture)) {
+    const got = await fetchPicture(small, fetcher);
+    if (got.ok) return got;
+  }
+  return fetchPicture(picture, fetcher);
+}
+
+/** Adds a GIF to a voice clip: the link is opened, the picture downloaded and kept here. An empty link takes the GIF away. */
+export async function saveClipGif(store: CatalogStore, id: string, raw: unknown, fetcher: typeof fetch = fetch): Promise<CatalogResult> {
+  if (!currentItems(store).some((i) => i.kind === 'voice' && i.id === id)) return { ok: false, error: 'That audio clip could not be found.' };
+  const url = cleanGifUrl(raw);
+  if (url === undefined) return { ok: false, error: 'Paste a full https link to a GIF.' };
+  if (url === null) { store.setGifData(id, null); return { ok: true }; }
+  const got = await downloadGif(url, fetcher);
+  if (!got.ok) return got;
+  store.setGifData(id, { mime: got.mime, data: got.data });
+  return { ok: true };
+}
+
+/** A link to a GIF (https), cleaned; an empty one means "no GIF"; undefined when it is not a usable link. */
 export function cleanGifUrl(raw: unknown): string | null | undefined {
   if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) return null;
   if (typeof raw !== 'string') return undefined;
@@ -287,15 +400,6 @@ export function cleanGifUrl(raw: unknown): string | null | undefined {
   } catch {
     return undefined;
   }
-}
-
-export function setClipGif(store: CatalogStore, id: string, raw: unknown): CatalogResult {
-  const exists = currentItems(store).some((i) => i.kind === 'voice' && i.id === id);
-  if (!exists) return { ok: false, error: 'That audio clip could not be found.' };
-  const url = cleanGifUrl(raw);
-  if (url === undefined) return { ok: false, error: 'Paste a full https link to a GIF.' };
-  store.setGif(id, url);
-  return { ok: true };
 }
 
 /** Takes an item out of the list (or puts it back). Works for built-in and custom items. */
@@ -316,7 +420,7 @@ export function deleteCustom(store: CatalogStore, kind: CatalogKind, id: string)
     if (!builtin) return { ok: false, error: 'That item is not in the list.' };
     store.setDisabled(`removed:${kind}:${id}`, true);
     store.setDisabled(`${kind}:${id}`, false);
-    store.setGif(id, null);
+    store.setGifData(id, null);
     return { ok: true };
   }
   const row = store.customs().find((c) => c.id === id && c.kind === kind);
@@ -339,15 +443,37 @@ class SqlCatalog implements CatalogStore {
       if (!columns.has(name)) sql.exec(`ALTER TABLE custom_items ADD COLUMN ${name} ${type}`);
     }
     sql.exec(`CREATE TABLE IF NOT EXISTS disabled_items (id TEXT PRIMARY KEY)`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS clip_gifs (id TEXT NOT NULL, seq INTEGER NOT NULL, mime TEXT NOT NULL, stamp INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (id, seq))`);
     sql.exec(`CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS builtin_clip_settings (id TEXT PRIMARY KEY, duration REAL NOT NULL, trim_start REAL NOT NULL, trim_end REAL NOT NULL, fade_in_ms REAL NOT NULL, fade_out_ms REAL NOT NULL, volume REAL NOT NULL)`);
   }
   gifs(): Record<string, string> {
+    return Object.fromEntries(this.sql.exec('SELECT id, stamp FROM clip_gifs WHERE seq = 0').toArray().map((r) => [String(r.id), gifPath(String(r.id), Number(r.stamp))]));
+  }
+  setGifData(id: string, gif: { mime: string; data: Uint8Array } | null): void {
+    this.sql.exec('DELETE FROM clip_gifs WHERE id = ?', id);
+    if (!gif) return;
+    const stamp = Date.now();
+    // A stored value may not be bigger than 2 MB, so a GIF is kept in pieces of about 1 MB.
+    for (let seq = 0, at = 0; at < gif.data.length || seq === 0; seq += 1, at += GIF_CHUNK) {
+      const part = gif.data.slice(at, at + GIF_CHUNK);
+      this.sql.exec('INSERT INTO clip_gifs (id, seq, mime, stamp, data) VALUES (?, ?, ?, ?, ?)', id, seq, gif.mime, stamp, part.buffer.slice(part.byteOffset, part.byteOffset + part.byteLength));
+    }
+  }
+  gifData(id: string): { mime: string; data: Uint8Array } | null {
+    const rows = this.sql.exec('SELECT mime, data FROM clip_gifs WHERE id = ? ORDER BY seq', id).toArray();
+    if (rows.length === 0) return null;
+    const parts = rows.map((r) => new Uint8Array(r.data as ArrayBuffer));
+    const out = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+    let at = 0;
+    for (const x of parts) { out.set(x, at); at += x.length; }
+    return { mime: String(rows[0].mime), data: out };
+  }
+  legacyGifs(): Record<string, string> {
     return Object.fromEntries(this.sql.exec("SELECT key, value FROM site_settings WHERE key LIKE 'gif:%'").toArray().map((r) => [String(r.key).slice(4), String(r.value)]));
   }
-  setGif(id: string, url: string | null): void {
-    if (url) this.sql.exec("INSERT INTO site_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", `gif:${id}`, url);
-    else this.sql.exec('DELETE FROM site_settings WHERE key = ?', `gif:${id}`);
+  dropLegacyGif(id: string): void {
+    this.sql.exec('DELETE FROM site_settings WHERE key = ?', `gif:${id}`);
   }
   siteTheme(): SiteThemeState {
     const row = this.sql.exec("SELECT value FROM site_settings WHERE key = 'theme'").toArray()[0];
@@ -390,6 +516,7 @@ class SqlCatalog implements CatalogStore {
     const had = this.sql.exec('SELECT 1 AS x FROM custom_items WHERE id = ?', id).toArray().length > 0;
     this.sql.exec('DELETE FROM custom_items WHERE id = ?', id);
     this.sql.exec('DELETE FROM disabled_items WHERE id = ?', id);
+    this.sql.exec('DELETE FROM clip_gifs WHERE id = ?', id);
     return had;
   }
   disabled(): Set<string> {
@@ -433,12 +560,28 @@ export class Catalog {
     this.store = new SqlCatalog(ctx.storage.sql);
   }
 
+  private gifTried = new Map<string, number>();
+  /** A GIF saved earlier as a link only is downloaded and kept, once an hour at most per clip. */
+  private async repairGifs(): Promise<void> {
+    const old = this.store.legacyGifs?.() ?? {};
+    const now = Date.now();
+    for (const [id, url] of Object.entries(old)) {
+      if (now - (this.gifTried.get(id) ?? 0) < 3_600_000) continue;
+      this.gifTried.set(id, now);
+      const got = await downloadGif(url);
+      if (got.ok) { this.store.setGifData(id, { mime: got.mime, data: got.data }); this.store.dropLegacyGif?.(id); }
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     const op = body?.op;
     const now = Date.now();
-    if (op === 'list') return Response.json({ items: currentItems(this.store).filter((i) => i.enabled) });
-    if (op === 'adminList') return Response.json({ items: currentItems(this.store) });
+    if (op === 'list' || op === 'adminList') {
+      await this.repairGifs();
+      const items = currentItems(this.store);
+      return Response.json({ items: op === 'list' ? items.filter((i) => i.enabled) : items });
+    }
     // The site theme: players get only a published one; the admin's own view (adminTheme) shows the setting itself.
     if (op === 'theme') return Response.json({ theme: themeForEveryone(this.store.siteTheme()) });
     if (op === 'adminTheme') return Response.json(this.store.siteTheme());
@@ -448,6 +591,10 @@ export class Catalog {
       return Response.json(next);
     }
     if (op === 'allowed') return Response.json(allowedIds(this.store));
+    if (op === 'gif' && typeof body?.id === 'string') {
+      const found = this.store.gifData(body.id);
+      return found ? new Response(found.data, { headers: { 'content-type': found.mime } }) : Response.json({ error: 'No such GIF.' }, { status: 404 });
+    }
     if (op === 'clip' && typeof body?.id === 'string') {
       const found = this.store.clip(body.id);
       return found ? new Response(found.data, { headers: { 'content-type': found.mime } }) : Response.json({ error: 'No such clip.' }, { status: 404 });
@@ -461,7 +608,7 @@ export class Catalog {
     } else if (op === 'updateClip' && typeof body?.id === 'string') {
       result = updateClipSettings(this.store, body.id, body.settings);
     } else if (op === 'setGif' && typeof body?.id === 'string') {
-      result = setClipGif(this.store, body.id, body.url);
+      result = await saveClipGif(this.store, body.id, body.url);
     } else if (op === 'setEnabled' && (body?.kind === 'emoji' || body?.kind === 'phrase' || body?.kind === 'voice') && typeof body.id === 'string') {
       result = setEnabled(this.store, body.kind, body.id, body.enabled === true);
     } else if (op === 'delete' && (body?.kind === 'emoji' || body?.kind === 'phrase' || body?.kind === 'voice') && typeof body.id === 'string') {

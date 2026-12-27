@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { adminFetch, useAdminSession } from './session';
-import { customClipUrl, setCatalog } from '../catalog/catalogStore';
+import { customClipUrl, gifSrc, setCatalog } from '../catalog/catalogStore';
 import { playClip } from '../ui/sound';
 import { SpeakerIcon } from '../ui/Reactions';
 import { gainFor } from '../audio/loudness';
@@ -408,28 +408,49 @@ function VoiceCard({
   );
 }
 
-/** A GIF link for one voice clip: paste it, see it, save it. An empty link takes the GIF away. */
+/**
+ * A GIF for one voice clip. Paste a link (a Tenor, Giphy or Imgur page link, or a picture link): the server downloads the
+ * picture once, keeps it, and the preview shows the kept copy. Pasting adds it at once. An empty link removes the GIF.
+ */
 function GifEditor({ item, busy, onSave }: { item: CatalogItem; busy: boolean; onSave: (url: string) => Promise<boolean> }) {
-  const [url, setUrl] = useState(item.gif ?? '');
-  const [shown, setShown] = useState(item.gif ?? '');
+  const [url, setUrl] = useState('');
+  const [loading, setLoading] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
+  useEffect(() => { setBroken(false); }, [item.gif]);
+  const add = (link: string) => {
+    const text = link.trim();
+    setNote(null);
+    setLoading(true);
+    void onSave(text).then((ok) => {
+      setLoading(false);
+      if (ok) { setUrl(''); setNote(text ? t('GIF added.') : t('GIF removed.')); }
+      else setNote(t('This GIF could not be added. The reason is shown above.'));
+    });
+  };
   return (
-    <form
-      className="adm-gif-editor"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setNote(null);
-        void onSave(url.trim()).then((ok) => setNote(ok ? (url.trim() ? t('GIF saved.') : t('GIF removed.')) : t('Paste a full https link to a GIF.')));
-      }}
-    >
+    <form className="adm-gif-editor" onSubmit={(e) => { e.preventDefault(); if (url.trim() && !loading) add(url); }}>
       <label className="adm-gif-field">
-        <span>{t('GIF link (https)')}</span>
-        <input className="online-name-input" inputMode="url" placeholder="https://media.giphy.com/…/giphy.gif" value={url} maxLength={600} onChange={(e) => { setUrl(e.target.value); setNote(null); }} onBlur={() => { setShown(url.trim()); setBroken(false); }} />
+        <span>{t('GIF link (Tenor, Giphy or a picture link)')}</span>
+        <input
+          className="online-name-input"
+          inputMode="url"
+          placeholder="https://tenor.com/…"
+          value={url}
+          maxLength={600}
+          disabled={loading}
+          onChange={(e) => { setUrl(e.target.value); setNote(null); }}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData('text').trim();
+            if (/^https:\/\//i.test(text) && !loading) { e.preventDefault(); setUrl(text); add(text); }
+          }}
+        />
       </label>
-      {shown && !broken && <img className="adm-gif-preview" src={shown} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />}
-      {shown && broken && <small className="adm-error">{t('This link did not load as a picture.')}</small>}
-      <button type="submit" className="btn-primary" disabled={busy}>{t('Save GIF')}</button>
+      <button type="submit" className="btn-primary" disabled={busy || loading || !url.trim()}>{loading ? t('Downloading…') : t('Add GIF')}</button>
+      {item.gif && <button type="button" className="btn-small is-quiet" disabled={busy || loading} onClick={() => add('')}>{t('Remove GIF')}</button>}
+      {loading && <small className="muted" role="status">{t('Downloading the GIF…')}</small>}
+      {item.gif && !broken && <img className="adm-gif-preview" src={gifSrc(item.gif)} alt={t('GIF preview')} onError={() => setBroken(true)} />}
+      {item.gif && broken && <small className="adm-error">{t('The saved GIF could not be shown.')}</small>}
       {note && <small className="muted" role="status">{note}</small>}
     </form>
   );

@@ -12,6 +12,7 @@ vi.mock('./session', () => ({
     const op = init?.body?.op;
     if (op === 'addEmoji') state.items = [...state.items, { id: 'c_0123456789abcdef', kind: 'emoji', text: String(init?.body?.emoji), builtin: false, enabled: true }];
     if (op === 'setEnabled') state.items = state.items.map((i) => (i.id === init?.body?.id && i.kind === init?.body?.kind ? { ...i, enabled: init?.body?.enabled === true } : i));
+    if (op === 'setGif') state.items = state.items.map((i) => (i.id === init?.body?.id ? { ...i, gif: init?.body?.url ? `/api/catalog/gif/${i.id}?v=1` : undefined } : i));
     if (op === 'delete') state.items = state.items.filter((i) => i.id !== init?.body?.id);
     return { ok: true, data: { items: state.items } };
   },
@@ -67,6 +68,20 @@ describe('The admin Reactions page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Show Hurry up! again' }));
     await waitFor(() => expect(calls[calls.length - 1]?.body).toMatchObject({ op: 'setEnabled', enabled: true }));
     await waitFor(() => expect(screen.queryByText(/^Hidden \(/)).toBeNull());
+  });
+});
+
+describe('Adding a GIF to a clip', () => {
+  it('pasting a link adds it at once, and the kept GIF is previewed', async () => {
+    render(<ReactionsAdmin />);
+    await screen.findByText('Quick phrases');
+    fireEvent.click(screen.getAllByRole('button', { name: /^GIF for / })[0]);
+    const input = await screen.findByPlaceholderText('https://tenor.com/…');
+    fireEvent.paste(input, { clipboardData: { getData: () => 'https://tenor.com/hl54UdxgW7p.gif' } });
+    await waitFor(() => expect(calls[calls.length - 1]?.body).toMatchObject({ op: 'setGif', url: 'https://tenor.com/hl54UdxgW7p.gif' }));
+    const img = await screen.findByAltText('GIF preview');
+    expect(img.getAttribute('src')).toMatch(/\/api\/catalog\/gif\/.+\?v=1$/);
+    expect(await screen.findByText('GIF added.')).toBeInTheDocument();
   });
 });
 

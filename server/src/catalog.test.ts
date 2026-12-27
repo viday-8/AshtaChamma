@@ -1,4 +1,4 @@
-import { MemoryCatalog, addClip, addEmoji, addPhrase, allowedIds, cleanEmoji, cleanPhrase, currentItems, deleteCustom, setClipGif, looksLikeAudio, setEnabled, validateClipUpload } from './catalog';
+import { MemoryCatalog, addClip, addEmoji, addPhrase, allowedIds, cleanEmoji, cleanPhrase, currentItems, deleteCustom, saveClipGif, smallerVersions, GIF_MAX_BYTES, looksLikeAudio, setEnabled, validateClipUpload } from './catalog';
 import { isReaction } from '../../src/game/reactions';
 
 const mp3 = (n = 400) => {
@@ -95,19 +95,83 @@ describe('The list the admin keeps', () => {
   });
 });
 
-describe('A GIF for a voice clip', () => {
-  it('accepts an https link, shows it on the clip, and an empty link takes it away', () => {
+const GIF_BYTES = new Uint8Array([71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 0, 0, 0, 59]);
+/** A fake web: pages by address, pictures by address. */
+function web(pages: Record<string, string>, pictures: Record<string, { type: string; bytes: Uint8Array }>): typeof fetch {
+  return (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (pictures[url]) return new Response(pictures[url].bytes, { status: 200, headers: { 'content-type': pictures[url].type } });
+    if (pages[url] !== undefined) return new Response(pages[url], { status: 200, headers: { 'content-type': 'text/html' } });
+    return new Response('nope', { status: 404 });
+  }) as unknown as typeof fetch;
+}
+const og = (u: string) => `<html><head><meta class="dynamic" property="og:image" content="${u}"></head></html>`;
+const aClip = (store: MemoryCatalog) => currentItems(store).find((i) => i.kind === 'voice')!;
+
+describe('Small GIF versions', () => {
+  it('finds the small versions of Tenor and Giphy GIFs, and nothing for other places', () => {
+    expect(smallerVersions('https://media1.tenor.com/m/U8Z8CEC6hHkAAAAC/iamhemuk-xhk.gif')).toEqual([
+      'https://media.tenor.com/U8Z8CEC6hHkAAAA1/iamhemuk-xhk.webp',
+      'https://media.tenor.com/U8Z8CEC6hHkAAAAM/iamhemuk-xhk.gif',
+    ]);
+    expect(smallerVersions('https://media2.giphy.com/media/abc123XYZ/giphy.gif')).toEqual(['https://i.giphy.com/media/abc123XYZ/200w.gif']);
+    expect(smallerVersions('https://example.com/a.gif')).toEqual([]);
+  });
+  it('keeps the smallest version that downloads, falls back to the next, then to the original', async () => {
+    const big = new Uint8Array(1_500_000);
+    const small = new Uint8Array([82, 73, 70, 70, 1, 2, 3]);
     const store = new MemoryCatalog();
-    const clip = currentItems(store).find((i) => i.kind === 'voice')!;
-    expect(setClipGif(store, clip.id, ' https://media.example.com/a.gif ')).toEqual({ ok: true });
-    expect(currentItems(store).find((i) => i.id === clip.id)?.gif).toBe('https://media.example.com/a.gif');
-    expect(setClipGif(store, clip.id, '')).toEqual({ ok: true });
+    const clip = aClip(store);
+    const orig = 'https://media1.tenor.com/m/ZZZAAAAC/cat.gif';
+    // The smallest (webp) works: that one is kept
+    await saveClipGif(store, clip.id, orig, web({}, { [orig]: { type: 'image/gif', bytes: big }, 'https://media.tenor.com/ZZZAAAA1/cat.webp': { type: 'image/webp', bytes: small }, 'https://media.tenor.com/ZZZAAAAM/cat.gif': { type: 'image/gif', bytes: new Uint8Array(9) } }));
+    expect(store.gifData(clip.id)).toMatchObject({ mime: 'image/webp' });
+    // The webp is missing: the small GIF is kept
+    await saveClipGif(store, clip.id, orig, web({}, { [orig]: { type: 'image/gif', bytes: big }, 'https://media.tenor.com/ZZZAAAAM/cat.gif': { type: 'image/gif', bytes: small } }));
+    expect(store.gifData(clip.id)?.data.length).toBe(small.length);
+    // No small version at all: the original is kept (it is under the limit)
+    await saveClipGif(store, clip.id, orig, web({}, { [orig]: { type: 'image/gif', bytes: new Uint8Array(1000) } }));
+    expect(store.gifData(clip.id)?.data.length).toBe(1000);
+  });
+});
+
+describe('A GIF for a voice clip: downloaded once and kept', () => {
+  it('opens a Tenor page link, downloads the picture, keeps it, and the clip points at the kept copy', async () => {
+    const store = new MemoryCatalog();
+    const clip = aClip(store);
+    const fetcher = web({ 'https://tenor.com/view/cat-gif-1': og('https://media1.tenor.com/m/AAA/cat.gif') }, { 'https://media1.tenor.com/m/AAA/cat.gif': { type: 'image/gif', bytes: GIF_BYTES } });
+    expect((await saveClipGif(store, clip.id, 'https://tenor.com/view/cat-gif-1', fetcher)).ok).toBe(true);
+    expect(currentItems(store).find((i) => i.id === clip.id)?.gif).toMatch(new RegExp(`^/api/catalog/gif/${clip.id}\\?v=\\d+$`));
+    expect(store.gifData(clip.id)).toMatchObject({ mime: 'image/gif' });
+    expect(store.gifData(clip.id)?.data).toEqual(GIF_BYTES);
+  });
+  it('treats a short tenor.com/xxxx.gif link as a page (it leads to the picture), like the one in the wild', async () => {
+    const store = new MemoryCatalog();
+    const clip = aClip(store);
+    const fetcher = web({ 'https://tenor.com/hl54UdxgW7p.gif': og('https://media1.tenor.com/m/BBB/x.gif') }, { 'https://media1.tenor.com/m/BBB/x.gif': { type: 'image/gif', bytes: GIF_BYTES } });
+    expect((await saveClipGif(store, clip.id, 'https://tenor.com/hl54UdxgW7p.gif', fetcher)).ok).toBe(true);
+    expect(store.gifData(clip.id)).not.toBeNull();
+  });
+  it('downloads a direct picture link as it is, and an empty link removes the GIF', async () => {
+    const store = new MemoryCatalog();
+    const clip = aClip(store);
+    const fetcher = web({}, { 'https://media.tenor.com/x/y.gif': { type: 'image/gif', bytes: GIF_BYTES } });
+    expect((await saveClipGif(store, clip.id, 'https://media.tenor.com/x/y.gif', fetcher)).ok).toBe(true);
+    expect((await saveClipGif(store, clip.id, '', fetcher)).ok).toBe(true);
+    expect(store.gifData(clip.id)).toBeNull();
     expect(currentItems(store).find((i) => i.id === clip.id)?.gif).toBeUndefined();
   });
-  it('refuses links that are not https, are not links, or are for a clip that does not exist', () => {
+  it('refuses: not https, not a link, other sites\' pages, not a picture, too big, unknown clip', async () => {
     const store = new MemoryCatalog();
-    const clip = currentItems(store).find((i) => i.kind === 'voice')!;
-    for (const bad of ['http://x.com/a.gif', 'javascript:alert(1)', 'not a link', 'https://user:pw@x.com/a.gif', 42]) expect(setClipGif(store, clip.id, bad).ok).toBe(false);
-    expect(setClipGif(store, 'nope', 'https://x.com/a.gif').ok).toBe(false);
+    const clip = aClip(store);
+    const fetcher = web({ 'https://evil.example.com/page': '<html></html>' }, {
+      'https://media.tenor.com/x/notpic.gif': { type: 'text/html', bytes: GIF_BYTES },
+      'https://media.tenor.com/x/huge.gif': { type: 'image/gif', bytes: new Uint8Array(GIF_MAX_BYTES + 1) },
+    });
+    for (const bad of ['http://x.com/a.gif', 'javascript:alert(1)', 'not a link', 'https://user:pw@x.com/a.gif', 42, 'https://evil.example.com/page', 'https://media.tenor.com/x/notpic.gif', 'https://media.tenor.com/x/huge.gif', 'https://tenor.com/view/none-gif-9']) {
+      expect((await saveClipGif(store, clip.id, bad, fetcher)).ok).toBe(false);
+    }
+    expect((await saveClipGif(store, 'nope', 'https://media.tenor.com/x/y.gif', fetcher)).ok).toBe(false);
+    expect(store.gifData(clip.id)).toBeNull();
   });
 });
