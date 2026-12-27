@@ -82,6 +82,7 @@ export function PlayerCard({ username, roomId, anchor, onClose }: { username: st
               <div><dt><CoinIcon size={16} /> {t('Coins')}</dt><dd>{coinText(card.coins)}</dd></div>
               <div><dt>{t('Games played')}</dt><dd>{card.played}</dd></div>
               <div><dt>{t('Games won')}</dt><dd>{card.won}</dd></div>
+              <div><dt>{t('K/D')}</dt><dd>{(card.deaths ?? 0) === 0 ? (card.kills ?? 0).toFixed(2) : ((card.kills ?? 0) / (card.deaths ?? 1)).toFixed(2)}</dd></div>
             </dl>
 
             {step === 'card' && (

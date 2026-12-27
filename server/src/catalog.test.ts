@@ -1,4 +1,4 @@
-import { MemoryCatalog, addClip, addEmoji, addPhrase, allowedIds, cleanEmoji, cleanPhrase, currentItems, deleteCustom, looksLikeAudio, setEnabled, validateClipUpload } from './catalog';
+import { MemoryCatalog, addClip, addEmoji, addPhrase, allowedIds, cleanEmoji, cleanPhrase, currentItems, deleteCustom, setClipGif, looksLikeAudio, setEnabled, validateClipUpload } from './catalog';
 import { isReaction } from '../../src/game/reactions';
 
 const mp3 = (n = 400) => {
@@ -70,7 +70,9 @@ describe('The list the admin keeps', () => {
     expect(allowedIds(s).emoji).not.toContain('😂');
     expect(setEnabled(s, 'emoji', '😂', true).ok).toBe(true);
     expect(allowedIds(s).emoji).toContain('😂');
-    expect(deleteCustom(s, 'emoji', '😂').ok).toBe(false); // built-in: hide, not delete
+    expect(deleteCustom(s, 'emoji', '😂').ok).toBe(true); // built-in: removed for good
+    expect(currentItems(s).some((i) => i.kind === 'emoji' && i.id === '😂')).toBe(false);
+    expect(deleteCustom(s, 'emoji', '😂').ok).toBe(false); // already gone
     const made = addEmoji(s, '🔥', 1);
     const id = made.ok && made.item!.id;
     expect(setEnabled(s, 'emoji', id as string, false).ok).toBe(true);
@@ -90,5 +92,22 @@ describe('The list the admin keeps', () => {
     void fire;
     expect(isReaction({ kind: 'phrase', id: 'p0' }, 2, allowed)).toBe(false);
     expect(isReaction({ kind: 'phrase', id: 'p1' }, 2, allowed)).toBe(true);
+  });
+});
+
+describe('A GIF for a voice clip', () => {
+  it('accepts an https link, shows it on the clip, and an empty link takes it away', () => {
+    const store = new MemoryCatalog();
+    const clip = currentItems(store).find((i) => i.kind === 'voice')!;
+    expect(setClipGif(store, clip.id, ' https://media.example.com/a.gif ')).toEqual({ ok: true });
+    expect(currentItems(store).find((i) => i.id === clip.id)?.gif).toBe('https://media.example.com/a.gif');
+    expect(setClipGif(store, clip.id, '')).toEqual({ ok: true });
+    expect(currentItems(store).find((i) => i.id === clip.id)?.gif).toBeUndefined();
+  });
+  it('refuses links that are not https, are not links, or are for a clip that does not exist', () => {
+    const store = new MemoryCatalog();
+    const clip = currentItems(store).find((i) => i.kind === 'voice')!;
+    for (const bad of ['http://x.com/a.gif', 'javascript:alert(1)', 'not a link', 'https://user:pw@x.com/a.gif', 42]) expect(setClipGif(store, clip.id, bad).ok).toBe(false);
+    expect(setClipGif(store, 'nope', 'https://x.com/a.gif').ok).toBe(false);
   });
 });

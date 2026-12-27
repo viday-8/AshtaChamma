@@ -21,6 +21,11 @@ export interface Account {
   createdAt: number;
   /** Experience points (50 for each level). Only ever goes up. */
   xp?: number;
+  /** Lifetime coins killed and coins lost (kill/death ratio), and games played and won. */
+  kills?: number;
+  deaths?: number;
+  played?: number;
+  won?: number;
 }
 
 export interface ProfilePatch {

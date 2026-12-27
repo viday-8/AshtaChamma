@@ -375,8 +375,21 @@ function advance(state: GameState): GameState {
 }
 
 /** Carries out one move with the head number, and removes that number from the queue. */
+/** A person had a kill with the number they just used, but moved something else: the log says who missed which coin. */
+function noteMissedKill(before: GameState, after: GameState, move: Move): GameState {
+  const seat = before.currentSeat;
+  const used = move.value ?? before.pending[0];
+  if (move.capturedCoinId !== null || used === undefined) return after;
+  if (before.config.seats.find((s) => s.seat === seat)?.kind !== 'human') return after; // a bot choosing otherwise is not a "miss"
+  const chance = legalMovesFor(before, seat, used).find((m) => m.capturedCoinId !== null);
+  const victim = chance?.capturedCoinId ? coinById(before, chance.capturedCoinId) : undefined;
+  if (!victim) return after;
+  return addLog(after, `${seatOf(before, seat).name} missed killing ${seatOf(before, victim.seat).name}'s coin ${coinNo(victim)}.`, seat);
+}
+
 function applyMove(state: GameState, move: Move): GameState {
-  const next = move.draws ? performDraw(state, move) : performTrackMove(state, move);
+  const moved = move.draws ? performDraw(state, move) : performTrackMove(state, move);
+  const next = noteMissedKill(state, moved, move);
   const owed = next.owed || move.capturedCoinId !== null;
   // Remove the number that was used (the chosen one), leaving the others.
   const used = move.value ?? state.pending[0];

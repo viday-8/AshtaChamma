@@ -42,7 +42,7 @@ export const XP_RULES = {
   untouched: 10,
   untouchedNeeds: 2,
   powerThrow: 1,
-  powerCap: 6,
+  powerCap: 1000, // no practical limit: every power throw counts (it used to stop after 6)
 };
 
 /** What a seat earned in a finished game. Always 0 or more, and 0 until the game is over. */
@@ -54,30 +54,30 @@ export function gameXp(state: GameState, seat: number): XpResult {
   };
   const R = XP_RULES;
 
-  add('played', 'Played to the end', R.played);
+  add('played', 'Played', R.played);
 
   const index = (state.placings ?? []).indexOf(seat);
-  if (index >= 0) add('place', index === 0 ? 'Won the game' : `Finished ${['', '2nd', '3rd'][index] ?? `${index + 1}th`}`, R.place[Math.min(index, R.place.length - 1)]);
+  if (index >= 0) add('place', index === 0 ? 'Win' : ['', '2nd', '3rd'][index] ?? `${index + 1}th`, R.place[Math.min(index, R.place.length - 1)]);
 
   const kills = state.captures[seat] ?? 0;
   const counted = Math.min(kills, R.killCap);
   add('kills', 'Kills', counted * R.kill, counted);
-  if (kills >= R.hatTrickKills) add('hat-trick', 'Hat-trick of kills', R.hatTrick);
+  if (kills >= R.hatTrickKills) add('hat-trick', 'Hat-trick', R.hatTrick);
 
   const own = state.coins.filter((c) => c.seat === seat);
   const home = own.filter((c) => c.state === 'FINISHED').length;
-  add('centre', 'Coins home in the centre', home * R.centreCoin, home);
+  add('centre', 'Centre', home * R.centreCoin, home);
 
   const badges = badgesOfSeat(state, seat);
-  if (badges.includes('revenge')) add('revenge', 'Sweet revenge', R.revenge);
-  for (const b of badges) if (R.firstBadge[b]) add(`badge-${b}`, b === 'first-draw' ? 'First to draw' : b === 'first-kill' ? 'First kill' : b === 'first-pivot' ? 'First into the pivot' : 'First to the centre', R.firstBadge[b]);
+  if (badges.includes('revenge')) add('revenge', 'Revenge', R.revenge);
+  for (const b of badges) if (R.firstBadge[b]) add(`badge-${b}`, b === 'first-draw' ? 'First draw' : b === 'first-kill' ? 'First kill' : b === 'first-pivot' ? 'First pivot' : 'First centre', R.firstBadge[b]);
 
   // Slipped away from every hunter: nobody got a coin of yours, even though the others were killing.
   const othersKilled = state.captures.reduce((sum, n, s) => (s === seat ? sum : sum + (n ?? 0)), 0);
-  if ((state.stats?.lost?.[seat] ?? 0) === 0 && othersKilled >= R.untouchedNeeds) add('untouched', 'Escaped every kill', R.untouched);
+  if ((state.stats?.lost?.[seat] ?? 0) === 0 && othersKilled >= R.untouchedNeeds) add('untouched', 'Untouched', R.untouched);
 
   const powers = Math.min(state.stats?.powers?.[seat] ?? 0, R.powerCap);
-  add('powers', 'Power throws', powers * R.powerThrow, powers);
+  add('powers', 'Power', powers * R.powerThrow, powers);
 
   return { total: items.reduce((a, i) => a + i.xp, 0), items };
 }

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSPrope
 import { createPortal } from 'react-dom';
 import { Ico } from './Ico';
 import { Collapse } from './Collapse';
+import { recordUse, topUsed, useUsage } from '../catalog/mostUsed';
 import { ATTACKS, attackIcon, type AttackKind, type Reaction, type ReactionEvent } from '../game/reactions';
 import { toggleFavourite, useFavourites, useLoadFavourites } from '../catalog/favourites';
 import { FAVOURITE_MAX, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
@@ -85,25 +86,47 @@ function ReactionList({
 }) {
   const list = itemsOf(useCatalog(), kind);
   const { favs, signedIn } = useFavourites();
+  const used = useUsage();
   const favourites = favs[kind].map((id) => list.find((i) => i.id === id)).filter((i): i is CatalogItem => !!i);
+  const frequent = topUsed(used[kind], list.map((i) => i.id)).map((id) => list.find((i) => i.id === id)!);
   const cell = (item: CatalogItem, keyPrefix: string) => (
-    <span key={`${keyPrefix}${item.id}`} className="fav-cell">
-      <button type="button" className={className} onClick={() => onPick(item)}>
-        {render(item)}
+    <span key={`${keyPrefix}${item.id}`} className={`fav-cell${kind === 'voice' && item.gif ? ' has-gif' : ''}`}>
+      <button type="button" className={`${className}${kind === 'voice' && item.gif ? ' has-gif' : ''}`} onClick={() => { recordUse(kind, item.id); onPick(item); }}>
+        {kind === 'voice' && item.gif ? (
+          <>
+            <GifImage src={item.gif} className="clip-gif" />
+            <span className="clip-gif-label"><SpeakerIcon size={13} /><ClipName text={t(item.text)} /></span>
+          </>
+        ) : render(item)}
       </button>
       {signedIn && keyPrefix === 'all-' && <FavStar kind={kind} item={item} />}
     </span>
   );
+  // The whole list first; what this player uses most, and their favourites, sit at the bottom, closest to the thumb.
   return (
     <div className={`reaction-kind kind-${kind}`}>
+      {kind === 'voice' && list.some((i) => i.gif) ? (
+        <>
+          <span className="reaction-label">{t('With GIF')}</span>
+          <div className="reaction-row reaction-all reaction-gifs">{list.filter((i) => i.gif).map((item) => cell(item, 'all-'))}</div>
+          <span className="reaction-label">{t('Audio only')}</span>
+          <div className="reaction-row reaction-all">{list.filter((i) => !i.gif).map((item) => cell(item, 'all-'))}</div>
+        </>
+      ) : (
+        <div className="reaction-row reaction-all">{list.map((item) => cell(item, 'all-'))}</div>
+      )}
+      {frequent.length > 0 && (
+        <div className="reaction-favs reaction-used" role="group" aria-label={t('Most used')}>
+          <span className="reaction-label">{t('Most used')}</span>
+          <div className="reaction-row">{frequent.map((item) => cell(item, 'used-'))}</div>
+        </div>
+      )}
       {signedIn && favourites.length > 0 && (
         <div className="reaction-favs" role="group" aria-label={t('Favourites')}>
           <span className="reaction-label">{t('Favourites')}</span>
           <div className="reaction-row">{favourites.map((item) => cell(item, 'fav-'))}</div>
         </div>
       )}
-      {signedIn && favourites.length > 0 && <span className="reaction-label">{t('All')}</span>}
-      <div className="reaction-row reaction-all">{list.map((item) => cell(item, 'all-'))}</div>
       {signedIn && favourites.length === 0 && <p className="reaction-hint">{t('Tap ☆ to keep up to {n} favourites here.', { n: FAVOURITE_MAX })}</p>}
     </div>
   );
@@ -286,12 +309,21 @@ function PhraseBadge({ id }: { id: string }) {
   return text ? <span className="rx-phrase">{t(text)}</span> : null;
 }
 
-/** Shows who is speaking, and what they said, on their own name. */
+/** A GIF from a web link. If it cannot be loaded (a dead link), it quietly shows nothing. */
+function GifImage({ src, className }: { src: string; className: string }) {
+  const [bad, setBad] = useState(false);
+  if (bad) return <span className={`${className} is-missing`} aria-hidden="true" />;
+  return <img className={className} src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" draggable={false} onError={() => setBad(true)} />;
+}
+
+/** Shows who is speaking, and what they said, on their own name. A clip with a GIF plays the GIF in a small box beside it. */
 function VoiceBadge({ id }: { id: string }) {
-  const label = useCatalog().find((i) => i.kind === 'voice' && i.id === id)?.text ?? '';
+  const item = useCatalog().find((i) => i.kind === 'voice' && i.id === id);
+  const label = item?.text ?? '';
   return (
-    <span className="rx-voice">
-      <SpeakerIcon size={14} /> {t(label)}
+    <span className={`rx-voice${item?.gif ? ' has-gif' : ''}`}>
+      {item?.gif && <GifImage src={item.gif} className="rx-gif" />}
+      <span className="rx-voice-text"><SpeakerIcon size={14} /> {t(label)}</span>
     </span>
   );
 }

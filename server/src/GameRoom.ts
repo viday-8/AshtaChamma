@@ -254,7 +254,7 @@ export class GameRoom {
       }
       // A signed-in player is known by username, so others can open their profile card.
       const accountId = this.accountOf.get(ws) ?? null;
-      if (accountId && accountId !== 'admin' && !room.hasAccount(joined.token)) {
+      if (accountId && !room.hasAccount(joined.token)) {
         const who = (await this.coin({ op: 'who', id: accountId })) as { username?: string | null } | null;
         // Known by username; a player without one (Google sign-in) is known by account id, so XP and the profile card still work.
         if (typeof who?.username === 'string') room.bindAccount(joined.token, { id: accountId, username: who.username || accountId });

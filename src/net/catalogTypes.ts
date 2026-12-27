@@ -26,6 +26,8 @@ export interface CatalogItem {
   trimEnd?: number;
   fadeInMs?: number;
   fadeOutMs?: number;
+  /** Voice clips: a web link to a GIF that plays with the clip. */
+  gif?: string;
 }
 
 export interface CatalogData {

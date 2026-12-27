@@ -91,7 +91,9 @@ describe('XP', () => {
     const s = new MemorySocial();
     recordGame(s, [{ account: 'a', won: true, xp: 40 }]);
     recordGame(s, [{ account: 'a', won: false, xp: -20 }, { account: 'b', won: false, xp: 99999 }]);
-    expect(s.stats('a')).toEqual({ played: 2, won: 1, xp: 40 });
+    expect(s.stats('a')).toEqual({ played: 2, won: 1, xp: 40, kills: 0, deaths: 0 });
+    recordGame(s, [{ account: 'k', won: false, kills: 3, deaths: 1 }, { account: 'k', won: false, kills: 2, deaths: 4 }]);
+    expect(s.stats('k')).toMatchObject({ kills: 5, deaths: 5 });
     expect(s.stats('b').xp).toBe(300);
     expect(s.stats('nobody').xp).toBe(0);
   });

@@ -141,8 +141,10 @@ function personOf(c: Ctx, id: string): Person | null {
   return row?.username ? { username: row.username, displayName: row.displayName } : null;
 }
 const idOf = (c: Ctx, username: unknown): string | null => {
-  const name = cleanUsername(username);
-  const row = name ? c.accounts.byUsername(name) : null;
+  const raw = typeof username === 'string' ? username.trim().toLowerCase() : '';
+  const name = /^u_[a-f0-9]{24}$/.test(raw) ? raw : cleanUsername(username);
+  // A Google player with no username is named by account id (the admin sees every player, so can add them too).
+  const row = name ? (/^u_[a-f0-9]{24}$/.test(name) ? c.accounts.byId(name) : c.accounts.byUsername(name)) : null;
   return row && row.role === 'user' ? row.id : null;
 };
 const isFriend = (c: Ctx, x: string, y: string): boolean => c.friends.link(x, y)?.status === 'accepted';

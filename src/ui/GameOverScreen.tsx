@@ -5,6 +5,7 @@ import type { GameAwards } from '../game/awards';
 import type { BadgeId } from '../game/types';
 import { BadgeStars } from './BadgeStars';
 import { CoinIcon } from './Coins';
+import { StatIcon } from './StatIcon';
 import { LevelBar } from './LevelBar';
 import { LEVEL_UP_COINS, XP_PER_LEVEL, levelOf, xpIntoLevel, type XpItem } from '../game/xp';
 import type { Quips } from '../game/quips';
@@ -15,6 +16,8 @@ export interface PodiumSeat {
   color: string;
   centre: number;
   kills: number;
+  /** How many of this player's coins were killed. */
+  deaths?: number;
   /** Badges this player earned in the game. */
   badges?: BadgeId[];
   /** Online bet games: the coins this player won (only the first finishers win). */
@@ -144,10 +147,14 @@ export function GameOverScreen({ placings, awards, quips, myXp, onRematch, remat
                 <span className="podium-name">
                   {p.name}
                   {isLast && <small> · {t('last')}</small>}
-                  {p.xp ? <span className="podium-xp" style={{ '--xd': `${0.9 + i * 0.28}s` } as CSSProperties}>+{p.xp} XP</span> : null}
                 </span>
-                <span className="podium-stats">{t('Centre')} {p.centre} · {t('Kills')} {p.kills}</span>
-                {p.coins ? <span className="podium-coins">+{p.coins.toLocaleString()} <CoinIcon size={14} /></span> : null}
+                {(p.xp || p.coins) ? (
+                  <span className="podium-gain">
+                    {p.xp ? <span className="podium-xp" style={{ '--xd': `${0.9 + i * 0.28}s` } as CSSProperties}>+{p.xp} XP</span> : null}
+                    {p.coins ? <span className="podium-coins">+{p.coins.toLocaleString()} <CoinIcon size={14} /></span> : null}
+                  </span>
+                ) : null}
+                <span className="podium-stats"><StatIcon kind="centre" n={p.centre} /><StatIcon kind="kill" n={p.kills} /><StatIcon kind="death" n={p.deaths ?? 0} /></span>
                 {p.badges && p.badges.length > 0 && (
                   <span className="podium-badges">
                     <BadgeStars badges={p.badges} />

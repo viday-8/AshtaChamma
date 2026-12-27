@@ -158,6 +158,7 @@ export function ReactionsAdmin() {
           setNote(t('"{name}" was added.', { name: label }));
         }}
         onSaveClip={(item, settings) => send({ op: 'updateClip', id: item.id, settings })}
+        onSaveGif={(item, url) => send({ op: 'setGif', id: item.id, url })}
         onError={setError}
       />
     </>
@@ -208,13 +209,34 @@ function ItemsCard({
         </button>
       </form>
       <ul className={`adm-catalog kind-${kind}`}>
-        {items.map((item) => (
+        {items.filter((i) => i.enabled).map((item) => (
           <ItemRow key={`${item.kind}:${item.id}`} item={item} busy={busy} onToggle={onToggle} onDelete={onDelete}>
             {render(item)}
           </ItemRow>
         ))}
       </ul>
+      <HiddenList items={items.filter((i) => !i.enabled)} kind={kind}>
+        {(item) => (
+          <ItemRow key={`${item.kind}:${item.id}`} item={item} busy={busy} onToggle={onToggle} onDelete={onDelete}>
+            {render(item)}
+          </ItemRow>
+        )}
+      </HiddenList>
     </Collapse>
+  );
+}
+
+/** The items taken out of the list. Show one again to put it back (and edit it); delete it to remove it for good. */
+function HiddenList({ items, kind, children }: { items: CatalogItem[]; kind: CatalogKind; children: (item: CatalogItem) => React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (items.length === 0) return null;
+  return (
+    <div className="adm-hidden">
+      <button type="button" className="adm-hidden-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Ico name="eyeOff" size={16} /> {t('Hidden')} ({items.length})
+      </button>
+      {open && <ul className={`adm-catalog kind-${kind} adm-hidden-list`}>{items.map((item) => children(item))}</ul>}
+    </div>
   );
 }
 
@@ -237,27 +259,24 @@ function ItemRow({
     <li className={`adm-catalog-item${item.enabled ? '' : ' is-off'}`}>
       <span className="adm-catalog-main">
         {children}
-        <small className={item.builtin ? 'adm-tag is-quiet' : 'adm-tag'}>{item.builtin ? t('built in') : t('added by you')}</small>
       </span>
       <span className="adm-catalog-actions">
         {extra}
-        <button type="button" className="icon-only" aria-pressed={item.enabled} aria-label={item.enabled ? t('Shown') : t('Hidden')} disabled={busy} onClick={() => void onToggle(item)} title={item.enabled ? t('Shown: click to take it out of the list') : t('Hidden: click to put it back in the list')}>
-          <Ico name={item.enabled ? 'eye' : 'eyeOff'} />
+        <button type="button" className="icon-only" aria-label={item.enabled ? t('Hide {name}', { name: item.text }) : t('Show {name} again', { name: item.text })} disabled={busy} onClick={() => void onToggle(item)} title={item.enabled ? t('Hide: move it to the Hidden list') : t('Show again: put it back in the list')}>
+          <Ico name={item.enabled ? 'eyeOff' : 'eye'} />
         </button>
-        {!item.builtin && (
-          <button
-            type="button"
-            className="is-danger icon-only"
-            disabled={busy}
-            title={t('Delete')}
-            aria-label={t('Delete {name}', { name: item.text })}
-            onClick={() => {
-              if (window.confirm(t('Delete "{name}" for good?', { name: item.text }))) void onDelete(item);
-            }}
-          >
-            <Ico name="trash" />
-          </button>
-        )}
+        <button
+          type="button"
+          className="is-danger icon-only"
+          disabled={busy}
+          title={t('Delete')}
+          aria-label={t('Delete {name}', { name: item.text })}
+          onClick={() => {
+            if (window.confirm(t('Delete "{name}" for good?', { name: item.text }))) void onDelete(item);
+          }}
+        >
+          <Ico name="trash" />
+        </button>
       </span>
     </li>
   );
@@ -270,6 +289,7 @@ function VoiceCard({
   onDelete,
   onUploaded,
   onSaveClip,
+  onSaveGif,
   onError,
 }: {
   items: CatalogItem[];
@@ -278,11 +298,13 @@ function VoiceCard({
   onDelete: (item: CatalogItem) => Promise<boolean>;
   onUploaded: (items: CatalogItem[], label: string) => void;
   onSaveClip: (item: CatalogItem, settings: ClipEditSettings) => Promise<boolean>;
+  onSaveGif: (item: CatalogItem, url: string) => Promise<boolean>;
   onError: (message: string | null) => void;
 }) {
   const [label, setLabel] = useState('');
   const [working, setWorking] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [gifId, setGifId] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
@@ -332,7 +354,7 @@ function VoiceCard({
         </label>
       </div>
       <ul className="adm-catalog kind-voice">
-        {items.map((item) => (
+        {items.filter((i) => i.enabled).map((item) => (
           <Fragment key={item.id}>
             <ItemRow
               item={item}
@@ -341,6 +363,7 @@ function VoiceCard({
               onDelete={onDelete}
               extra={
                 <>
+                  <button type="button" className={`icon-only adm-gif-btn${item.gif ? ' has-gif' : ''}`} aria-expanded={gifId === item.id} aria-label={t('GIF for {name}', { name: item.text })} title={item.gif ? t('Change or remove the GIF') : t('Add a GIF')} onClick={() => setGifId(gifId === item.id ? null : item.id)}>GIF</button>
                   <button type="button" className="adm-play" aria-label={t('Play {name}', { name: item.text })} title={t('Play')} onClick={() => playClip(item.id, 0, undefined, 'now')}>
                     <SpeakerIcon size={16} />
                   </button>
@@ -350,6 +373,11 @@ function VoiceCard({
             >
               <span>{item.text}</span>
             </ItemRow>
+            {gifId === item.id && (
+              <li className="adm-clip-editor-row">
+                <GifEditor item={item} busy={busy || working} onSave={(url) => onSaveGif(item, url)} />
+              </li>
+            )}
             {editingId === item.id && (
               <li className="adm-clip-editor-row">
                 <ClipEditor
@@ -369,7 +397,41 @@ function VoiceCard({
           </Fragment>
         ))}
       </ul>
+      <HiddenList items={items.filter((i) => !i.enabled)} kind="voice">
+        {(item) => (
+          <ItemRow key={item.id} item={item} busy={busy} onToggle={onToggle} onDelete={onDelete}>
+            <span>{item.text}</span>
+          </ItemRow>
+        )}
+      </HiddenList>
     </Collapse>
+  );
+}
+
+/** A GIF link for one voice clip: paste it, see it, save it. An empty link takes the GIF away. */
+function GifEditor({ item, busy, onSave }: { item: CatalogItem; busy: boolean; onSave: (url: string) => Promise<boolean> }) {
+  const [url, setUrl] = useState(item.gif ?? '');
+  const [shown, setShown] = useState(item.gif ?? '');
+  const [note, setNote] = useState<string | null>(null);
+  const [broken, setBroken] = useState(false);
+  return (
+    <form
+      className="adm-gif-editor"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setNote(null);
+        void onSave(url.trim()).then((ok) => setNote(ok ? (url.trim() ? t('GIF saved.') : t('GIF removed.')) : t('Paste a full https link to a GIF.')));
+      }}
+    >
+      <label className="adm-gif-field">
+        <span>{t('GIF link (https)')}</span>
+        <input className="online-name-input" inputMode="url" placeholder="https://media.giphy.com/…/giphy.gif" value={url} maxLength={600} onChange={(e) => { setUrl(e.target.value); setNote(null); }} onBlur={() => { setShown(url.trim()); setBroken(false); }} />
+      </label>
+      {shown && !broken && <img className="adm-gif-preview" src={shown} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />}
+      {shown && broken && <small className="adm-error">{t('This link did not load as a picture.')}</small>}
+      <button type="submit" className="btn-primary" disabled={busy}>{t('Save GIF')}</button>
+      {note && <small className="muted" role="status">{note}</small>}
+    </form>
   );
 }
 

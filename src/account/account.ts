@@ -218,9 +218,9 @@ export function recordFinishedGame(entry: HistoryEntry): void {
 }
 
 /** A finished game against bots: the signed-in player's XP (and win) counts towards their level. */
-export async function recordPracticeGame(won: boolean, xp: number): Promise<void> {
+export async function recordPracticeGame(won: boolean, xp: number, kills = 0, deaths = 0): Promise<void> {
   if (!getSession()) return;
-  await authFetch('/api/me/practice', { body: { won, xp } });
+  await authFetch('/api/me/practice', { body: { won, xp, kills, deaths } });
 }
 
 /** Sends the history already on this device to the account, once per account, right after signing in. */

@@ -352,7 +352,7 @@ export function registrationStats(store: AccountStore, since: number, until: num
 
 /** Level-up coins for XP that moved a player from `before` to their current XP. */
 /** Practice games (against bots) report their own XP: at most this much a game, and not closer together than this. */
-const PRACTICE_XP_CAP = 60;
+const PRACTICE_XP_CAP = 150;
 const PRACTICE_GAP_MS = 45_000;
 
 function payLevels(social: SocialStore, coins: CoinStore, id: string, before: number, now: number): void {
@@ -361,7 +361,7 @@ function payLevels(social: SocialStore, coins: CoinStore, id: string, before: nu
 }
 
 /** Counts a finished game and pays 500 coins for every level a player reached. The reference names the level, so a repeat never pays twice. */
-export function recordGameWithRewards(social: SocialStore, coins: CoinStore, list: { account: string; won: boolean; xp?: number }[], now: number): void {
+export function recordGameWithRewards(social: SocialStore, coins: CoinStore, list: { account: string; won: boolean; xp?: number; kills?: number; deaths?: number }[], now: number): void {
   const before = new Map(list.map((p) => [p.account, social.stats(p.account).xp]));
   recordGame(social, list);
   for (const p of list) payLevels(social, coins, p.account, before.get(p.account) ?? 0, now);
@@ -518,10 +518,11 @@ export class Accounts {
     if (op === 'who' && id) {
       const row = this.store.byId(id);
       // A Google account has no username (""): it is still a signed-in player, who earns XP and can be looked at by id.
-      return Response.json({ username: row?.role === 'user' ? (row.username ?? '') : null });
+      // The owner (admin) earns XP and levels up too: known in a room as "admin".
+      return Response.json({ username: row?.role === 'user' ? (row.username ?? '') : row?.role === 'admin' ? 'admin' : null });
     }
     if (op === 'f:gameDone' && Array.isArray(body?.players)) {
-      const list = (body.players as { account?: unknown; won?: unknown; xp?: unknown }[]).flatMap((p) => (typeof p.account === 'string' && /^u_[a-f0-9]{24}$/.test(p.account) ? [{ account: p.account, won: p.won === true, xp: Number(p.xp) || 0 }] : []));
+      const list = (body.players as { account?: unknown; won?: unknown; xp?: unknown; kills?: unknown; deaths?: unknown }[]).flatMap((p) => (typeof p.account === 'string' && /^(u_[a-f0-9]{24}|admin)$/.test(p.account) ? [{ account: p.account, won: p.won === true, xp: Number(p.xp) || 0, kills: Number(p.kills) || 0, deaths: Number(p.deaths) || 0 }] : []));
       recordGameWithRewards(this.social, this.coins, list, now);
       return Response.json({ ok: true });
     }
@@ -546,7 +547,7 @@ export class Accounts {
       };
       // The admin sees every signed-in player as a friend (no requests to send or accept; the players never see the admin).
       if (id === 'admin' && op === 'f:list') {
-        const friends = this.store.users().flatMap((u) => (u.role === 'user' && u.username ? [{ username: u.username, displayName: u.displayName, added: this.friends.link('admin', u.id)?.status === 'accepted', ...statusOf(u.id) }] : []));
+        const friends = this.store.users().flatMap((u) => (u.role === 'user' ? [{ username: u.username ?? u.id, displayName: u.displayName, added: this.friends.link('admin', u.id)?.status === 'accepted', ...statusOf(u.id) }] : []));
         return Response.json({ friends, incoming: [], outgoing: [], asksToMe: [], myAsks: [], sentToday: 0, cap: 0 });
       }
       // The admin adds a player as a friend (accepted at once) or takes them off the list of added friends.
@@ -639,7 +640,7 @@ export class Accounts {
     if (!account) return Response.json({ error: 'Account not found.' }, { status: 404 });
 
     const xp = this.social.stats(id).xp;
-    if (op === 'get') return Response.json({ ...account, xp });
+    if (op === 'get') return Response.json({ ...account, xp, kills: this.social.stats(id).kills, deaths: this.social.stats(id).deaths, played: this.social.stats(id).played, won: this.social.stats(id).won });
     if (op === 'update') {
       const checked = validatePatch(body?.patch);
       if (!checked.ok) return Response.json({ error: checked.error }, { status: 400 });
@@ -669,12 +670,12 @@ export class Accounts {
     if (op === 'history') return Response.json(this.store.history(id));
     if (op === 'practice') {
       // A finished game against bots: the player's own XP counts (capped, and not more often than a real game could end).
-      if (!/^u_[a-f0-9]{24}$/.test(id)) return Response.json({ ok: false, error: 'Sign in to earn XP.' }, { status: 403 });
+      if (!/^(u_[a-f0-9]{24}|admin)$/.test(id)) return Response.json({ ok: false, error: 'Sign in to earn XP.' }, { status: 403 });
       const last = this.lastPractice.get(id) ?? 0;
       if (now - last < PRACTICE_GAP_MS) return Response.json({ ok: false, error: 'Too soon.' }, { status: 429 });
       this.lastPractice.set(id, now);
       const xp = Math.max(0, Math.min(PRACTICE_XP_CAP, Math.floor(Number(body?.xp) || 0)));
-      recordGameWithRewards(this.social, this.coins, [{ account: id, won: body?.won === true, xp }], now);
+      recordGameWithRewards(this.social, this.coins, [{ account: id, won: body?.won === true, xp, kills: Number(body?.kills) || 0, deaths: Number(body?.deaths) || 0 }], now);
       return Response.json({ ok: true, xp: this.social.stats(id).xp });
     }
     if (op === 'addHistory') {

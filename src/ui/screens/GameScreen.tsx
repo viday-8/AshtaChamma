@@ -11,6 +11,7 @@ import { openFeedback } from '../FeedbackDialog';
 import { GameSettingsSheet } from '../GameSettingsSheet';
 import { MenuItem } from '../MenuItems';
 import { startPlayTimer, track } from '../../diagnostics/analytics';
+import { StatIcon } from '../StatIcon';
 import { setGameActive } from '../gameActive';
 import { recordFinishedGame, recordPracticeGame } from '../../account/account';
 import { formatClock, gameElapsedMs, gameSeconds } from '../../game/gameClock';
@@ -491,7 +492,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     if (botGameSeat === null || practiceSent.current) return;
     practiceSent.current = true;
     const won = (liveState.placings?.[0] ?? liveState.winner) === botGameSeat;
-    void recordPracticeGame(won, gameXp(liveState, botGameSeat).total).then(() => { void refreshAccount(); void refreshCoins(); });
+    void recordPracticeGame(won, gameXp(liveState, botGameSeat).total, liveState.captures[botGameSeat] ?? 0, liveState.stats?.lost?.[botGameSeat] ?? 0).then(() => { void refreshAccount(); void refreshCoins(); });
   }, [liveState?.phase, botGameSeat]);
 
   // A finished online game has nothing to continue.
@@ -1033,6 +1034,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
    * It only watches the game log, so it never slows the game down.
    */
   const [skipPop, setSkipPop] = useState<{ key: number; seat: number; value: string } | null>(null);
+  /** "Missed a kill": shown at the name of the player who had a kill and moved something else. */
+  const [missPop, setMissPop] = useState<{ key: number; seat: number; victim: string } | null>(null);
   const skipKey = useRef(0);
   const seenLog = useRef<number | null>(null);
   const logLength = state?.log.length ?? 0;
@@ -1043,6 +1046,14 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     if (before === null || state.log.length <= before) return;
     let found: { seat: number; value: string } | null = null;
     for (const e of state.log.slice(before)) {
+      const missed = /^.+ missed killing (.+)'s coin \d+\.$/.exec(e.text);
+      if (missed && e.seat !== null) {
+        skipKey.current += 1;
+        const seat = e.seat;
+        const key = skipKey.current;
+        setMissPop({ key, seat, victim: missed[1] });
+        window.setTimeout(() => setMissPop((cur) => (cur && cur.key === key ? null : cur)), 2600);
+      }
       const one = /^.+'s (\d+) has no move, so it is cancelled\.$/.exec(e.text);
       const all = /^.+ has no legal move with ([\d, ]+)\.$/.exec(e.text);
       const value = one ? one[1] : all ? all[1].replace(/\s*,\s*/g, ' · ').trim() : null;
@@ -1254,6 +1265,11 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               </svg>
             </button>
           )}
+          {missPop?.seat === cfg.seat && (
+            <span key={missPop.key} className="miss-pop" role="status">
+              {t('Missed a kill!')}<small>{t('{name} could have killed {victim}', { name: cfg.name, victim: missPop.victim })}</small>
+            </span>
+          )}
           {skipPop?.seat === cfg.seat && (
             <span key={skipPop.key} className="skip-pop" role="status" aria-label={t('{n} cannot be used', { n: skipPop.value })}>
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
@@ -1315,8 +1331,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             </div>
           )}
           <p className="home-stats">
-            <span>{t('Home')} {c.home} · {t('Track')} {c.board}</span>
-            <span>{t('Centre')} {c.finished} · {t('Kills')} {state.captures[cfg.seat]}</span>
+            <span><StatIcon kind="home" n={c.home} /><StatIcon kind="track" n={c.board} /></span>
+            <span><StatIcon kind="centre" n={c.finished} /><StatIcon kind="kill" n={state.captures[cfg.seat] ?? 0} /><StatIcon kind="death" n={state.stats?.lost?.[cfg.seat] ?? 0} /></span>
           </p>
           {isCurrent && canMoveNow && (
             <span key={state.version} className="move-timer" style={{ animation: `timer-show 1ms linear ${TIMER_GRACE_MS}ms forwards, move-countdown ${moveSeconds}s linear ${TIMER_GRACE_MS}ms forwards` }} aria-hidden="true" />
@@ -1700,6 +1716,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               color: SEAT_COLORS[seat],
               centre: countsFor(state.coins, seat).finished,
               kills: state.captures[seat] ?? 0,
+              deaths: state.stats?.lost?.[seat] ?? 0,
               coins: update?.bet?.payouts?.[seat],
               badges: badgesOfSeat(state, seat),
               xp: xpSeats.has(seat) ? gameXp(state, seat).total : undefined,

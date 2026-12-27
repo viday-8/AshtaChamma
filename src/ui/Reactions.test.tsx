@@ -103,3 +103,42 @@ describe('Favourites in the reactions panel', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('Voice reactions with a GIF', () => {
+  it('lists clips with a GIF in their own section (GIF shown), and the others under "Audio only"', async () => {
+    const { setCatalog, getCatalog } = await import('../catalog/catalogStore');
+    const before = getCatalog();
+    setCatalog([
+      { id: 'v1', kind: 'voice', text: 'Boom', builtin: false, enabled: true, gif: 'https://media.example.com/boom.gif' },
+      { id: 'v2', kind: 'voice', text: 'Plain clip', builtin: false, enabled: true },
+    ]);
+    const onSend = tray();
+    fireEvent.click(screen.getByRole('button', { name: 'Voice reactions' }));
+    expect(screen.getByText('With GIF')).toBeTruthy();
+    expect(screen.getByText('Audio only')).toBeTruthy();
+    const img = document.querySelector('.clip-gif') as HTMLImageElement;
+    expect(img.getAttribute('src')).toBe('https://media.example.com/boom.gif');
+    fireEvent.click(document.querySelector('.voice-clip.has-gif')!);
+    expect(onSend).toHaveBeenCalledWith({ kind: 'voice', clip: 'v1' });
+    setCatalog(before);
+  });
+});
+
+describe('Most used and favourites sit at the bottom of the panel', () => {
+  it('shows "Most used" after the whole list, once something has been sent', async () => {
+    const { resetUsage } = await import('../catalog/mostUsed');
+    resetUsage();
+    tray();
+    fireEvent.click(screen.getByRole('button', { name: 'Reactions' }));
+    expect(screen.queryByRole('group', { name: 'Most used' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Hurry up!' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reactions' }));
+    const used = screen.getAllByRole('group', { name: 'Most used' });
+    expect(used.length).toBeGreaterThan(0);
+    const phrases = used[0].closest('.reaction-kind')!;
+    const all = phrases.querySelector('.reaction-all')!;
+    // The "Most used" block comes after the whole list in the page
+    expect(all.compareDocumentPosition(used[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    resetUsage();
+  });
+});

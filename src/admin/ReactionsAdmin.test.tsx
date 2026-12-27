@@ -31,37 +31,42 @@ describe('The admin Reactions page', () => {
     expect(await screen.findByText('Quick phrases')).toBeInTheDocument();
     expect(screen.getByText('Oh my god flash man')).toBeInTheDocument();
     expect(screen.getByText('Hurry up!')).toBeInTheDocument();
-    expect(screen.getAllByText('built in').length).toBe(29);
+    expect(screen.queryByText('built in')).toBeNull(); // no "built in" / "added by you" tags any more
     // The clips that used to play on their own are ordinary clips in the list now
     expect(screen.getByText('Sukhibava')).toBeInTheDocument();
     expect(screen.getByText('Party leda pushpa')).toBeInTheDocument();
     expect(screen.queryByText('Automatic game sounds')).toBeNull();
   });
 
-  it('adds an emoji, and the new one can be deleted (a built-in one cannot)', async () => {
+  it('adds an emoji, and any item (the new one or a built-in one) can be deleted', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<ReactionsAdmin />);
     await screen.findByText('Quick phrases');
     fireEvent.change(screen.getByLabelText(/Add an emoji/), { target: { value: '🔥' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[0]);
     await waitFor(() => expect(calls.some((c) => (c.body as { op?: string })?.op === 'addEmoji')).toBe(true));
-    expect(await screen.findByText('added by you')).toBeInTheDocument();
-    // Only the new one has a Delete button
-    expect(screen.getAllByRole('button', { name: /^Delete / })).toHaveLength(1);
+    expect(screen.queryByText('added by you')).toBeNull();
+    // Every visible item has a Delete button, built-in ones too
+    expect(screen.getAllByRole('button', { name: /^Delete / }).length).toBeGreaterThan(20);
     fireEvent.click(screen.getByRole('button', { name: 'Delete 🔥' }));
     await waitFor(() => expect(calls.some((c) => (c.body as { op?: string })?.op === 'delete')).toBe(true));
-    await waitFor(() => expect(screen.queryByText('added by you')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Hurry up!' }));
+    await waitFor(() => expect(calls.some((c) => (c.body as { op?: string; id?: string })?.op === 'delete' && (c.body as { id?: string }).id === 'p2')).toBe(true));
   });
 
-  it('takes an item out of the list and puts it back', async () => {
+  it('hides an item into the Hidden list, and shows it again from there', async () => {
     render(<ReactionsAdmin />);
     await screen.findByText('Quick phrases');
-    const first = screen.getAllByRole('button', { name: 'Shown' })[0];
-    fireEvent.click(first);
+    expect(screen.queryByText(/^Hidden \(/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Hurry up!' }));
     await waitFor(() => expect(calls[calls.length - 1]?.body).toMatchObject({ op: 'setEnabled', enabled: false }));
-    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Hidden' })).toHaveLength(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Hidden' }));
+    // It left the visible list; the Hidden list holds it
+    const toggle = await screen.findByRole('button', { name: /Hidden \(1\)/ });
+    expect(screen.queryByRole('button', { name: 'Hide Hurry up!' })).toBeNull();
+    fireEvent.click(toggle);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Hurry up! again' }));
     await waitFor(() => expect(calls[calls.length - 1]?.body).toMatchObject({ op: 'setEnabled', enabled: true }));
+    await waitFor(() => expect(screen.queryByText(/^Hidden \(/)).toBeNull());
   });
 });
 

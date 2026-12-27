@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.6.2 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.7.1 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1032,3 +1032,18 @@ keep two players out of the same room). Friends' status is visible to friends on
 - The "Update available" notice stays hidden while a game is being played (online or against bots) and shows once the game is over or left.
 - The XP seats are remembered once known, and a signed-in player's own seat always counts, so a reconnect or a reload cannot make the XP chips vanish.
 - Manual test: with a newer version deployed, the notice does not appear in a game, appears on Home. Online game with two signed-in players: reload one of them mid-game; both seats still show "+N XP" and the own chip.
+
+#### [~] 8.35 Admin level-ups, power-throw XP, end card, missed kills, K/D, admin player list, GIF reactions (v0.7.0)
+- The owner (admin) earns XP and levels up (and coins for each level) like any player, online and against bots.
+- Power throws no longer stop giving XP after 6 (the cap was removed). Kills still stop at 10.
+- End card: name, "+N XP" and coins are on one line. XP lines are short ("Played", "Win", "Kills", "Centre", "Revenge", "Power" …). The stats under each name are small icons (home, track, centre, kills, deaths), also on each player's card in the game. Deaths = your coins that were killed.
+- Lifetime kills and deaths are saved per account; the profile shows K/D, Kills, Deaths and Won/Played (also on another player's card as K/D). No XP is given for deaths.
+- A person who had a kill with the number they used but moved another coin gets "Missed a kill!" at their name and a log line ("X missed killing Y's coin N."). Bots are not flagged.
+- The admin's friends list shows every registered player (also Google players with no username), online or offline, with Add friend.
+- Voice reactions can have a GIF: admin taps GIF on a clip, pastes an https link, saves. The picker shows clips with GIF first (GIF tiles with the name under them) and "Audio only" below, in a scrolling panel. In the game, a small box with the GIF, speaker and name pops up at the sender's name.
+- Manual test: (1) admin plays online or vs bots: XP chip grows, level ring goes up at 50 XP. (2) Play until more than 6 power throws: "+1 XP" keeps appearing. (3) Finish a game: the card layout, short XP lines, icons. (4) Have a kill with a 4 and move another coin: "Missed a kill!". (5) Open your profile: K/D. (6) Admin Friends: all players listed, Add friend works. (7) Admin Reactions > Voice clips > GIF: save a link, open the picker as a player, send it.
+
+#### [~] 8.36 Most used at the bottom; hide, hidden list and delete for every reaction (v0.7.1)
+- Players: in the Reactions and Voice panels the whole list comes first. Below it, "Most used" (the 5 you send most, counted on this device) and then "Favourites" (signed-in players), so both are at the bottom.
+- Admin: the "built in" / "added by you" tags are gone. Every item (emoji, phrase, voice clip; built-in or added) has Hide (eye) and Delete (bin). Hidden items leave the main list and wait under "Hidden (n)"; there you can Show again or Delete. Editing (audio trim, GIF) is only on visible items. Deleting a built-in item removes it for good (it is marked removed on the server).
+- Manual test: (1) as a player, send a clip three times; open Voice reactions: "Most used" with that clip is under the list, "Favourites" under it. (2) Admin > Reactions: hide a clip, open "Hidden (1)", Show again; delete a built-in phrase (it disappears for players too).

@@ -98,7 +98,7 @@ export function FriendsDialog({ onClose, admin = false, intent }: { onClose: () 
   const Who = ({ p, status, seen }: { p: Person; status?: Status; seen?: number }) => (
     <span className="friend-who">
       <b>{status && <i className={`presence-dot is-${status}`} aria-hidden="true" />}{p.displayName}</b>
-      <small>@{p.username}{(p as Friend).admin ? <> · {t('Admin')}</> : status && <> · {status === 'offline' ? lastSeenText(seen) : t(STATUS_TEXT[status])}</>}</small>
+      <small>{!/^u_[a-f0-9]{24}$/.test(p.username) && <>@{p.username}</>}{(p as Friend).admin ? <> · {t('Admin')}</> : status && <> · {status === 'offline' ? lastSeenText(seen) : t(STATUS_TEXT[status])}</>}</small>
     </span>
   );
   const friendRow = (p: (typeof v.friends)[number]) => (

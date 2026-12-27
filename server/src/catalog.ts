@@ -114,6 +114,9 @@ export interface CatalogStore {
   /** The site theme the admin chose, and whether everyone sees it. */
   siteTheme(): SiteThemeState;
   setSiteTheme(state: SiteThemeState): void;
+  /** The GIF (a web link) that plays with a voice clip, by clip id. */
+  gifs(): Record<string, string>;
+  setGif(id: string, url: string | null): void;
 }
 
 export interface ClipEditSettings {
@@ -131,6 +134,9 @@ export class MemoryCatalog implements CatalogStore {
   private blobs = new Map<string, Uint8Array>();
   private builtinEdits = new Map<string, ClipEditSettings>();
   private theme: SiteThemeState = NO_SITE_THEME;
+  private gifMap = new Map<string, string>();
+  gifs() { return Object.fromEntries(this.gifMap); }
+  setGif(id: string, url: string | null) { if (url) this.gifMap.set(id, url); else this.gifMap.delete(id); }
   siteTheme() {
     return this.theme;
   }
@@ -147,6 +153,7 @@ export class MemoryCatalog implements CatalogStore {
   removeCustom(id: string) {
     const before = this.rows.length;
     this.rows = this.rows.filter((r) => r.id !== id);
+    this.gifMap.delete(id);
     this.blobs.delete(id);
     this.off.delete(id);
     return this.rows.length < before;
@@ -180,6 +187,7 @@ export class MemoryCatalog implements CatalogStore {
 /** The whole list as it stands: the built-in items, then the admin's own, each marked on or off. */
 export function currentItems(store: CatalogStore): CatalogItem[] {
   const off = store.disabled();
+  const gifs = store.gifs();
   const custom = store.customs().map((c): CatalogItem => ({
     id: c.id,
     kind: c.kind,
@@ -194,11 +202,12 @@ export function currentItems(store: CatalogStore): CatalogItem[] {
       ...(c.trimEnd != null ? { trimEnd: c.trimEnd } : {}),
       ...(c.fadeInMs != null ? { fadeInMs: c.fadeInMs } : {}),
       ...(c.fadeOutMs != null ? { fadeOutMs: c.fadeOutMs } : {}),
+      ...(gifs[c.id] ? { gif: gifs[c.id] } : {}),
     } : {}),
   }));
-  return [...builtinItems().map((b) => {
+  return [...builtinItems().filter((b) => !off.has(`removed:${b.kind}:${b.id}`)).map((b) => {
     const edits = b.kind === 'voice' ? store.clipSettings(b.id) : null;
-    return { ...b, enabled: !off.has(`${b.kind}:${b.id}`), ...(edits ?? {}) };
+    return { ...b, enabled: !off.has(`${b.kind}:${b.id}`), ...(edits ?? {}), ...(b.kind === 'voice' && gifs[b.id] ? { gif: gifs[b.id] } : {}) };
   }), ...custom];
 }
 
@@ -265,6 +274,30 @@ export function updateClipSettings(store: CatalogStore, id: string, raw: unknown
   return { ok: true };
 }
 
+/** A link to a GIF (https, a picture address) for a voice clip; an empty link takes it away. */
+export function cleanGifUrl(raw: unknown): string | null | undefined {
+  if (raw === null || raw === undefined || (typeof raw === 'string' && raw.trim() === '')) return null;
+  if (typeof raw !== 'string') return undefined;
+  const text = raw.trim();
+  if (text.length > 600) return undefined;
+  try {
+    const u = new URL(text);
+    if (u.protocol !== 'https:' || !u.hostname.includes('.') || u.username || u.password) return undefined;
+    return u.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+export function setClipGif(store: CatalogStore, id: string, raw: unknown): CatalogResult {
+  const exists = currentItems(store).some((i) => i.kind === 'voice' && i.id === id);
+  if (!exists) return { ok: false, error: 'That audio clip could not be found.' };
+  const url = cleanGifUrl(raw);
+  if (url === undefined) return { ok: false, error: 'Paste a full https link to a GIF.' };
+  store.setGif(id, url);
+  return { ok: true };
+}
+
 /** Takes an item out of the list (or puts it back). Works for built-in and custom items. */
 export function setEnabled(store: CatalogStore, kind: CatalogKind, id: string, enabled: boolean): CatalogResult {
   const item = currentItems(store).find((i) => i.kind === kind && i.id === id);
@@ -273,9 +306,19 @@ export function setEnabled(store: CatalogStore, kind: CatalogKind, id: string, e
   return { ok: true };
 }
 
-/** Deletes an item the admin added. A built-in item cannot be deleted, only taken out of the list. */
+/**
+ * Deletes an item for good, built-in or added by the admin. A built-in item cannot leave the program, so it is
+ * marked as removed and never listed again; an added one is erased with its audio.
+ */
 export function deleteCustom(store: CatalogStore, kind: CatalogKind, id: string): CatalogResult {
-  if (!CUSTOM_ID.test(id)) return { ok: false, error: 'A built-in item cannot be deleted. Take it out of the list instead.' };
+  if (!CUSTOM_ID.test(id)) {
+    const builtin = builtinItems().some((b) => b.kind === kind && b.id === id) && !store.disabled().has(`removed:${kind}:${id}`);
+    if (!builtin) return { ok: false, error: 'That item is not in the list.' };
+    store.setDisabled(`removed:${kind}:${id}`, true);
+    store.setDisabled(`${kind}:${id}`, false);
+    store.setGif(id, null);
+    return { ok: true };
+  }
   const row = store.customs().find((c) => c.id === id && c.kind === kind);
   if (!row) return { ok: false, error: 'That item is not in the list.' };
   store.removeCustom(id);
@@ -298,6 +341,13 @@ class SqlCatalog implements CatalogStore {
     sql.exec(`CREATE TABLE IF NOT EXISTS disabled_items (id TEXT PRIMARY KEY)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
     sql.exec(`CREATE TABLE IF NOT EXISTS builtin_clip_settings (id TEXT PRIMARY KEY, duration REAL NOT NULL, trim_start REAL NOT NULL, trim_end REAL NOT NULL, fade_in_ms REAL NOT NULL, fade_out_ms REAL NOT NULL, volume REAL NOT NULL)`);
+  }
+  gifs(): Record<string, string> {
+    return Object.fromEntries(this.sql.exec("SELECT key, value FROM site_settings WHERE key LIKE 'gif:%'").toArray().map((r) => [String(r.key).slice(4), String(r.value)]));
+  }
+  setGif(id: string, url: string | null): void {
+    if (url) this.sql.exec("INSERT INTO site_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", `gif:${id}`, url);
+    else this.sql.exec('DELETE FROM site_settings WHERE key = ?', `gif:${id}`);
   }
   siteTheme(): SiteThemeState {
     const row = this.sql.exec("SELECT value FROM site_settings WHERE key = 'theme'").toArray()[0];
@@ -410,6 +460,8 @@ export class Catalog {
       result = checked.ok ? addClip(this.store, checked.clip, now) : checked;
     } else if (op === 'updateClip' && typeof body?.id === 'string') {
       result = updateClipSettings(this.store, body.id, body.settings);
+    } else if (op === 'setGif' && typeof body?.id === 'string') {
+      result = setClipGif(this.store, body.id, body.url);
     } else if (op === 'setEnabled' && (body?.kind === 'emoji' || body?.kind === 'phrase' || body?.kind === 'voice') && typeof body.id === 'string') {
       result = setEnabled(this.store, body.kind, body.id, body.enabled === true);
     } else if (op === 'delete' && (body?.kind === 'emoji' || body?.kind === 'phrase' || body?.kind === 'voice') && typeof body.id === 'string') {

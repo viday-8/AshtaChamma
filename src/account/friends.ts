@@ -82,6 +82,8 @@ export interface ProfileCard extends Person {
   played: number;
   won: number;
   xp?: number;
+  kills?: number;
+  deaths?: number;
   relation: 'none' | 'friend' | 'sent' | 'received';
   blocked: boolean;
 }

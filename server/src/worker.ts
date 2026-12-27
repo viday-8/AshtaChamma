@@ -333,8 +333,8 @@ export default {
         return json(r.data, r.status);
       }
       if (url.pathname === '/api/me/practice' && request.method === 'POST') {
-        const body = (await request.json().catch(() => null)) as { won?: unknown; xp?: unknown } | null;
-        const r = await callAccounts({ op: 'practice', id: me.uid, won: body?.won === true, xp: body?.xp });
+        const body = (await request.json().catch(() => null)) as { won?: unknown; xp?: unknown; kills?: unknown; deaths?: unknown } | null;
+        const r = await callAccounts({ op: 'practice', id: me.uid, won: body?.won === true, xp: body?.xp, kills: body?.kills, deaths: body?.deaths });
         return json(r.data, r.status);
       }
       if (url.pathname === '/api/me/history' && request.method === 'POST') {
@@ -424,8 +424,8 @@ export default {
         const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
         if (!body) return json({ error: 'Nothing to do.' }, 400);
         const op = body.op;
-        if (op !== 'addEmoji' && op !== 'addPhrase' && op !== 'setEnabled' && op !== 'delete' && op !== 'updateClip') return json({ error: 'Not found.' }, 404);
-        const res = await callCatalog({ op, emoji: body.emoji, text: body.text, kind: body.kind, id: body.id, enabled: body.enabled, settings: body.settings, event: body.event, clipId: body.clipId });
+        if (op !== 'addEmoji' && op !== 'addPhrase' && op !== 'setEnabled' && op !== 'delete' && op !== 'updateClip' && op !== 'setGif') return json({ error: 'Not found.' }, 404);
+        const res = await callCatalog({ op, emoji: body.emoji, text: body.text, kind: body.kind, id: body.id, enabled: body.enabled, settings: body.settings, url: body.url, event: body.event, clipId: body.clipId });
         return json(await res.json().catch(() => null), res.status);
       }
       // The site theme: only the admin reads the setting or changes it.

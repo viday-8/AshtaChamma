@@ -14079,3 +14079,60 @@ html .update-banner .update-later:hover { background: rgba(255, 255, 255, 0.1); 
 @media (max-width: 520px) { .adm-lb li { grid-template-columns: 1.6rem minmax(0, 1fr) auto auto; } .adm-lb-bar { display: none; } }
 
 .xp-mine { margin-left: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 999px; background: rgba(70, 209, 123, 0.16); color: #7ee2a0; font-weight: 800; font-size: 0.75rem; white-space: nowrap; font-variant-numeric: tabular-nums; align-self: center; }
+
+/* End card: name, XP and coins on one line; the stats below as small icons */
+.podium-row { grid-template-columns: 62px 34px 1fr auto; }
+.podium-row .podium-gain { grid-column: 4; display: inline-flex; align-items: center; gap: 0.35rem; justify-self: end; white-space: nowrap; }
+.podium-row .podium-gain .podium-xp, .podium-row .podium-gain .podium-coins { margin: 0; }
+.podium-row .podium-stats { grid-column: 3 / -1; }
+.podium-row .podium-badges { grid-column: 3 / -1; margin-left: 0; }
+@media (max-width: 480px) { .podium-row { grid-template-columns: 52px 30px 1fr auto; } .podium-row .podium-stats { display: flex; } }
+@media (max-height: 900px) { .podium-row .podium-stats { display: flex; } }
+.stat-icon { display: inline-flex; align-items: center; gap: 0.2rem; margin-right: 0.55rem; font-variant-numeric: tabular-nums; }
+.stat-icon b { font-weight: 800; }
+.stat-icon svg { flex: none; opacity: 0.9; }
+.stat-kill { color: #ff9a8a; } .stat-death { color: #c9b8ff; } .stat-centre { color: var(--gold-hi, #f3cd6b); }
+.home-stats .stat-icon { margin-right: 0.5rem; }
+.xp-items li span { text-transform: none; }
+
+/* "Missed a kill": a short note at the name of the player who had a kill and moved something else */
+.miss-pop {
+  position: absolute; left: 50%; top: -6px; z-index: 7; transform: translate(-50%, -100%);
+  display: inline-flex; flex-direction: column; align-items: center; gap: 0.1rem; max-width: 92vw;
+  padding: 0.3rem 0.8rem; border-radius: 14px; background: rgba(11, 15, 25, 0.95); color: #ffb09e; font-weight: 800; font-size: 0.95rem;
+  pointer-events: none; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); text-align: center; animation: miss-pop-in 2600ms ease-out forwards;
+}
+.miss-pop small { color: #e7e9f3; font-weight: 600; font-size: 0.72rem; }
+@keyframes miss-pop-in { 0% { opacity: 0; transform: translate(-50%, -60%) scale(0.6); } 12% { opacity: 1; transform: translate(-50%, -100%) scale(1.1); } 20%, 80% { opacity: 1; transform: translate(-50%, -100%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -115%); } }
+
+/* Voice reactions with a GIF: a small box with the GIF, the speaker and the name. Never covers the board. */
+.rx-voice.has-gif { flex-direction: column; align-items: center; gap: 0.2rem; padding: 0.2rem 0.3rem 0.25rem; border-radius: 12px; white-space: normal; max-width: 7.5rem; }
+.rx-voice .rx-voice-text { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.rx-gif { width: 5.2rem; height: 3.6rem; object-fit: cover; border-radius: 8px; background: rgba(0, 0, 0, 0.35); display: block; }
+.rx-gif.is-missing { display: none; }
+.game-screen .seat-info .rx-voice.has-gif { padding: 0.15rem 0.25rem 0.2rem; }
+.game-screen .seat-info .rx-gif { width: 4.4rem; height: 3rem; }
+/* In the picker: GIF tiles with the name below (the name scrolls when it is long) */
+.reaction-panel .reaction-gifs { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr)); gap: 0.5rem; }
+.kind-voice .fav-cell.has-gif { flex: 0 1 6rem; max-width: 6.5rem; }
+.reaction-gifs .fav-cell.has-gif { max-width: none; }
+.voice-clip.has-gif { flex-direction: column; align-items: stretch; gap: 0.3rem; padding: 0.3rem; width: 100%; max-width: none; height: auto; }
+.kind-voice .fav-cell .voice-clip.has-gif { max-width: none; width: 100%; }
+.clip-gif { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 8px; background: rgba(0, 0, 0, 0.35); display: block; }
+.clip-gif.is-missing { display: block; }
+.clip-gif-label { display: flex; align-items: center; gap: 0.3rem; min-width: 0; font-size: 0.8rem; font-weight: 700; }
+.clip-gif-label .clip-name { max-width: 100%; flex: 1 1 auto; }
+.voice-panel { max-height: min(80vh, 34rem); overflow-y: auto; overscroll-behavior: contain; }
+
+.adm-gif-btn { font-size: 0.7rem; font-weight: 900; letter-spacing: 0.04em; }
+.adm-gif-btn.has-gif { color: var(--accent); border-color: rgb(var(--accent-rgb) / 0.7); }
+.adm-gif-editor { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; width: 100%; }
+.adm-gif-field { display: grid; gap: 0.2rem; flex: 1 1 18rem; font-size: 0.8rem; }
+.adm-gif-preview { height: 4.2rem; border-radius: 8px; background: rgba(0, 0, 0, 0.35); }
+.game-screen .seat-info .rx-voice.has-gif { max-width: 4.6rem; }
+.game-screen .seat-info .rx-gif { width: 3.6rem; height: 2.4rem; }
+.game-screen .seat-info .rx-voice.has-gif .rx-voice-text { font-size: 0.62rem; }
+
+.adm-hidden { margin-top: 0.6rem; }
+.adm-hidden-toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; font-weight: 700; opacity: 0.9; }
+.adm-hidden-list { margin-top: 0.4rem; opacity: 0.85; }

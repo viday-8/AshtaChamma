@@ -276,14 +276,14 @@ export class RoomCore {
   }
 
   /** The game is over: which signed-in players to count, and who won. Once only; null otherwise. */
-  statsToRecord(): { account: string; won: boolean; xp: number }[] | null {
+  statsToRecord(): { account: string; won: boolean; xp: number; kills: number; deaths: number }[] | null {
     const game = this.data.game;
     if (game.phase !== 'GAME_OVER' || this.data.statsDone) return null;
     this.data.statsDone = true;
     const winner = (game.placings ?? [])[0] ?? game.winner;
     return Object.entries(this.data.accounts ?? {}).map(([player, acc]) => {
       const seat = this.seatOfPlayer(Number(player));
-      return { account: acc.id, won: seat === winner, xp: seat === undefined ? 0 : gameXp(game, seat).total };
+      return { account: acc.id, won: seat === winner, xp: seat === undefined ? 0 : gameXp(game, seat).total, kills: seat === undefined ? 0 : game.captures[seat] ?? 0, deaths: seat === undefined ? 0 : game.stats?.lost?.[seat] ?? 0 };
     });
   }
 

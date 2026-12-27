@@ -9,6 +9,19 @@ import { LevelBar, XpRing } from '../ui/LevelBar';
 
 /* ───────── Small pieces ───────── */
 
+/** Lifetime kill/death ratio (as in shooter games), with kills, deaths and games. */
+export function KdRow({ kills, deaths, played, won }: { kills: number; deaths: number; played: number; won: number }) {
+  const kd = deaths === 0 ? (kills === 0 ? '0.00' : kills.toFixed(2)) : (kills / deaths).toFixed(2);
+  return (
+    <dl className="pcard-stats kd-row" aria-label={t('Kill/death ratio')}>
+      <div><dt>{t('K/D')}</dt><dd>{kd}</dd></div>
+      <div><dt>{t('Kills')}</dt><dd>{kills}</dd></div>
+      <div><dt>{t('Deaths')}</dt><dd>{deaths}</dd></div>
+      <div><dt>{t('Won')}</dt><dd>{won}/{played}</dd></div>
+    </dl>
+  );
+}
+
 /** The player's picture, or their first letter when they have not chosen one. */
 export function Avatar({ src, name, size = 36 }: { src: string | null | undefined; name: string; size?: number }) {
   const letter = (name.trim().charAt(0) || '?').toUpperCase();
@@ -289,6 +302,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
         </div>
 
         <LevelBar xp={account.xp ?? 0} detail />
+        <KdRow kills={account.kills ?? 0} deaths={account.deaths ?? 0} played={account.played ?? 0} won={account.won ?? 0} />
 
         <label className="profile-field">
           <span>{t('Display name')}</span>
