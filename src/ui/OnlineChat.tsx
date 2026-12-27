@@ -14,6 +14,8 @@ interface Bubble {
   name: string;
   text: string;
   voice?: VoiceNote;
+  /** A line from the game itself ("System"), not from a player. */
+  system?: boolean;
   /** A voice note from someone else: it plays by itself and clears a second after it has played. */
   incoming?: boolean;
   /** The note has played: it fades out and is gone a second later. */
@@ -38,7 +40,7 @@ const RISE_MS = 260;
  * fades out. New messages arrive at the bottom and older ones slide up. Nothing is kept, so there
  * is no history to scroll back through.
  */
-export function OnlineChat({ transport }: { transport: GameTransport }) {
+export function OnlineChat({ transport, systemNote, spectator = false }: { transport: GameTransport; systemNote?: { key: number; text: string } | null; /** A viewer can chat but not send voice notes. */ spectator?: boolean }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
@@ -129,6 +131,21 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
     tops.current = next;
   }, [bubbles]);
 
+  // A line from "System" (the game itself): shown like a chat message, then fades out like the others.
+  const lastSystem = useRef<number | null>(null);
+  useEffect(() => {
+    if (!systemNote || lastSystem.current === systemNote.key) return;
+    lastSystem.current = systemNote.key;
+    nextKey.current += 1;
+    const key = nextKey.current;
+    setBubbles((list) => [...dropOldest(list), { key, name: t('System'), text: systemNote.text, system: true, showMs: CHAT_SHOW_MS }]);
+    const timer = setTimeout(() => {
+      endTimers.current.delete(timer);
+      setBubbles((list) => list.filter((b) => b.key !== key));
+    }, CHAT_SHOW_MS);
+    endTimers.current.add(timer);
+  }, [systemNote]);
+
   useEffect(() => {
     if (!transport.subscribeToChat) return;
     const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -192,7 +209,7 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
     transport.sendVoice?.(note);
   };
   // The mic sits beside the chat icon, outside the message box: hold it from the game screen, no need to open chat.
-  const canVoice = !!transport.sendVoice; // always shown: if this browser cannot record, tapping it says why
+  const canVoice = !!transport.sendVoice && !spectator; // always shown: if this browser cannot record, tapping it says why
   const field = (
     <div className="chat-field">
       <input
@@ -220,7 +237,7 @@ export function OnlineChat({ transport }: { transport: GameTransport }) {
             {b.voice ? (
               <VoiceBubble id={`v${b.key}`} name={b.name} note={b.voice} autoplay={b.incoming} onEnded={() => clearAfterPlay(b.key)} />
             ) : (
-              <div className="chat-bubble">
+              <div className={`chat-bubble${b.system ? ' is-system' : ''}`}>
                 <span className="chat-name">{b.name}</span> {b.text}
               </div>
             )}

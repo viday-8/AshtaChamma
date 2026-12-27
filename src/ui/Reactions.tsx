@@ -8,6 +8,7 @@ import { toggleFavourite, useFavourites, useLoadFavourites } from '../catalog/fa
 import { FAVOURITE_MAX, type CatalogItem, type CatalogKind } from '../net/catalogTypes';
 import { notify } from './toastBus';
 import { useSoundOn } from './useSoundOn';
+import { gifLoopOf, voiceShowMs } from '../catalog/gifTiming';
 import { gifSrc, itemsOf, loadCatalog, useCatalog } from '../catalog/catalogStore';
 import { THROW_VALUES } from '../game/seedEngine';
 import { t } from '../i18n';
@@ -310,10 +311,23 @@ function PhraseBadge({ id }: { id: string }) {
 }
 
 /** A GIF from a web link. If it cannot be loaded (a dead link), it quietly shows nothing. */
-function GifImage({ src, className }: { src: string; className: string }) {
+function GifImage({ src, className, keepLooping = false }: { src: string; className: string; keepLooping?: boolean }) {
   const [bad, setBad] = useState(false);
+  // A GIF that plays only once (or a few times) is started again when it ends, so it keeps moving for the whole sound.
+  const [run, setRun] = useState(0);
+  useEffect(() => {
+    if (!keepLooping || typeof fetch !== 'function') return;
+    let stop = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    void fetch(gifSrc(src)).then((r) => (r.ok ? r.arrayBuffer() : null)).then((buf) => {
+      const loop = buf ? gifLoopOf(new Uint8Array(buf)) : null;
+      if (stop || !loop || loop.loops === 0) return;
+      timer = setInterval(() => setRun((n) => n + 1), Math.max(300, loop.passMs * loop.loops));
+    }).catch(() => {});
+    return () => { stop = true; if (timer) clearInterval(timer); };
+  }, [src, keepLooping]);
   if (bad) return <span className={`${className} is-missing`} aria-hidden="true" />;
-  return <img className={className} src={gifSrc(src)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBad(true)} />;
+  return <img key={run} className={className} src={gifSrc(src)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBad(true)} />;
 }
 
 /** Shows who is speaking, and what they said, on their own name. A clip with a GIF plays the GIF in a small box beside it. */
@@ -321,8 +335,8 @@ function VoiceBadge({ id }: { id: string }) {
   const item = useCatalog().find((i) => i.kind === 'voice' && i.id === id);
   const label = item?.text ?? '';
   return (
-    <span className={`rx-voice${item?.gif ? ' has-gif' : ''}`}>
-      {item?.gif && <GifImage src={item.gif} className="rx-gif" />}
+    <span className={`rx-voice${item?.gif ? ' has-gif' : ''}`} style={item?.gif ? ({ '--gif-show': `${voiceShowMs(item)}ms` } as CSSProperties) : undefined}>
+      {item?.gif && <GifImage src={item.gif} className="rx-gif" keepLooping />}
       {item?.gif ? <span className="sr-only">{t(label)}</span> : <span className="rx-voice-text"><SpeakerIcon size={14} /> {t(label)}</span>}
     </span>
   );

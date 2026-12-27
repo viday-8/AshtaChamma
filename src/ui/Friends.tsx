@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useCoins, coinText } from '../account/coins';
 import {
   answerCoinAsk, answerFriend, askFriendForCoins, cancelCoinAsk, refreshFriends, removeFriend, requestFriend,
-  inviteFriends, searchPlayers, sendCoinsTo, useFriends, waitingCount, type Found, type Friend, type Person, type Status,
+  inviteFriends, requestWatch, searchPlayers, sendCoinsTo, useFriends, waitingCount, type Found, type Friend, type Person, type Status,
 } from '../account/friends';
 import { useSession } from '../admin/session';
 import { SEND_MIN, SEND_MIN_BALANCE } from '../net/coins';
@@ -105,6 +105,7 @@ export function FriendsDialog({ onClose, admin = false, intent }: { onClose: () 
     <li key={p.username}>
       <Who p={p} status={p.status ?? 'offline'} seen={p.lastSeen} />
       <span className="friend-actions">
+        {p.status === 'playing' && p.room && <button type="button" className="btn-small" onClick={() => { requestWatch(p.room!); onClose(); }}>👁 {t('Watch')}</button>}
         {admin && !p.added && <button type="button" className="btn-small is-quiet" disabled={busy} onClick={() => void run(() => requestFriend(p.username), t('{who} is now your friend.', { who: p.username }))}>{t('Add friend')}</button>}
         {admin && p.added && <span className="friend-state">{t('Friends')}</span>}
         {!p.admin && intent !== 'ask' && <button type="button" className="btn-small" disabled={!canSend} title={canSend ? undefined : t('You can send coins once you have more than {n}.', { n: SEND_MIN_BALANCE })} onClick={() => open('send', p.username)}>{t('Send')}</button>}

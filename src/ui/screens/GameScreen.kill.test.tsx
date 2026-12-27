@@ -61,6 +61,18 @@ describe('The kill word', () => {
     await waitFor(() => expect(screen.queryByText('Kill')).toBeNull(), { timeout: 5000 });
   });
 
+  it('calls first blood at the killer, and the killed bot answers in its own voice', async () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    const transport = liveTransport(killSetup());
+    render(
+      <GameScreen transport={transport} mode="local" mySeat={null} settings={{ ...DEFAULT_SETTINGS, animate: false }} onHome={() => {}} onNewGame={() => {}} />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /coin 1, on the track, can move/ }, { timeout: 4000 }));
+    expect(await screen.findByText('First blood!', {}, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText('Fair play.', {}, { timeout: 3000 })).toBeTruthy();
+    random.mockRestore();
+  });
+
   it('counts kills in a row by the same player in one turn', () => {
     expect(killWord(1)).toBe('Kill');
     expect(killWord(2)).toBe('Double kill');

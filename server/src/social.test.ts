@@ -108,7 +108,7 @@ describe('Level-up coins', () => {
     expect(getBalance(coins, 'p', 2)).toBe(base);
     recordGameWithRewards(s, coins, [{ account: 'p', won: true, xp: 30 }], 3); // 60 XP: level 2
     expect(getBalance(coins, 'p', 4)).toBe(base + 500);
-    recordGameWithRewards(s, coins, [{ account: 'p', won: true, xp: 120 }], 5); // 180 XP: levels 3 and 4
+    recordGameWithRewards(s, coins, [{ account: 'p', won: true, xp: 150 }], 5); // 210 XP: levels 3 and 4 (level 3 starts at 115, level 4 at 195)
     expect(getBalance(coins, 'p', 6)).toBe(base + 500 + 1000);
   });
 });

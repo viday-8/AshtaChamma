@@ -1,4 +1,4 @@
-import { XP_PER_LEVEL, gameXp, levelOf, xpIntoLevel } from './xp';
+import { withBoost, XP_PER_LEVEL, gameXp, levelOf, levelSize, levelStart, xpIntoLevel, xpLevelSize } from './xp';
 import { quipsFor } from './quips';
 import { makeGame } from './fixtures';
 import type { GameState } from './types';
@@ -6,12 +6,20 @@ import type { GameState } from './types';
 const finished = (patch: Partial<GameState> = {}): GameState => ({ ...makeGame({ total: 2, humans: 2 }), phase: 'GAME_OVER', placings: [0, 1], winner: 0, ...patch });
 
 describe('levels', () => {
-  it('start at level 1 and gain one level for every 50 XP', () => {
+  it('start at level 1; level 1 needs 50 XP, level 2 needs 65, and each next level 15 more', () => {
     expect(levelOf(0)).toBe(1);
     expect(levelOf(49)).toBe(1);
     expect(levelOf(50)).toBe(2);
-    expect(levelOf(149)).toBe(3);
-    expect(xpIntoLevel(120)).toBe(20);
+    expect(levelOf(114)).toBe(2);
+    expect(levelOf(115)).toBe(3);
+    expect(levelOf(194)).toBe(3);
+    expect(levelOf(195)).toBe(4);
+    expect(levelSize(1)).toBe(50);
+    expect(levelSize(2)).toBe(65);
+    expect(levelSize(3)).toBe(80);
+    expect(levelStart(3)).toBe(115);
+    expect(xpIntoLevel(120)).toBe(5);
+    expect(xpLevelSize(120)).toBe(80);
     expect(XP_PER_LEVEL).toBe(50);
   });
 });
@@ -68,5 +76,18 @@ describe('XP while the game is on', () => {
   it('adds the hat-trick bonus when the third kill lands', () => {
     const a = { ...makeGame({ total: 2, humans: 2 }), captures: [2, 0] };
     expect(xpEvents(a, { ...a, captures: [3, 0] })).toEqual([{ seat: 0, xp: 3 + 8 }]);
+  });
+});
+
+describe('XP boost', () => {
+  it('doubles the total and shows the extra as its own line', () => {
+    const r = withBoost({ total: 30, items: [{ key: 'played', label: 'Played', xp: 30 }] }, 2);
+    expect(r.total).toBe(60);
+    expect(r.items[r.items.length - 1]).toEqual({ key: 'boost', label: 'Double XP bonus', xp: 30 });
+  });
+  it('changes nothing without a boost or without XP', () => {
+    const base = { total: 30, items: [] };
+    expect(withBoost(base, 1)).toBe(base);
+    expect(withBoost({ total: 0, items: [] }, 2).total).toBe(0);
   });
 });

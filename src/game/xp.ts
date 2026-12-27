@@ -3,17 +3,33 @@ import type { GameState } from './types';
 
 /**
  * XP and levels. A signed-in player earns XP for how they play in an online game. XP only goes up: nothing a player
- * does (a missed kill, a lost coin, a loss) ever takes XP away. Every level is the same size.
+ * does (a missed kill, a lost coin, a loss) ever takes XP away. Each level is a little bigger than the one before.
  * Big moments (winning, bringing a coin to the centre, a kill) are worth more; small ones (a power throw) less.
  */
 export const XP_PER_LEVEL = 50;
 /** Coins paid for every level a player reaches. */
 export const LEVEL_UP_COINS = 500;
 
-/** Level 1 at 0 XP; one level more for every 50 XP. */
-export const levelOf = (xp: number): number => Math.floor(Math.max(0, xp) / XP_PER_LEVEL) + 1;
-/** XP gathered inside the current level (0 to 49). */
-export const xpIntoLevel = (xp: number): number => Math.max(0, Math.floor(xp)) % XP_PER_LEVEL;
+/** Every level after the first asks for this much more XP than the one before (level 1: 50, level 2: 65, level 3: 80 ...). */
+export const XP_LEVEL_STEP = 15;
+/** How much XP it takes to clear a level (level 1 = 50, then 15 more for each next level). */
+export const levelSize = (level: number): number => XP_PER_LEVEL + XP_LEVEL_STEP * (Math.max(1, Math.floor(level)) - 1);
+/** The total XP at which a level begins (level 1 = 0, level 2 = 50, level 3 = 115 ...). */
+export const levelStart = (level: number): number => {
+  const k = Math.max(1, Math.floor(level)) - 1;
+  return XP_PER_LEVEL * k + (XP_LEVEL_STEP * k * (k - 1)) / 2;
+};
+/** Level 1 at 0 XP; each level asks for a bit more XP than the one before. */
+export const levelOf = (xp: number): number => {
+  const x = Math.max(0, Math.floor(xp) || 0);
+  let level = 1;
+  while (x >= levelStart(level + 1)) level += 1;
+  return level;
+};
+/** XP gathered inside the current level (0 up to the size of that level, minus 1). */
+export const xpIntoLevel = (xp: number): number => Math.max(0, Math.floor(xp) || 0) - levelStart(levelOf(xp));
+/** How much XP the player's current level asks for in all. */
+export const xpLevelSize = (xp: number): number => levelSize(levelOf(xp));
 
 export interface XpItem {
   key: string;
@@ -80,6 +96,13 @@ export function gameXp(state: GameState, seat: number): XpResult {
   add('powers', 'Power', powers * R.powerThrow, powers);
 
   return { total: items.reduce((a, i) => a + i.xp, 0), items };
+}
+
+/** A game's XP with a boost on (for example 2 = double XP): the extra shows as its own line, so the player sees where it came from. */
+export function withBoost(result: XpResult, multiplier: number): XpResult {
+  if (multiplier <= 1 || result.total <= 0) return result;
+  const extra = Math.round(result.total * (multiplier - 1));
+  return { total: result.total + extra, items: [...result.items, { key: 'boost', label: 'Double XP bonus', xp: extra }] };
 }
 
 /** What each seat just earned between two states, for the "+3 XP" shown at the name (online games only). */

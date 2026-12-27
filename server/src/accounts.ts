@@ -1,3 +1,6 @@
+import { SqlBroadcast, activeBroadcast, broadcastEnd, cleanBroadcast } from './broadcast';
+import { SqlBoost, boostAt, boostEnd, boosted } from './boost';
+import { SqlDaily, SqlStreaks, claimStreak, dailyView, streakNow, recordDaily, type DailyStore } from './daily';
 import { InviteBook, PresenceBook, cleanActivity } from './friendPresence';
 import { LEVEL_UP_COINS, levelOf } from '../../src/game/xp';
 import { recordGame, SqlSocial, blockPlayer, blockedList, profileCard, reportPlayer, unblockPlayer, type SocialCtx, type SocialStore } from './social';
@@ -361,10 +364,13 @@ function payLevels(social: SocialStore, coins: CoinStore, id: string, before: nu
 }
 
 /** Counts a finished game and pays 500 coins for every level a player reached. The reference names the level, so a repeat never pays twice. */
-export function recordGameWithRewards(social: SocialStore, coins: CoinStore, list: { account: string; won: boolean; xp?: number; kills?: number; deaths?: number }[], now: number): void {
+export function recordGameWithRewards(social: SocialStore, coins: CoinStore, list: { account: string; won: boolean; xp?: number; kills?: number; deaths?: number }[], now: number, daily?: DailyStore): void {
   const before = new Map(list.map((p) => [p.account, social.stats(p.account).xp]));
   recordGame(social, list);
-  for (const p of list) payLevels(social, coins, p.account, before.get(p.account) ?? 0, now);
+  for (const p of list) {
+    payLevels(social, coins, p.account, before.get(p.account) ?? 0, now);
+    if (daily) recordDaily(daily, coins, p, now);
+  }
 }
 
 /* ───────── The Durable Object ───────── */
@@ -480,6 +486,10 @@ export class Accounts {
   private coins: CoinStore;
   private friends: FriendStore;
   private social: SocialStore;
+  private daily: SqlDaily;
+  private streaks: SqlStreaks;
+  private boostStore: SqlBoost;
+  private broadcastStore: SqlBroadcast;
   private lastPractice = new Map<string, number>();
   private book = new PresenceBook();
   private invites = new InviteBook();
@@ -494,6 +504,10 @@ export class Accounts {
     this.coins = new SqlCoins(ctx.storage.sql);
     this.friends = new SqlFriends(ctx.storage.sql);
     this.social = new SqlSocial(ctx.storage.sql);
+    this.daily = new SqlDaily(ctx.storage.sql);
+    this.streaks = new SqlStreaks(ctx.storage.sql);
+    this.boostStore = new SqlBoost(ctx.storage.sql);
+    this.broadcastStore = new SqlBroadcast(ctx.storage.sql);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -523,7 +537,8 @@ export class Accounts {
     }
     if (op === 'f:gameDone' && Array.isArray(body?.players)) {
       const list = (body.players as { account?: unknown; won?: unknown; xp?: unknown; kills?: unknown; deaths?: unknown }[]).flatMap((p) => (typeof p.account === 'string' && /^(u_[a-f0-9]{24}|admin)$/.test(p.account) ? [{ account: p.account, won: p.won === true, xp: Number(p.xp) || 0, kills: Number(p.kills) || 0, deaths: Number(p.deaths) || 0 }] : []));
-      recordGameWithRewards(this.social, this.coins, list, now);
+      const mult = boostAt(this.boostStore.until(), now).multiplier;
+      recordGameWithRewards(this.social, this.coins, list.map((p) => ({ ...p, xp: boosted(p.xp, mult) })), now, this.daily);
       return Response.json({ ok: true });
     }
 
@@ -543,7 +558,8 @@ export class Accounts {
       const statusOf = (rowId: string | undefined) => {
         const status = rowId ? this.book.statusOf(rowId, now) : 'offline';
         const seen = rowId && status === 'offline' ? this.sql.exec('SELECT at FROM last_seen WHERE id = ?', rowId).toArray()[0] : undefined;
-        return { status, ...(seen ? { lastSeen: Number(seen.at) } : {}) };
+        const room = rowId ? this.book.roomOf(rowId, now) : undefined;
+        return { status, ...(seen ? { lastSeen: Number(seen.at) } : {}), ...(room ? { room } : {}) };
       };
       // The admin sees every signed-in player as a friend (no requests to send or accept; the players never see the admin).
       if (id === 'admin' && op === 'f:list') {
@@ -568,7 +584,7 @@ export class Accounts {
         const state = cleanActivity(body?.state);
         if (!state) return Response.json({ error: 'Bad status.' }, { status: 400 });
         const hidden = body?.hidden === true;
-        this.book.beat(id, state, hidden, now);
+        this.book.beat(id, state, hidden, now, typeof body?.room === 'string' && /^[A-Z2-9]{6}$/.test(body.room) ? body.room : undefined);
         // "Last seen" is kept for friends' lists; a player who appears offline leaves none.
         if (hidden) {
           if (this.seenWritten.get(id) !== -1) {
@@ -631,6 +647,22 @@ export class Accounts {
       const found = credentialsFor(this.store, body?.username);
       return found ? Response.json(found) : Response.json({ error: 'No such account.' }, { status: 404 });
     }
+    if (op === 'boost') return Response.json(boostAt(this.boostStore.until(), now));
+    if (op === 'setBoost') {
+      this.boostStore.set(boostEnd(body?.hours, now));
+      return Response.json(boostAt(this.boostStore.until(), now));
+    }
+    if (op === 'broadcast') return Response.json(activeBroadcast(this.broadcastStore.get(), now));
+    if (op === 'setBroadcast') {
+      const text = cleanBroadcast(body?.text);
+      const until = broadcastEnd(body?.hours, now);
+      this.broadcastStore.set(text, text ? until : 0, now);
+      return Response.json(activeBroadcast(this.broadcastStore.get(), now));
+    }
+    if (op === 'adminLive') {
+      const players = this.store.users().filter((u) => u.role === 'user');
+      return Response.json({ registered: players.length, joinedToday: players.filter((u) => u.createdAt >= now - 24 * 3600_000).length, ...this.book.counts(now) });
+    }
     if (op === 'stats') return Response.json(registrationStats(this.store, Number(body?.since) || 0, Number(body?.until) || Number.MAX_SAFE_INTEGER));
     if (op === 'players') return Response.json(playerList(this.store, this.social));
     if (op === 'playerHistory' && typeof body?.id === 'string') return Response.json(this.store.history(body.id));
@@ -667,6 +699,8 @@ export class Accounts {
       this.store.setLayouts(id, json);
       return Response.json(JSON.parse(json));
     }
+    if (op === 'daily') return Response.json({ ...dailyView(this.daily, id, now), streak: streakNow(this.streaks, id, now) });
+    if (op === 'streak') return Response.json(claimStreak(this.streaks, this.coins, id, now));
     if (op === 'history') return Response.json(this.store.history(id));
     if (op === 'practice') {
       // A finished game against bots: the player's own XP counts (capped, and not more often than a real game could end).
@@ -675,7 +709,7 @@ export class Accounts {
       if (now - last < PRACTICE_GAP_MS) return Response.json({ ok: false, error: 'Too soon.' }, { status: 429 });
       this.lastPractice.set(id, now);
       const xp = Math.max(0, Math.min(PRACTICE_XP_CAP, Math.floor(Number(body?.xp) || 0)));
-      recordGameWithRewards(this.social, this.coins, [{ account: id, won: body?.won === true, xp, kills: Number(body?.kills) || 0, deaths: Number(body?.deaths) || 0 }], now);
+      recordGameWithRewards(this.social, this.coins, [{ account: id, won: body?.won === true, xp: boosted(xp, boostAt(this.boostStore.until(), now).multiplier), kills: Number(body?.kills) || 0, deaths: Number(body?.deaths) || 0 }], now, this.daily);
       return Response.json({ ok: true, xp: this.social.stats(id).xp });
     }
     if (op === 'addHistory') {

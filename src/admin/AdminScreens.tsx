@@ -7,6 +7,8 @@ import { adminFetch, useAdminSession } from './session';
 import { BarChart, CHART_COLORS, Donut, HBars, LineChart } from './charts';
 import { reportToMarkdown } from './reportMarkdown';
 import { t } from '../i18n';
+import { xpIntoLevel, xpLevelSize } from '../game/xp';
+import { BoostAdmin, BroadcastAdmin } from './BoostAdmin';
 import { Ico } from '../ui/Ico';
 
 /* ───────── The analytics dashboard ───────── */
@@ -228,6 +230,8 @@ function Overview({ summary, onPlayers }: { summary: Summary; onPlayers: () => v
   const finishedRate = summary.totals.games ? Math.round((summary.totals.gamesFinished / summary.totals.games) * 100) : null;
   return (
     <>
+      <BoostAdmin />
+      <BroadcastAdmin />
       <div className="adm-kpis">
         <Kpi
           label={t('Registered players')}
@@ -679,7 +683,7 @@ export function Leaderboard({ players }: { players: PlayerSummary[] }) {
                   <span className="adm-lb-rank">{i + 1}</span>
                   <span className="adm-lb-name"><span>{p.displayName}</span><small>@{p.loginName}</small></span>
                   <span className="level-badge">{t('Level {n}', { n: p.level })}</span>
-                  <span className="adm-lb-bar" aria-hidden="true"><i style={{ width: `${(p.xp % 50) * 2}%` }} /></span>
+                  <span className="adm-lb-bar" aria-hidden="true"><i style={{ width: `${(xpIntoLevel(p.xp) / xpLevelSize(p.xp)) * 100}%` }} /></span>
                   <b>{p.xp} XP</b>
                 </li>
               ))}

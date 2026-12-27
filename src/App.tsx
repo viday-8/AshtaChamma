@@ -14,10 +14,10 @@ import { AboutScreen } from './ui/screens/AboutScreen';
 import { createGame } from './game/gameEngine';
 import type { GameConfig } from './game/types';
 import { notify } from './ui/toastBus';
-import { answerInvite, sendPresence, useInvites } from './account/friends';
+import { WATCH_EVENT, answerInvite, sendPresence, useInvites } from './account/friends';
 import { forgetActiveRoom, recallActiveRoom, rememberActiveRoom } from './net/activeRoom';
 import { ConfirmDialog } from './ui/ConfirmDialog';
-import { LocalGameTransport, recallRoomToken, WebSocketTransport, type GameTransport } from './net/transport';
+import { LocalGameTransport, recallRoomToken, WebSocketTransport, type GameTransport, type RoomUpdate } from './net/transport';
 import { usePresenceCounts } from './net/presence';
 import { useVisitTotals } from './net/visits';
 import { clearGame, loadGame, loadSettings, rememberNames, saveSettings, type Settings } from './persist/store';
@@ -34,7 +34,7 @@ import { onGoTo } from './ui/appNav';
 import { AdminDashboard } from './admin/AdminScreens';
 import { ReactionsPage } from './admin/ReactionsAdmin';
 import { ProfileScreen, SignInScreen, WelcomeGate } from './account/AccountScreens';
-import { chosenDisplayName, chosenGuest, finishGoogle, readGoogleReturn, syncLocalHistory, useAccount } from './account/account';
+import { chosenDisplayName, claimLoginStreak, chosenGuest, finishGoogle, readGoogleReturn, syncLocalHistory, useAccount } from './account/account';
 import { useAdminSession, useSession } from './admin/session';
 import { loadSiteTheme } from './theme/siteThemeStore';
 import { refreshCoins } from './account/coins';
@@ -75,7 +75,7 @@ type Screen =
   | { name: 'reactions' }
   | { name: 'profile' }
   | { name: 'settings' }
-  | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; myPlayer?: number | null; inviteLink: string | null; presencePlayers?: number };
+  | { name: 'game'; transport: GameTransport; mode: 'local' | 'online'; mySeat: number | null; myPlayer?: number | null; inviteLink: string | null; presencePlayers?: number; /** Online: this device only watches. */ spectating?: boolean };
 
 /** The plain screens (no game or room behind them) for an address, used on load and for Back and Forward. */
 function plainScreen(name: RouteName | null): Screen | null {
@@ -169,6 +169,8 @@ export default function App() {
     };
   }, [isAdmin]);
   const account = useAccount();
+  const accountRef = useRef(account);
+  accountRef.current = account;
   const [gate, setGate] = useState(false);
   const [signInNote, setSignInNote] = useState<string | null>(null);
   // Asked once, when the game opens. Logging out later does not bring the question back.
@@ -237,15 +239,26 @@ export default function App() {
     setSettings(next);
   }, [loginKey, accountLanguage]);
 
+  // A signed-in player opening the game for the day: the login streak counts and pays a few coins.
+  useEffect(() => {
+    if (!session || isAdmin) return;
+    void claimLoginStreak().then((r) => {
+      if (r) { notify(t('Day {n} in a row! +{c} coins', { n: r.streak, c: r.coins }), 'ok'); void refreshCoins(); }
+    });
+  }, [session, isAdmin]);
+
   // Friends see what a signed-in player is doing: in the game, in a lobby, or playing. A beat every 20 seconds.
-  const activity: 'online' | 'lobby' | 'playing' = screen.name === 'lobby' ? 'lobby' : screen.name === 'game' ? 'playing' : 'online';
+  const watching = screen.name === 'game' && !!screen.spectating;
+  const activity: 'online' | 'lobby' | 'playing' = screen.name === 'lobby' ? 'lobby' : screen.name === 'game' && !watching ? 'playing' : 'online';
+  // The room a friend could watch: only an online game this player is really playing in.
+  const playingRoom = screen.name === 'game' && screen.mode === 'online' && !watching ? screen.transport.currentRoomId?.() ?? undefined : undefined;
   const hideStatus = !!settings.appearOffline;
   useEffect(() => {
     if (!session || isAdmin) return;
-    void sendPresence(activity, hideStatus);
-    const timer = window.setInterval(() => void sendPresence(activity, hideStatus), 8000);
+    void sendPresence(activity, hideStatus, playingRoom);
+    const timer = window.setInterval(() => void sendPresence(activity, hideStatus, playingRoom), 8000);
     return () => window.clearInterval(timer);
-  }, [session, isAdmin, activity, hideStatus]);
+  }, [session, isAdmin, activity, hideStatus, playingRoom]);
 
   // A friend's challenge: shown on every screen but a game in progress, with a button that goes straight into their room.
   const invites = useInvites();
@@ -391,6 +404,44 @@ export default function App() {
       setBusy(false);
     }
   };
+
+  /** Watches a game by code, without playing. Only a game that has started can be watched. */
+  const watchOnline = async (roomId: string, name: string) => {
+    setBusy(true);
+    setError(null);
+    const transport = new WebSocketTransport(API_BASE, WS_BASE);
+    try {
+      await transport.watchRoom?.(roomId, name);
+      // The first update says whether the game has begun.
+      const first = await new Promise<RoomUpdate | null>((resolve) => {
+        const timer = window.setTimeout(() => { off(); resolve(null); }, 4000);
+        const off = transport.subscribeToUpdates((u) => { window.clearTimeout(timer); off(); resolve(u); });
+      });
+      if (!first) throw new Error('Could not load that game.');
+      if (first.waitingFor.length > 0 || (first.lobby && !first.lobby.started)) throw new Error('That game has not started yet. Try again once the players are in.');
+      navigate({ name: 'game', transport, mode: 'online', mySeat: null, inviteLink: null, spectating: true });
+    } catch (e) {
+      void transport.disconnect();
+      const message = e instanceof Error ? e.message : 'Could not watch that game.';
+      setError(message);
+      notify(tError(message), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // "Watch" on a friend in the friends list.
+  const watchRef = useRef(watchOnline);
+  watchRef.current = watchOnline;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const room = (e as CustomEvent<string>).detail;
+      if (screenRef.current.name === 'game' && !screenRef.current.spectating) { notify(t('Finish your own game first.'), 'info'); return; }
+      void watchRef.current(room, chosenDisplayName(accountRef.current) || accountRef.current?.displayName || 'Guest');
+    };
+    window.addEventListener(WATCH_EVENT, on);
+    return () => window.removeEventListener(WATCH_EVENT, on);
+  }, []);
 
   // The room is full of players: the game starts.
   const startOnline = (lobby: Extract<Screen, { name: 'lobby' }>, mySeat: number) => {
@@ -624,6 +675,7 @@ export default function App() {
           onSignIn={() => navigate({ name: 'login' })}
           onCreate={createOnline}
           onJoin={joinOnline}
+          onWatch={watchOnline}
           onBack={home}
           error={error}
           busy={busy}
@@ -638,6 +690,7 @@ export default function App() {
           onSignIn={() => navigate({ name: 'login' })}
           onCreate={createOnline}
           onJoin={joinOnline}
+          onWatch={watchOnline}
           onBack={() => navigate({ name: 'teamchoice' })}
           error={error}
           busy={busy}
@@ -706,6 +759,8 @@ export default function App() {
           settings={settings}
           inviteLink={screen.inviteLink}
           onHome={home}
+          onSignIn={() => navigate({ name: 'login' })}
+          spectating={screen.spectating}
           onNewGame={newGame}
           onRematch={screen.mode === 'local' ? rematch : undefined}
           leaving={gameLeaving}

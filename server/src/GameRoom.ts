@@ -14,6 +14,8 @@ const STORAGE_KEY = 'room';
 const CHAT_MIN_GAP_MS = 400;
 /** Minimum time between voice notes from one player (ms). */
 const VOICE_MIN_GAP_MS = 1500;
+/** The most people who can watch one room. */
+export const MAX_SPECTATORS = 10;
 /** Minimum time between reactions from one player (ms). Stops spamming. */
 const REACT_MIN_GAP_MS = 700;
 
@@ -47,6 +49,8 @@ export class GameRoom {
   /** When each connection last sent a reaction (for the short gap). */
   private reactAt = new WeakMap<WebSocket, number>();
   private reactionId = 0;
+  /** People watching (not playing), with the name they chose. They are kept apart from the players on purpose. */
+  private spectators = new Map<WebSocket, string>();
   /** The account each connection signed in with (null for a guest). Set by the Worker from a verified login, never by the page. */
   private accountOf = new WeakMap<WebSocket, string | null>();
   /** Players whose stake is being taken right now: the game cannot start until they are in or out. */
@@ -191,6 +195,7 @@ export class GameRoom {
       const left = () => {
         const token = this.sessions.get(server);
         this.sessions.delete(server);
+        this.spectators.delete(server);
         void this.afterLeave(token);
       };
       server.addEventListener('close', left);
@@ -218,6 +223,38 @@ export class GameRoom {
       message = JSON.parse(raw) as ClientMessage;
     } catch {
       this.send(ws, { type: 'error', message: 'Could not read that message.' });
+      return;
+    }
+
+    if (message.type === 'watch') {
+      if (this.sessions.get(ws) !== undefined) {
+        this.send(ws, { type: 'error', message: 'You are playing in this room.' });
+        return;
+      }
+      if (!this.spectators.has(ws) && this.spectators.size >= MAX_SPECTATORS) {
+        this.send(ws, { type: 'error', message: 'This room has enough people watching already.' });
+        return;
+      }
+      const name = cleanChatText(String(message.name ?? '')).slice(0, 20) || 'Guest';
+      this.spectators.set(ws, name);
+      this.send(ws, { type: 'watching', roomId: room.roomId() });
+      this.broadcast();
+      return;
+    }
+
+    if (this.spectators.has(ws)) {
+      // A spectator can only chat: no moves, no joining, no reactions of their own.
+      if (message.type !== 'chat') {
+        if (message.type === 'join' || message.type === 'action') this.send(ws, { type: 'error', message: 'You are watching this game.' });
+        return;
+      }
+      const text = cleanChatText(String(message.text ?? ''));
+      if (!text) return;
+      const nowAt = Date.now();
+      if (nowAt - (this.chatAt.get(ws) ?? 0) < CHAT_MIN_GAP_MS) return;
+      this.chatAt.set(ws, nowAt);
+      const event: ServerMessage = { type: 'chat', seat: -1, name: `👁 ${this.spectators.get(ws)}`, text };
+      for (const socket of this.audience()) this.send(socket, event);
       return;
     }
 
@@ -286,9 +323,7 @@ export class GameRoom {
       this.reactionId += 1;
       // Sent to every joined player. Nothing is stored.
       const event: ServerMessage = { type: 'reaction', id: this.reactionId, seat: who.seat, name: who.name, reaction: message.reaction };
-      for (const [socket, token] of this.sessions) {
-        if (token !== undefined) this.send(socket, event);
-      }
+      for (const socket of this.audience()) this.send(socket, event);
       return;
     }
 
@@ -347,11 +382,9 @@ export class GameRoom {
       this.chatAt.set(ws, now);
       room.touch(now);
       await this.save();
-      // Relayed to every joined player. Nothing is saved.
+      // Relayed to every joined player and spectator. Nothing is saved.
       const event: ServerMessage = { type: 'chat', seat: who.seat, name: who.name, text };
-      for (const [socket, token] of this.sessions) {
-        if (token !== undefined) this.send(socket, event);
-      }
+      for (const socket of this.audience()) this.send(socket, event);
       return;
     }
 
@@ -391,9 +424,7 @@ export class GameRoom {
       // Relayed at once to the other players first, then back to the sender (who only shows it). Nothing of the audio is saved,
       // and the room's activity time is saved after the relay, so the note is not held up by a storage write.
       const event: ServerMessage = { type: 'chat', seat: who.seat, name: who.name, text: '', voice: note };
-      for (const [socket, token] of this.sessions) {
-        if (token !== undefined && socket !== ws) this.send(socket, event);
-      }
+      for (const socket of this.audience()) if (socket !== ws) this.send(socket, event);
       this.send(ws, event);
       await this.save();
       return;
@@ -412,6 +443,11 @@ export class GameRoom {
       this.broadcast();
       this.ensureBotTurn();
     }
+  }
+
+  /** Everyone who hears the chat and reactions: joined players and spectators. */
+  private audience(): WebSocket[] {
+    return [...this.sessions.keys()].filter((ws) => this.sessions.get(ws) !== undefined || this.spectators.has(ws));
   }
 
   private connectedTokens(): string[] {
@@ -490,6 +526,7 @@ export class GameRoom {
       stalled: room.stalled(this.connectedTokens()),
       ...(room.seatUsers() ? { seatUsers: room.seatUsers()! } : {}),
       serverNow: Date.now(),
+      ...(this.spectators.size > 0 ? { spectators: this.spectators.size } : {}),
       ...(room.betView() ? { bet: room.betView()! } : {}),
     };
     for (const ws of this.sessions.keys()) this.send(ws, message);
@@ -533,6 +570,7 @@ export class GameRoom {
       }
     }
     this.sessions.clear();
+    this.spectators.clear();
     this.room = null;
     await this.ctx.storage.deleteAll();
   }

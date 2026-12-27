@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.8.3 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.13.1 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1075,3 +1075,62 @@ keep two players out of the same room). Friends' status is visible to friends on
   widths. The grid columns can now shrink, and each name shows the display name with the @username on a line below, each ending in "…" if long.
 - **Manual test:** sign in as admin, open Admin > Players. At 320, 390 and 768 px (browser responsive mode) and on a laptop: nothing
   is cut off at the right edge, the page does not scroll sideways, and long names end in "…". Check the other tabs too.
+
+#### [~] 8.43 System chat line for a missed kill; XP chip; level sizes; GIF time; guest sign-in note; admin live commentary (v0.9.0)
+- A missed kill is now a chat line from **System** ("Asha missed a chance to kill Ravi's coin 2."), in the chat space, fading like any
+  message. The pop-up at the player's name is gone. (The line is still in the live feed as before.)
+- The XP chip at your name now shows **what you earned in this game**, starting at 0. At the end it is added to your profile total.
+- Levels grow: level 1 needs 50 XP, level 2 needs 65, level 3 needs 80 (15 more each level). Level bars, the end card and the admin
+  leaderboard use the new sizes. Level-up coins are unchanged (500 per level).
+- A voice reaction with a GIF stays on the name for the whole sound (at least 2 seconds), and a GIF that would play only once is
+  started again until the sound ends.
+- A guest sees "Sign in to save your XP, level and coins." (with a Sign in button) on the game end card, in online and bot games.
+- Admin only, on the Home screen: a pulse icon button in the top bar (v0.9.1) opens a "Live now" panel with people on the site, guests, signed in, in games, registered and online play,
+  and a running commentary (new guest, player came online, game started or finished, new registration). Refreshes every 10 seconds; the icon shows a count of new lines while the panel is closed.
+- **Manual test:** (1) online game, miss a kill on purpose: a "System" line appears in the chat area, nothing pops at the name.
+  (2) The chip at your name starts at "0 XP" and grows; the end card total is added to your profile. (3) Profile XP bar: level 2 shows
+  x/65. (4) Send a GIF reaction with a long sound: the GIF stays and moves until the sound ends; a very short one stays 2 s.
+  (5) As a guest finish a game: the save note shows. (6) Sign in as admin, open Home: tap the pulse icon in the top bar, the "Live now" panel opens; open the game in
+  another browser as a guest and watch a commentary line arrive within 10 seconds.
+
+#### [~] 8.44 Kill callouts, daily challenges, bot personalities (v0.10.0)
+- **Kill callouts:** "First blood!" for the first kill of the game and "Rampage!" for four kills in a row by the same player (nobody else
+  killing in between). Double and triple kills keep their existing word on the board cell and are not repeated (v0.11.1). Shown at the killer's name in every mode; online it is also a System chat line.
+- **Daily challenges:** three goals a day, the same for everyone, new at midnight India time (kinds: play, win, kill, earn XP). Each
+  pays coins once, as soon as it is reached (80 to 250). Games against bots count too. Shown on the profile, with progress bars.
+- **Bot personalities:** each bot seat has a fixed personality (cheeky, cool, dramatic) and sometimes says a short line in a bubble
+  at its name after a kill, after being killed, or when it wins. It only talks: bots choose moves exactly as before.
+- **Manual test:** (1) Play against bots and make the first kill of the game: "First blood!" pops at your name (a double kill shows only the board word). (2) Open the profile: "Daily challenges" lists 3 goals; finish a game (a bot game gives
+  progress after the XP is saved) and check the bars and your coins grow, with no second payment on the same goal. (3) Watch bots: now
+  and then a white bubble with a line appears at a bot's name after kills; the same bot keeps the same style.
+
+#### [~] 8.45 Daily challenges on the end card; Double XP boost (v0.11.0)
+- When a game completes a daily challenge, the end card lists it with the coins it paid ("Daily done: Kill 3 coins +100").
+- **Double XP:** the admin can switch it on from Admin > Overview for 24, 48 or 72 hours (or off). While on, every XP a signed-in player
+  earns counts twice (online games, games against bots). Home shows a "Double XP is on!" banner with the hours left; the XP chip, "+XP"
+  pops and the end card show the doubled numbers, with a "Double XP bonus" line.
+- **Manual test:** (1) Admin > Overview: "Double XP": tap "On for 24 h"; open Home in another browser: the banner shows. Play a bot
+  game as a signed-in player: the end card shows a "Double XP bonus" line and the profile XP goes up by the doubled total. Switch it
+  off: the banner goes (within a minute). (2) Finish a game that completes a daily goal: the green "Daily done" row shows with coins.
+
+#### [~] 8.46 XP chip after reload; login streak; admin announcement (v0.12.0)
+- The XP chip at your name keeps its total if the page is reloaded in the same tab (kept under the game's start time).
+- **Login streak:** the first time a signed-in player opens the game each day, the day counts: a toast "Day 3 in a row! +60 coins".
+  Pay is 20 coins x the day (at most 7 days' worth, 140); miss a day and it starts again at 1. The profile shows "N day streak".
+- **Announcement:** Admin > Overview > Announcement: one message (140 letters) for 1, 6, 24 or 72 hours. Players see a banner on Home
+  they can close; an online game shows it once as a System line when it starts. Clear removes it.
+- **Manual test:** (1) Online or bot game: earn some XP, reload the page: the chip keeps its number. (2) Sign in on a fresh day: the
+  toast shows with coins; profile > Daily challenges shows the streak; next day it grows. (3) Admin sends a message: open Home in
+  another browser: banner shows and × closes it; start an online game: the System line appears; Clear removes the banner.
+
+#### [~] 8.47 Spectators (v0.13.0)
+- Anyone can watch an online game that has started, without playing: they see every move live, and can chat (text and emoji). They
+  cannot move, react, send voice notes, vote on a rematch or take a seat. Up to 10 watchers per room; players see "N watching".
+- **Two ways in:** (1) join screen (code or link): "Watch this game instead"; (2) a friend who is playing shows a "Watch" button in the
+  Friends list (not shown for a friend who appears offline).
+- A game that has not started yet cannot be watched ("That game has not started yet"). Watching does not count as a player in play, a game
+  start, or a "playing" status. The room does not stay open because someone is watching.
+- **Manual test:** (1) Two players start an online game. On a third device open the room link as a guest, tap "Watch this game
+  instead": the board shows with "You are watching" and Leave; throws and moves appear live; the players see "1 watching". (2) The
+  watcher chats "Good luck": a "👁 name" bubble shows for everyone. (3) The watcher has no Throw button, reactions or mic. (4) Sign in
+  as a friend of a playing player: Friends > "Watch" opens their game. (5) Leave: the players' count goes back to 0.

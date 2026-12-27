@@ -10,6 +10,8 @@ interface Beat {
   state: Activity;
   hidden: boolean;
   at: number;
+  /** The room the player is playing in (so a friend can watch). */
+  room?: string;
 }
 
 export const PRESENCE_TTL_MS = 45_000;
@@ -20,9 +22,15 @@ export const cleanActivity = (raw: unknown): Activity | null => ACTIVITIES.find(
 export class PresenceBook {
   private beats = new Map<string, Beat>();
 
-  beat(id: string, state: Activity, hidden: boolean, now: number): void {
-    this.beats.set(id, { state, hidden, at: now });
+  beat(id: string, state: Activity, hidden: boolean, now: number, room?: string): void {
+    this.beats.set(id, { state, hidden, at: now, ...(room ? { room } : {}) });
     if (this.beats.size > 5000) this.sweep(now);
+  }
+
+  /** The room a player is playing in right now, for friends who want to watch (nothing for someone who appears offline). */
+  roomOf(id: string, now: number): string | undefined {
+    const b = this.beats.get(id);
+    return b && !b.hidden && b.state === 'playing' && now - b.at <= PRESENCE_TTL_MS ? b.room : undefined;
   }
 
   /** The player closed the game or signed out. */
@@ -34,6 +42,13 @@ export class PresenceBook {
     const b = this.beats.get(id);
     if (!b || b.hidden || now - b.at > PRESENCE_TTL_MS) return 'offline';
     return b.state;
+  }
+
+  /** How many signed-in players are on the game right now, by what they are doing (for the admin; hidden ones count too). */
+  counts(now: number): { online: number; lobby: number; playing: number } {
+    const out = { online: 0, lobby: 0, playing: 0 };
+    for (const b of this.beats.values()) if (now - b.at <= PRESENCE_TTL_MS) out[b.state] += 1;
+    return out;
   }
 
   private sweep(now: number): void {

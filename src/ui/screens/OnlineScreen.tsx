@@ -38,6 +38,8 @@ export interface OnlineEntryProps {
   /** A guest taps "create an account". */
   onSignIn?: () => void;
   onJoin: (code: string, name: string) => void;
+  /** Watch a game that has started, without playing. */
+  onWatch?: (code: string, name: string) => void;
   onBack: () => void;
 }
 
@@ -63,7 +65,7 @@ function useRoomBet(code: string | null): { bet: BetView | null } | null {
   return info && info.code === code ? { bet: info.bet } : null;
 }
 
-export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', onCreate, onJoin, onBack, onSignIn }: OnlineEntryProps) {
+export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', onCreate, onJoin, onWatch, onBack, onSignIn }: OnlineEntryProps) {
   const [step, setStep] = useState<EntryStep>(initialCode ? 'join' : 'choose');
   const [code, setCode] = useState((initialCode ?? '').toUpperCase());
   const session = useSession();
@@ -276,6 +278,11 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
             <button type="submit" className="online-primary" disabled={!cleanName || busy || (step === 'join' && !!joinNote?.blocked)}>
               {busy ? t('Connecting…') : step === 'create' ? t('Create room') : roomBet?.bet ? t('Join for {n} coins', { n: roomBet.bet.stake }) : t('Join room')}
             </button>
+            {step === 'join' && onWatch && (
+              <button type="button" className="btn-secondary watch-btn" disabled={!cleanName || busy} onClick={() => onWatch(cleanCode, cleanName)}>
+                👁 {t('Watch this game instead')}
+              </button>
+            )}
           </form>
         )}
 

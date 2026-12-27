@@ -6,7 +6,7 @@ import { refreshCoins } from './coins';
 export interface Person { username: string; displayName: string }
 /** What a friend is doing now. A friend who is not in the game, or who hides, is offline. */
 export type Status = 'offline' | 'online' | 'lobby' | 'playing';
-export interface Friend extends Person { /** The admin, in a player's list (added by the admin). */ admin?: boolean; /** For the admin's own list: this player has been added as a friend. */ added?: boolean; status?: Status; /** When they were last in the game (ms), if they have been and do not hide it. */ lastSeen?: number }
+export interface Friend extends Person { /** The admin, in a player's list (added by the admin). */ admin?: boolean; /** For the admin's own list: this player has been added as a friend. */ added?: boolean; status?: Status; /** When they were last in the game (ms), if they have been and do not hide it. */ lastSeen?: number; /** The room they are playing in right now (so you can watch). */ room?: string }
 export type Relation = 'none' | 'friend' | 'sent' | 'received' | 'blocked';
 export interface Found extends Person { relation: Relation }
 export interface AskView extends Person { id: string; amount: number; at: number }
@@ -118,9 +118,9 @@ export function useInvites(): Invite[] {
 }
 
 /** Tells the server what this player is doing, so friends can see it. The reply carries any invitations. Quiet on any failure. */
-export async function sendPresence(state: 'online' | 'lobby' | 'playing', hidden: boolean): Promise<void> {
+export async function sendPresence(state: 'online' | 'lobby' | 'playing', hidden: boolean, room?: string): Promise<void> {
   if (!getSession() || getAdminSession() || (typeof import.meta !== 'undefined' && import.meta.env.MODE === 'test')) return;
-  const res = await authFetch<{ invites?: Invite[] }>('/api/friends/beat', { method: 'POST', body: { state, hidden } });
+  const res = await authFetch<{ invites?: Invite[] }>('/api/friends/beat', { method: 'POST', body: { state, hidden, ...(room ? { room } : {}) } });
   if (res.ok) setInvites(res.data.invites ?? []);
 }
 
@@ -131,3 +131,7 @@ export async function answerInvite(inviteId: string): Promise<void> {
   setInvites(invites.filter((i) => i.id !== inviteId));
   await authFetch('/api/friends/invite/answer', { method: 'POST', body: { inviteId } });
 }
+
+/** "Watch" on a friend who is playing: the app opens that game as a spectator. */
+export const WATCH_EVENT = 'chintapikkala:watch';
+export const requestWatch = (roomId: string): void => { window.dispatchEvent(new CustomEvent<string>(WATCH_EVENT, { detail: roomId })); };

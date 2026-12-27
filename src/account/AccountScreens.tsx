@@ -3,13 +3,40 @@ import { signOut, useSession } from '../admin/session';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LANGUAGES, t, type Language } from '../i18n';
 import type { Account } from '../net/accountTypes';
-import { chooseGuest, chosenDisplayName, createAccount, deleteMyAccount, pictureToAvatar, saveProfile, signInWithPassword, startGoogle, useAccount } from './account';
+import { chooseGuest, chosenDisplayName, createAccount, deleteMyAccount, fetchDaily, type DailyChallenges, pictureToAvatar, saveProfile, signInWithPassword, startGoogle, useAccount } from './account';
 import { Ico } from '../ui/Ico';
 import { LevelBar, XpRing } from '../ui/LevelBar';
 
 /* ───────── Small pieces ───────── */
 
 /** Lifetime kill/death ratio (as in shooter games), with kills, deaths and games. */
+/** Today's three challenges, with how far the player is and the coins each pays. */
+export function DailyChallengesCard() {
+  const [daily, setDaily] = useState<DailyChallenges | null>(null);
+  useEffect(() => {
+    let live = true;
+    void fetchDaily().then((d) => { if (live) setDaily(d); });
+    return () => { live = false; };
+  }, []);
+  if (!daily) return null;
+  const hours = Math.max(1, Math.ceil((daily.resetsAt - Date.now()) / 3_600_000));
+  return (
+    <section className="daily-card" aria-label={t('Daily challenges')}>
+      <header><b>{t('Daily challenges')}</b>{(daily.streak ?? 0) > 0 && <span className="daily-streak" title={t('Days in a row')}>🔥 {t('{n} day streak', { n: daily.streak ?? 0 })}</span>}<small>{t('New ones in {h} h', { h: hours })}</small></header>
+      <ul>
+        {daily.items.map((c) => (
+          <li key={c.id} className={c.done ? 'is-done' : undefined}>
+            <span className="daily-title">{c.done ? '✓ ' : ''}{t(c.title)}</span>
+            <span className="daily-coins">+{c.coins} {t('coins')}</span>
+            <span className="daily-bar" aria-hidden="true"><i style={{ width: `${(c.progress / c.target) * 100}%` }} /></span>
+            <small className="daily-count">{c.progress}/{c.target}</small>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function KdRow({ kills, deaths, played, won }: { kills: number; deaths: number; played: number; won: number }) {
   const kd = deaths === 0 ? (kills === 0 ? '0.00' : kills.toFixed(2)) : (kills / deaths).toFixed(2);
   return (
@@ -303,6 +330,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
 
         <LevelBar xp={account.xp ?? 0} detail />
         <KdRow kills={account.kills ?? 0} deaths={account.deaths ?? 0} played={account.played ?? 0} won={account.won ?? 0} />
+        <DailyChallengesCard />
 
         <label className="profile-field">
           <span>{t('Display name')}</span>

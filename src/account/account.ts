@@ -236,6 +236,34 @@ export async function syncLocalHistory(accountId: string): Promise<void> {
   }
 }
 
+export interface DailyChallenges {
+  day: string;
+  /** Days in a row the player has opened the game. */
+  streak?: number;
+  resetsAt: number;
+  items: { id: string; title: string; progress: number; target: number; coins: number; done: boolean }[];
+}
+
+/** Today's three challenges and how far the player is. */
+export async function fetchDaily(): Promise<DailyChallenges | null> {
+  if (!getSession()) return null;
+  const r = await authFetch<DailyChallenges>('/api/me/daily');
+  return r.ok ? r.data : null;
+}
+
+/** Once a day, when a signed-in player opens the game: counts the day in their login streak and says what it paid. */
+export async function claimLoginStreak(): Promise<{ streak: number; coins: number } | null> {
+  if (!getSession()) return null;
+  const today = new Date().toDateString();
+  try {
+    if (localStorage.getItem('chintapikkala.streak.day') === today) return null;
+  } catch { /* try anyway */ }
+  const r = await authFetch<{ streak: number; claimedNow: boolean; coins: number }>('/api/me/streak', { body: {} });
+  if (!r.ok) return null;
+  try { localStorage.setItem('chintapikkala.streak.day', today); } catch { /* it may ask again */ }
+  return r.data.claimedNow ? { streak: r.data.streak, coins: r.data.coins } : null;
+}
+
 export async function fetchAccountHistory(): Promise<HistoryItem[] | null> {
   const r = await authFetch<HistoryItem[]>('/api/me/history');
   return r.ok ? r.data : null;

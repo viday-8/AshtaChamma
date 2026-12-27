@@ -23,6 +23,17 @@ describe('Online chat', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it('a line from the game shows with the name System, and goes away like any message', () => {
+    const { transport } = fakeTransport();
+    render(<OnlineChat transport={transport} systemNote={{ key: 1, text: 'Asha missed a chance to kill Ravi\'s coin 2.' }} />);
+    expect(screen.getByText('System')).toBeTruthy();
+    expect(screen.getByText(/Asha missed a chance to kill/)).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(CHAT_SHOW_MS + 100);
+    });
+    expect(screen.queryByText('System')).toBeNull();
+  });
+
   it('a message pops up for 3 seconds, then disappears (nothing is kept)', () => {
     const { transport, receive } = fakeTransport();
     render(<OnlineChat transport={transport} />);

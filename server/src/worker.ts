@@ -228,6 +228,16 @@ export default {
       return json({ googleClientId: googleConfigured(env) ? env.GOOGLE_CLIENT_ID : null });
     }
 
+    // Whether an XP boost (double XP) is on, for the Home banner and the game screen.
+    if (url.pathname === '/api/boost' && request.method === 'GET') {
+      const r = await callAccounts({ op: 'boost' });
+      return new Response(JSON.stringify(r.data), { status: r.status, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=15', ...CORS } });
+    }
+    // The admin's announcement, when there is one.
+    if (url.pathname === '/api/broadcast' && request.method === 'GET') {
+      const r = await callAccounts({ op: 'broadcast' });
+      return new Response(JSON.stringify(r.data), { status: r.status, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=15', ...CORS } });
+    }
     // Create an account with a username and password.
     if (url.pathname === '/api/auth/register' && request.method === 'POST') {
       if (!authAllowed(ip, Date.now())) return json({ error: 'Too many tries. Please wait a while.' }, 429);
@@ -338,6 +348,14 @@ export default {
         const r = await callAccounts({ op: 'history', id: me.uid });
         return json(r.data, r.status);
       }
+      if (url.pathname === '/api/me/daily' && request.method === 'GET') {
+        const r = await callAccounts({ op: 'daily', id: me.uid });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/me/streak' && request.method === 'POST') {
+        const r = await callAccounts({ op: 'streak', id: me.uid });
+        return json(r.data, r.status);
+      }
       if (url.pathname === '/api/me/practice' && request.method === 'POST') {
         const body = (await request.json().catch(() => null)) as { won?: unknown; xp?: unknown; kills?: unknown; deaths?: unknown } | null;
         const r = await callAccounts({ op: 'practice', id: me.uid, won: body?.won === true, xp: body?.xp, kills: body?.kills, deaths: body?.deaths });
@@ -388,6 +406,24 @@ export default {
         // Registered players come from the accounts, not from the usage events.
         summary.registered = (await callAccounts({ op: 'stats', since: summary.from ?? 0, until: (summary as { to?: number }).to ?? Date.now() })).data;
         return json(summary);
+      }
+      if (url.pathname === '/api/admin/boost' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as { hours?: unknown } | null;
+        const r = await callAccounts({ op: 'setBoost', hours: body?.hours });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/admin/broadcast' && request.method === 'POST') {
+        const body = (await request.json().catch(() => null)) as { text?: unknown; hours?: unknown } | null;
+        const r = await callAccounts({ op: 'setBroadcast', text: body?.text, hours: body?.hours });
+        return json(r.data, r.status);
+      }
+      if (url.pathname === '/api/admin/pulse') {
+        const [presence, pulse, accounts] = await Promise.all([
+          env.PRESENCE.get(env.PRESENCE.idFromName('global')).fetch('https://presence/counts').then((r) => r.json()).catch(() => null),
+          telemetry.fetch('https://telemetry/pulse').then((r) => r.json()).catch(() => null),
+          callAccounts({ op: 'adminLive' }).then((r) => r.data).catch(() => null),
+        ]);
+        return json({ at: Date.now(), presence, pulse, accounts });
       }
       if (url.pathname === '/api/admin/players') {
         const r = await callAccounts({ op: 'players' });

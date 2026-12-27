@@ -53,3 +53,16 @@ describe('invites', () => {
     expect(b.add('p10', 'z', 'ABC234', 'i10', 0)).toBe(false);
   });
 });
+
+describe('The room a friend is playing in', () => {
+  it('is shown only while they are playing and not hiding', () => {
+    const b = new PresenceBook();
+    b.beat('a', 'playing', false, 1000, 'ABCDEF');
+    expect(b.roomOf('a', 2000)).toBe('ABCDEF');
+    b.beat('h', 'playing', true, 1000, 'ABCDEF');
+    expect(b.roomOf('h', 2000)).toBeUndefined();
+    b.beat('l', 'lobby', false, 1000, 'ABCDEF');
+    expect(b.roomOf('l', 2000)).toBeUndefined();
+    expect(b.roomOf('a', 1000 + PRESENCE_TTL_MS + 1)).toBeUndefined();
+  });
+});

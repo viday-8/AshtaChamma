@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAdminSession, useSession } from '../../admin/session';
+import { AdminPulse } from '../../admin/AdminPulse';
+import { BoostBanner, BroadcastBanner } from '../BoostBanner';
 import { formatClock } from '../../game/gameClock';
 import { fetchAccountHistory } from '../../account/account';
 import { LiveCount } from '../LiveCount';
@@ -140,6 +142,7 @@ export function HomeScreen(props: {
   devItems?: React.ReactNode;
 }) {
   const homeSession = useSession();
+  const adminSession = useAdminSession();
   const [menuOpen, setMenuOpenRaw] = useExclusiveMenu('home');
   const setMenuOpen = (open: boolean | ((o: boolean) => boolean)) => setMenuOpenRaw(typeof open === 'function' ? open(menuOpen) : open);
   // Tapping anywhere outside the open menu (or pressing Escape) closes it.
@@ -202,6 +205,7 @@ export function HomeScreen(props: {
         <button type="button" className="icon-round desktop-only" aria-label={t('About')} title={t('About')} onClick={props.onAbout}>
           <span className="icon-svg"><MenuIcon name="about" /></span>
         </button>
+        {adminSession && <AdminPulse />}
         {/* The account menu has its own icon on wide screens; on phones its entries are in the burger menu */}
         <span className="account-desktop">
           <AccountMenu />
@@ -245,6 +249,8 @@ export function HomeScreen(props: {
           </p>
         )}
         <LiveCount count={props.liveTotal} text={(n) => t(n === 1 ? '{n} player in play now' : '{n} players in play now', { n })} />
+        <BroadcastBanner />
+        <BoostBanner />
         <div className="banner-start">
           <button type="button" className="btn-primary start-big" onClick={props.onStart}>
             <span className="btn-icon">{Icon.play}</span> {t('Pass and play')}

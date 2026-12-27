@@ -36,6 +36,8 @@ export interface RoomUpdate {
   bet?: BetView;
   /** Online: the username of the signed-in player in each seat (guests are absent). */
   seatUsers?: Record<number, string>;
+  /** Online: how many people are watching (not playing). */
+  spectators?: number;
 }
 
 /**
@@ -53,6 +55,8 @@ export interface GameTransport {
   startLobbyGame?(): void;
   /** Online: joins a room. A new player gives `name`; a returning player uses the stored seat token. */
   joinRoom(roomId: string, token?: string | null, name?: string): Promise<RoomInfo>;
+  /** Online: watches a room without playing (chat only). Resolves once the room has accepted the viewer. */
+  watchRoom?(roomId: string, name?: string): Promise<RoomInfo>;
   leaveRoom(): Promise<void>;
   sendMove(action: ClientAction, expectedVersion: number): void;
   subscribeToUpdates(callback: (update: RoomUpdate) => void): () => void;
@@ -60,6 +64,8 @@ export interface GameTransport {
   /** Online: the room was closed by the server (nobody was playing). */
   subscribeToClosed?(callback: (reason: string) => void): () => void;
   currentState(): GameState | null;
+  /** Online: the code of the room this transport is in. */
+  currentRoomId?(): string | null;
   disconnect(): Promise<void>;
   /** Online only: sends a chat message to the room. */
   sendChat?(text: string): void;
@@ -258,6 +264,8 @@ export class WebSocketTransport implements GameTransport {
   private seat: number | null = null;
   private token: string | null = null;
   private closedByUser = false;
+  /** True when this connection only watches. */
+  private spectating = false;
   /** The name typed by a new player, sent when joining. */
   private name: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -315,7 +323,25 @@ export class WebSocketTransport implements GameTransport {
   }
   private visibilityWatched = false;
 
+  /** Watches a room: no seat, no token. The room sends every update and passes chat both ways. */
+  watchRoom(roomId: string, name?: string): Promise<RoomInfo> {
+    this.spectating = true;
+    this.watchVisibility();
+    this.roomId = roomId;
+    this.closedByUser = false;
+    this.name = name?.trim() ? name.trim() : null;
+    this.token = null;
+    return new Promise<RoomInfo>((resolve, reject) => {
+      let settled = false;
+      this.connect(
+        (info) => { if (!settled) { settled = true; resolve(info); } },
+        (err) => { if (!settled) { settled = true; reject(err); } },
+      );
+    });
+  }
+
   joinRoom(roomId: string, token?: string | null, name?: string): Promise<RoomInfo> {
+    this.spectating = false;
     this.watchVisibility();
     this.roomId = roomId;
     this.closedByUser = false;
@@ -348,8 +374,10 @@ export class WebSocketTransport implements GameTransport {
     let welcomed = false;
 
     socket.onopen = () => {
-      const join: ClientMessage = { type: 'join', token: this.token ?? undefined, name: this.name ?? undefined };
-      socket.send(JSON.stringify(join));
+      const first: ClientMessage = this.spectating
+        ? { type: 'watch', name: this.name ?? undefined }
+        : { type: 'join', token: this.token ?? undefined, name: this.name ?? undefined };
+      socket.send(JSON.stringify(first));
     };
 
     socket.onmessage = (event) => {
@@ -365,6 +393,10 @@ export class WebSocketTransport implements GameTransport {
         this.token = message.token;
         rememberRoomToken(message.roomId, message.seat, message.token);
         onWelcome({ roomId: message.roomId, seat: message.seat, token: message.token });
+      } else if (message.type === 'watching') {
+        welcomed = true;
+        this.seat = null;
+        onWelcome({ roomId: message.roomId, seat: -1, token: '' });
       } else if (message.type === 'state') {
         this.state = message.state;
         const update: RoomUpdate = {
@@ -379,6 +411,7 @@ export class WebSocketTransport implements GameTransport {
           stalled: message.stalled,
           bet: message.bet,
           seatUsers: message.seatUsers,
+          spectators: message.spectators,
         };
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);
@@ -530,6 +563,10 @@ export class WebSocketTransport implements GameTransport {
 
   mySeat(): number | null {
     return this.seat;
+  }
+
+  currentRoomId(): string | null {
+    return this.roomId;
   }
 
   async leaveRoom(): Promise<void> {

@@ -10,6 +10,8 @@ export type ClientMessage =
   | { type: 'join'; token?: string; name?: string }
   | { type: 'action'; expectedVersion: number; action: ClientAction }
   | { type: 'chat'; text: string }
+  /** Watch the room without playing: sees every update and can chat, but never plays. */
+  | { type: 'watch'; name?: string }
   /** The player is leaving on purpose (not a dropped connection): the others are told straight away. */
   | { type: 'leave' }
   /** A voice note (at most 10 s). The room checks it and relays it, like a chat message. */
@@ -62,7 +64,9 @@ export interface RematchView {
 
 export type ServerMessage =
   | { type: 'welcome'; roomId: string; seat: number; token: string }
-  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView; serverNow?: number; offlineSeats?: number[]; /** Away seats whose player chose to leave. */ leftSeats?: number[]; stalled?: boolean; bet?: BetView; seatUsers?: Record<number, string> }
+  /** Answer to "watch": you are in the room as a spectator. */
+  | { type: 'watching'; roomId: string }
+  | { type: 'state'; state: GameState; claimedSeats: number[]; waitingFor: number[]; lobby?: LobbyView; rematch?: RematchView; serverNow?: number; offlineSeats?: number[]; /** Away seats whose player chose to leave. */ leftSeats?: number[]; stalled?: boolean; bet?: BetView; seatUsers?: Record<number, string>; /** How many people are watching. */ spectators?: number }
   | { type: 'error'; message: string }
   /** The room is closing (nobody was playing). The connection ends right after this. */
   | { type: 'closed'; reason: string }

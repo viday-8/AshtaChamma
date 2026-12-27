@@ -7,7 +7,7 @@ import { BadgeStars } from './BadgeStars';
 import { CoinIcon } from './Coins';
 import { StatIcon } from './StatIcon';
 import { LevelBar } from './LevelBar';
-import { LEVEL_UP_COINS, XP_PER_LEVEL, levelOf, xpIntoLevel, type XpItem } from '../game/xp';
+import { LEVEL_UP_COINS, levelOf, xpIntoLevel, xpLevelSize, type XpItem } from '../game/xp';
 import type { Quips } from '../game/quips';
 
 export interface PodiumSeat {
@@ -47,6 +47,11 @@ interface GameOverScreenProps {
   onReplay?: () => void;
   /** Online: how many have voted to play again. Once you have voted, the button waits for the others. */
   rematch?: { voted: boolean; votes: number; needed: number };
+  /** A guest who would have earned XP and coins: invite them to sign in to keep their progress. */
+  /** Daily challenges this game just completed (with the coins they paid). */
+  dailyDone?: { id: string; title: string; coins: number }[];
+  guestHint?: boolean;
+  onSignIn?: () => void;
   onNewGame: () => void;
   onHome: () => void;
 }
@@ -75,7 +80,7 @@ function Crown({ place }: { place: number }) {
  * The end of the game: the places, with a crown and number for each seat, shown one by one like a
  * podium. Pure CSS animation. Reduced motion shows the final places straight away.
  */
-export function GameOverScreen({ placings, awards, quips, myXp, onRematch, rematch, onReplay, onNewGame, onHome }: GameOverScreenProps) {
+export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guestHint, onSignIn, onRematch, rematch, onReplay, onNewGame, onHome }: GameOverScreenProps) {
   const winner = placings[0];
   const [shareNote, setShareNote] = useState<string | null>(null);
   const share = async () => {
@@ -169,6 +174,21 @@ export function GameOverScreen({ placings, awards, quips, myXp, onRematch, remat
           <p className="podium-roast">😅 <b>{lastPlace.name}:</b> {t(quips.last)}</p>
         )}
 
+        {dailyDone && dailyDone.length > 0 && (
+          <ul className="daily-done" aria-label={t('Daily challenges')}>
+            {dailyDone.map((d) => (
+              <li key={d.id}><span>🎯 {t('Daily done: {title}', { title: t(d.title) })}</span><b>+{d.coins} <CoinIcon size={13} /></b></li>
+            ))}
+          </ul>
+        )}
+
+        {guestHint && (
+          <p className="guest-save-hint">
+            <span aria-hidden="true">💾</span> {t('Sign in to save your XP, level and coins.')}
+            {onSignIn && <button type="button" className="link-btn" onClick={onSignIn}>{t('Sign in')}</button>}
+          </p>
+        )}
+
         {myXp && myXp.total > 0 && (
           <section className="xp-panel" aria-label={t('Your XP')}>
             <p className="xp-total">+{myXp.total} XP</p>
@@ -227,7 +247,7 @@ function LevelUp({ before, total }: { before: number; total: number }) {
   return (
     <div className="xp-level">
       <LevelBar xp={shown} />
-      {crossed && shown === before + total && <small className="xp-next">{t('{n} XP to level {m}', { n: XP_PER_LEVEL - xpIntoLevel(shown), m: levelOf(shown) + 1 })}</small>}
+      {crossed && shown === before + total && <small className="xp-next">{t('{n} XP to level {m}', { n: xpLevelSize(shown) - xpIntoLevel(shown), m: levelOf(shown) + 1 })}</small>}
     </div>
   );
 }

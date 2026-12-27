@@ -1,4 +1,4 @@
-import { MemoryStore, playerActivity, summarize, validateEvent, validateReport, validateSuggestion } from './telemetry';
+import { MemoryStore, playerActivity, pulseOf, summarize, validateEvent, validateReport, validateSuggestion } from './telemetry';
 import type { StoredEvent } from '../../src/net/telemetryTypes';
 
 const HOUR = 3_600_000;
@@ -293,5 +293,24 @@ describe('The owner\'s own devices', () => {
     s.bump('visits', 1);
     s.bump('visits', -5);
     expect(s.counter('visits')).toBe(0);
+  });
+});
+
+describe('The live pulse for the admin', () => {
+  it('counts guests and signed-in visitors, and the games still going', () => {
+    const store = new MemoryStore();
+    const MIN = 60_000;
+    store.addEvent(ev({ type: 'screen', visitor: 'visitor-guest', session: 's-guest', ts: NOW - MIN }));
+    store.addEvent(ev({ type: 'screen', visitor: 'visitor-user', session: 's-user', ts: NOW - MIN, account: 'u_' + 'a'.repeat(24) }));
+    store.addEvent(ev({ type: 'game_start', visitor: 'visitor-user', session: 's-user', ts: NOW - 2 * MIN, data: { mode: 'online', players: 4, humans: 2 }, account: 'u_' + 'a'.repeat(24) }));
+    store.addEvent(ev({ type: 'game_start', visitor: 'visitor-guest', session: 's-guest', ts: NOW - 8 * MIN, data: { mode: 'local', players: 2, humans: 1 } }));
+    store.addEvent(ev({ type: 'game_over', visitor: 'visitor-guest', session: 's-guest', ts: NOW - 4 * MIN, data: { mode: 'local' } }));
+    const p = pulseOf(store, NOW);
+    expect(p.visitors).toBe(2);
+    expect(p.signedIn).toBe(1);
+    expect(p.guests).toBe(1);
+    expect(p.inGame).toEqual({ total: 1, online: 1, vsBots: 0, passAndPlay: 0 });
+    expect(p.gamesStarted15m).toBe(2);
+    expect(p.gamesFinished15m).toBe(1);
   });
 });

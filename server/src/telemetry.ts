@@ -254,7 +254,58 @@ export type SummaryWindow = SummaryRange | { from: number; to: number };
 
 const MAX_SPAN = 92 * DAY;
 
+/** What is going on in the last few minutes, for the admin's live commentary on the home screen. */
+export interface Pulse {
+  /** People on the site in the last 5 minutes (the owner's own devices are left out). */
+  visitors: number;
+  /** Of those, how many are signed in and how many are guests. */
+  signedIn: number;
+  guests: number;
+  /** People whose latest game event is a start (in the last 30 minutes), by kind of game. */
+  inGame: { total: number; online: number; vsBots: number; passAndPlay: number };
+  gamesStarted15m: number;
+  gamesFinished15m: number;
+  /** The newest games to start or finish, oldest first. */
+  recent: { ts: number; type: 'game_start' | 'game_over'; mode: string; players: number; humans: number }[];
+}
+
 /** Counts visits, games and errors in a window of time, hour by hour or day by day, for the dashboard. */
+export function pulseOf(store: TelemetryStore, now: number): Pulse {
+  const owners = store.owners();
+  const events = store.eventsSince(now - 30 * 60_000).filter((e) => !owners.has(e.visitor) || e.type === 'game_start' || e.type === 'game_over');
+  const recentSince = now - 5 * 60_000;
+  const visitors = new Set<string>();
+  const signed = new Set<string>();
+  const lastGame = new Map<string, { type: string; mode: string; humans: number; players: number }>();
+  let started = 0;
+  let finished = 0;
+  const recent: Pulse['recent'] = [];
+  for (const e of events) {
+    const d = e.data ?? {};
+    if (e.ts >= recentSince && !owners.has(e.visitor)) {
+      visitors.add(e.visitor);
+      if (e.account) signed.add(e.visitor);
+    }
+    if (e.type === 'game_start' || e.type === 'game_over') {
+      lastGame.set(e.session, { type: e.type, mode: String(d.mode ?? ''), humans: Number(d.humans) || 1, players: Number(d.players) || 0 });
+      if (e.ts >= now - 15 * 60_000) {
+        if (e.type === 'game_start') started += 1;
+        else finished += 1;
+      }
+      recent.push({ ts: e.ts, type: e.type, mode: String(d.mode ?? ''), players: Number(d.players) || 0, humans: Number(d.humans) || 1 });
+    }
+  }
+  const inGame = { total: 0, online: 0, vsBots: 0, passAndPlay: 0 };
+  for (const g of lastGame.values()) {
+    if (g.type !== 'game_start') continue;
+    inGame.total += 1;
+    if (g.mode === 'online') inGame.online += 1;
+    else if (g.humans <= 1) inGame.vsBots += 1;
+    else inGame.passAndPlay += 1;
+  }
+  return { visitors: visitors.size, signedIn: signed.size, guests: Math.max(0, visitors.size - signed.size), inGame, gamesStarted15m: started, gamesFinished15m: finished, recent: recent.slice(-8) };
+}
+
 export function summarize(
   store: TelemetryStore,
   window: SummaryWindow,
@@ -699,6 +750,9 @@ export class Telemetry {
             : '7d';
       return Response.json(summarize(this.store, window, now, tz, input?.live ?? null, input?.bucket));
     }
+
+    // What is happening right now (the admin's live commentary).
+    if (url.pathname === '/pulse') return Response.json(pulseOf(this.store, now));
 
     // The totals the home screen shows to everyone.
     if (url.pathname === '/visits') return Response.json({ visits: this.store.counter('visits'), people: this.store.counter('people') });
