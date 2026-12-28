@@ -71,6 +71,8 @@ export interface GameConfig {
   /** Team Up. Gameplay rules are pending, so this must stay false to start a game. */
   /** Team Up game: each seat is a team, and the seats take turns on one device or in one room. */
   teamMode: boolean;
+  /** A timed game: the minutes it lasts (20 or more). Missing or null: no timer. When time is up, the most game points wins. */
+  timerMinutes?: number | null;
 }
 
 export interface GameState {
@@ -91,6 +93,8 @@ export interface GameState {
   /** The current throw is a kill throw: it was earned by a capture, not by a power number. */
   killThrow: boolean;
   captures: number[];
+  /** Game points per seat (they decide a timed game; see points.ts). Missing in older saves: treat as all zero. */
+  points?: number[];
   /** Who has killed whose coins: kills[a][b] is how many of b's coins a has killed. Missing in older saves. */
   kills?: number[][];
   /** One-shot revenge chances: revengeReady[a][b] means seat a may avenge a kill by seat b. */
@@ -134,6 +138,8 @@ export interface GameState {
 export type ClientAction =
   | { type: 'THROW'; source: ThrowSource; /** The game threw for a player who did not (online). */ auto?: boolean }
   | { type: 'PAUSE' }
+  /** The timer of a timed game has run out: the game ends and the most points wins. The engine checks the clock itself. */
+  | { type: 'TIME_UP' }
   | { type: 'RESUME' }
   | { type: 'MOVE'; coinId: string; value?: number }
   | { type: 'ENTER'; value?: number }

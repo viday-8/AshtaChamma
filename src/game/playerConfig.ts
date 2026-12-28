@@ -49,6 +49,8 @@ export interface SetupRequest {
   names: string[];
   botLevel: BotLevel;
   teamMode: boolean;
+  /** Optional timer in minutes (20 or more); missing or null means no timer. */
+  timerMinutes?: number | null;
 }
 
 export function botCountFor(totalSeats: number, humanCount: number): number {

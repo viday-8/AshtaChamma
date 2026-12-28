@@ -78,19 +78,20 @@ function newRoomCode(): string {
  * Reads the room the player set up. Standard: 2 to 4 players, all human. Team Up: 2 to 8 players
  * in a team layout (the layout is checked again in RoomCore).
  */
+import { cleanTimerMinutes } from '../../src/game/points';
 function parseOnline(body: unknown): RoomCreateRequest | null {
   if (!body || typeof body !== 'object') return null;
   const b = body as Record<string, unknown>;
   if (b.mode === 'standard') {
     const players = Number(b.players);
     if (![2, 3, 4].includes(players)) return null;
-    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, roomId: '', lobby: { players, teamSize: 1, teamMode: false } };
+    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, roomId: '', lobby: { players, teamSize: 1, teamMode: false, timerMinutes: cleanTimerMinutes(b.timerMinutes) } };
   }
   if (b.mode === 'team') {
     const players = Number(b.players);
     const teamSize = Number(b.teamSize);
     if (!Number.isInteger(players) || !Number.isInteger(teamSize)) return null;
-    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, roomId: '', lobby: { players, teamSize, teamMode: true } };
+    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, roomId: '', lobby: { players, teamSize, teamMode: true, timerMinutes: cleanTimerMinutes(b.timerMinutes) } };
   }
   return null;
 }

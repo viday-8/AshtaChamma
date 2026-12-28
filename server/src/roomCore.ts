@@ -63,6 +63,8 @@ export interface LobbyData extends TeamLayout {
   absent?: Record<number, number>;
   /** Once started: the team seat for each player index (-1 if none). */
   seatOf?: number[];
+  /** The minutes a timed game lasts (20 or more); null or missing means no timer. */
+  timerMinutes?: number | null;
 }
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -70,13 +72,15 @@ export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string
 export interface RoomCreateRequest extends SetupRequest {
   roomId: string;
   /** Team Up: the players and their team layout. When set, the room is a Team Up lobby. */
-  lobby?: { players: number; teamSize: number; teamMode: boolean };
+  lobby?: { players: number; teamSize: number; teamMode: boolean; /** Optional timer in minutes (20 or more). */ timerMinutes?: number | null };
   /** A bet: the stake each player puts in, and whether it is a guest room. */
   bet?: { stake: number; guestRoom: boolean };
 }
 
 import { INACTIVE_MS, PAUSED_MAX_MS } from '../../src/game/inactivity';
 import { gameXp } from '../../src/game/xp';
+import { gameElapsedMs } from '../../src/game/gameClock';
+import { cleanTimerMinutes, timeLimitMs } from '../../src/game/points';
 /** Rooms that are not in a game (waiting for players, or finished) are kept this long (PRD 11.5). */
 export const LONG_IDLE_MS = 24 * 60 * 60 * 1000;
 
@@ -139,7 +143,7 @@ export class RoomCore {
       tokens: {},
       createdAt: now,
       lastActiveAt: now,
-      lobby: { players: lobby.players, teamMode, teamSize: size, slots: layout.slots, names: Array.from({ length: lobby.players }, () => '') },
+      lobby: { players: lobby.players, teamMode, teamSize: size, slots: layout.slots, names: Array.from({ length: lobby.players }, () => ''), timerMinutes: cleanTimerMinutes(lobby.timerMinutes) },
       // A bet is for standard rooms only: Team Up rooms are free to play.
       ...(request.bet && !teamMode ? { bet: { stake: request.bet.stake, guestRoom: request.bet.guestRoom, stakes: {} } } : {}),
     });
@@ -398,6 +402,7 @@ export class RoomCore {
       allowTestThrows: true,
       passDevice: false,
       teamMode: lobby.teamMode,
+      timerMinutes: lobby.timerMinutes ?? null,
     };
     // Each joined player's seat: the seat of their team (Team Up) or their own seat (standard).
     const seatOfTeam = new Map<number, number>();
@@ -607,6 +612,29 @@ export class RoomCore {
   private inGame(): boolean {
     if (this.data.lobby && !this.data.lobby.started) return false;
     return this.waitingFor().length === 0 && this.data.game.phase !== 'GAME_OVER';
+  }
+
+  /** When the timer of a timed game runs out (ms), or null when there is no timer, the game is paused or it is not being played. */
+  timeUpAt(): number | null {
+    const game = this.data.game;
+    const limit = timeLimitMs(game.config);
+    if (limit === null || !this.inGame() || game.paused || game.startedAt === undefined) return null;
+    return game.startedAt + (game.pausedMs ?? 0) + limit;
+  }
+
+  timeUpDue(now: number): boolean {
+    const at = this.timeUpAt();
+    return at !== null && now >= at && gameElapsedMs(this.data.game, now) >= (timeLimitMs(this.data.game.config) ?? Infinity);
+  }
+
+  /** Ends a timed game whose time is up: the most game points wins. False if it was not due. */
+  timeUp(now: number = Date.now()): boolean {
+    if (!this.timeUpDue(now)) return false;
+    const result = applyAction(this.data.game, { type: 'TIME_UP', seat: 0 });
+    if (!result.ok) return false;
+    this.data.game = result.state;
+    this.data.lastActiveAt = now;
+    return true;
   }
 
   /** When this room should be closed if nothing happens before then. */

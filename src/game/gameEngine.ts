@@ -1,4 +1,6 @@
 import { RULE_OF } from './rules';
+import { gameElapsedMs } from './gameClock';
+import { POINT_RULES, pointsOf, rankByPoints, timeLimitMs } from './points';
 import { grantsExtraTurn } from './entryEngine';
 import { legalMovesFor, legalOptions, computeMove, drawMove, mustDraw, pivotEntryCounts } from './movementEngine';
 import { isThrowValue, scoreSeeds, SEED_COUNT, isValidSeedResult, throwKind } from './seedEngine';
@@ -52,6 +54,7 @@ export function createGame(config: GameConfig): GameState {
     owed: false,
     killThrow: false,
     captures: config.seats.map(() => 0),
+    points: config.seats.map(() => 0),
     kills: config.seats.map(() => config.seats.map(() => 0)),
     revengeReady: config.seats.map(() => config.seats.map(() => false)),
     badges: [],
@@ -89,6 +92,13 @@ function emptyStats(seats: number): GameStats {
 function bump(state: GameState, field: keyof GameStats, seat: number): GameState {
   const stats = state.stats ?? emptyStats(state.config.seats.length);
   return { ...state, stats: { ...stats, [field]: stats[field].map((n, i) => (i === seat ? n + 1 : n)) } };
+}
+
+/** Adds game points to a seat (they only ever go up). */
+function addPoints(state: GameState, seat: number, points: number): GameState {
+  if (points <= 0) return state;
+  const base = state.points ?? state.config.seats.map(() => 0);
+  return { ...state, points: base.map((n, i) => (i === seat ? n + points : n)) };
 }
 
 function addLog(state: GameState, text: string, seat: number | null, rule?: number): GameState {
@@ -205,7 +215,7 @@ function resolveThrow(
       : (state.autoSeats ?? []).filter((s) => s !== action.seat),
   };
   next = bump(next, 'throws', action.seat);
-  if (throwKind(thrown.value) === 'power') next = bump(next, 'powers', action.seat);
+  if (throwKind(thrown.value) === 'power') next = addPoints(bump(next, 'powers', action.seat), action.seat, POINT_RULES.power);
   next = addLog(next, `${seat.name} threw ${thrown.value} (${throwKind(thrown.value) ?? 'unknown'}).`, seat.seat, RULE_OF.throw);
 
   // A power number gives another throw only if it can be used somewhere (now, or after using the other queued numbers).
@@ -452,6 +462,7 @@ function performTrackMove(state: GameState, move: Move): GameState {
   let next: GameState = { ...state, coins, captures, pivotEntries };
   if (enters) next = awardFirst(next, 'first-pivot', mover.seat);
   if (move.finishes) next = awardFirst(next, 'first-centre', mover.seat);
+  next = addPoints(next, mover.seat, Math.max(0, move.value ?? move.to - move.from) * POINT_RULES.step + (captured ? POINT_RULES.kill : 0) + (move.finishes ? POINT_RULES.centre : 0));
 
   if (captured) {
     const victim = seatOf(next, captured.seat);
@@ -490,6 +501,7 @@ function performDraw(state: GameState, plan: Move): GameState {
   let next: GameState = { ...state, coins, captures, pivotEntries };
   if (draws.length > 0) next = awardFirst(next, 'first-draw', mover.seat);
   if (enters) next = awardFirst(next, 'first-pivot', mover.seat);
+  next = addPoints(next, mover.seat, draws.length * POINT_RULES.draw + (captured ? POINT_RULES.kill : 0));
   next = addLog(next, `${mover.name} drew ${draws.length} coin(s) to the home place.`, mover.seat, RULE_OF.comeOut);
   if (captured) {
     const victim = seatOf(next, captured.seat);
@@ -521,6 +533,19 @@ function resolveTestFinish(
   );
   const next = addLog({ ...state, coins }, `[Test] ${seatOf(state, coin.seat).name} coin marked finished.`, coin.seat);
   return ok(finishIfWon(next));
+}
+
+/** A timed game whose time has run out: the game ends, and the seat with the most game points wins. */
+function resolveTimeUp(state: GameState): ApplyResult {
+  const limit = timeLimitMs(state.config);
+  if (limit === null) return fail('This game has no timer.');
+  if (state.paused) return fail('The game is paused.');
+  if (gameElapsedMs(state, Date.now()) < limit) return fail('There is still time left.');
+  const placings = rankByPoints(state);
+  const winner = placings[0];
+  const lead = pointsOf(state, winner);
+  const named = addLog({ ...state, placings }, `Time is up! ${seatOf(state, winner).name} wins with ${lead} points.`, winner, RULE_OF.win);
+  return ok({ ...named, phase: 'GAME_OVER', winner, passTo: null, rolling: false, finishedAt: new Date().toISOString() });
 }
 
 function ok(state: GameState): ApplyResult {
@@ -555,6 +580,8 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
       const name = seatOf(state, action.seat).name;
       return ok(endTurn(addLog(state, `${name} is not connected. The turn passes.`, action.seat)));
     }
+    case 'TIME_UP':
+      return resolveTimeUp(state);
     case 'THROW':
       return resolveThrow(state, action);
     case 'MOVE':

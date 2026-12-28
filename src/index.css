@@ -14229,3 +14229,23 @@ html .update-banner .update-later:hover { background: rgba(255, 255, 255, 0.1); 
 .spectator-bar.is-you { border-color: rgba(140, 160, 255, 0.7); }
 .spectator-bar button { background: none; border: 0; color: #ffb8ac; font-weight: 800; font-size: 0.78rem; cursor: pointer; padding: 0.1rem 0.3rem; text-decoration: underline; }
 .watch-btn { margin-top: 0.5rem; }
+
+/* Timed games */
+.timer-picker { display: grid; gap: 0.35rem; margin: 0.4rem 0; text-align: left; }
+.timer-picker.is-compact { margin: 0 0 0.5rem; gap: 0.25rem; }
+.timer-label { font-weight: 700; font-size: 0.85rem; }
+.timer-label small { font-weight: 500; opacity: 0.65; }
+.timer-options { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.timer-options .theme-chip { min-height: 2rem; padding: 0.2rem 0.7rem; font-size: 0.8rem; }
+.timer-custom { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; }
+.timer-custom input { width: 4.2rem; text-align: center; padding: 0.3rem; border-radius: 10px; border: 1px solid var(--line, rgba(255,255,255,0.3)); background: rgba(0, 0, 0, 0.25); color: inherit; font: inherit; }
+.timer-help { opacity: 0.7; font-size: 0.74rem; }
+.game-clock.is-countdown { font-weight: 800; }
+.game-clock.is-countdown small { font-weight: 500; opacity: 0.7; }
+.game-clock.is-low { color: #ff8a7a; animation: clock-low 1s ease-in-out infinite; }
+@keyframes clock-low { 50% { opacity: 0.55; } }
+.xp-mine.pts-chip { background: rgba(242, 193, 78, 0.18); color: #ffd76a; }
+.podium-points { color: #ffd76a; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .game-clock.is-low { animation: none; } }
+.chat-avatar { width: 1.15rem; height: 1.15rem; border-radius: 50%; object-fit: cover; vertical-align: -0.25em; margin-right: 0.3rem; background: #fff; }
+.star-fly { position: fixed; left: 0; top: 0; z-index: 80; margin: -0.7rem 0 0 -0.7rem; font-size: 1.4rem; pointer-events: none; filter: drop-shadow(0 0 8px rgba(255, 215, 106, 0.9)); }

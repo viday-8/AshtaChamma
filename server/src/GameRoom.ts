@@ -141,7 +141,9 @@ export class GameRoom {
     await this.ctx.storage.put(STORAGE_KEY, this.room.snapshot());
     // The alarm also wakes the room when a held lobby place is due to be freed.
     const sweep = this.room.nextLobbySweepAt(LOBBY_HOLD_MS);
-    await this.ctx.storage.setAlarm(sweep === null ? this.room.expiryAt() : Math.min(this.room.expiryAt(), sweep));
+    const timeUp = this.room.timeUpAt();
+    const soonest = Math.min(this.room.expiryAt(), sweep ?? Infinity, timeUp ?? Infinity);
+    await this.ctx.storage.setAlarm(soonest);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -431,6 +433,7 @@ export class GameRoom {
     }
 
     if (message.type === 'action') {
+      if (await this.endIfTimeUp()) return;
       const token = this.sessions.get(ws);
       const result = room.actionFor(token, message.expectedVersion, message.action);
       if (!result.ok) {
@@ -492,6 +495,7 @@ export class GameRoom {
   }
 
   private async runBotStep(): Promise<void> {
+    if (await this.endIfTimeUp()) return;
     const room = await this.load();
     if (!room || !room.botStep(Date.now(), this.connectedTokens())) return;
     await this.save();
@@ -540,7 +544,19 @@ export class GameRoom {
     }
   }
 
+  /** A timed game whose time is up ends now (the most game points wins), then the prizes and stats are settled. */
+  private async endIfTimeUp(): Promise<boolean> {
+    const room = await this.load();
+    if (!room || !room.timeUp(Date.now())) return false;
+    await this.save();
+    await this.settle();
+    await this.recordStats();
+    this.broadcast();
+    return true;
+  }
+
   async alarm(): Promise<void> {
+    await this.endIfTimeUp();
     const room = await this.load();
     // Places held for waiting players who never came back are freed now (their stakes given back).
     if (room) {

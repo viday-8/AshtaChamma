@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.13.1 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.14.0 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1134,3 +1134,19 @@ keep two players out of the same room). Friends' status is visible to friends on
   instead": the board shows with "You are watching" and Leave; throws and moves appear live; the players see "1 watching". (2) The
   watcher chats "Good luck": a "👁 name" bubble shows for everyone. (3) The watcher has no Throw button, reactions or mic. (4) Sign in
   as a friend of a playing player: Friends > "Watch" opens their game. (5) Leave: the players' count goes back to 0.
+
+#### [~] 8.48 Timed games, level XP, Vidhi (v0.14.0)
+- **Timer (optional):** when setting up a game (pass and play, or an online standard or team room) choose No timer (default), 20, 30, 45, 60
+  minutes or Custom (any whole number from 20 to 480). A custom value under 20 shows a warning and Start stays disabled.
+- **In a timed game:** a countdown replaces the game clock (red in the last minute). XP is not shown during play; every player (bots too)
+  shows ⭐ game points beside the name, with "+N" pops. Points: 1 per step, 5 per coin drawn, 2 per power throw, 20 per kill, 50 per coin at the
+  centre. They only go up. When time is up the most points wins (tie: more centre coins, more kills, fewer lost, then seat order). XP is still
+  paid at the end. The end card lists ⭐ points. Online, the room ends the game by itself (server alarm); the pause stops the countdown.
+- **XP per level:** the in-game XP chip and the level bar show XP inside the current level, e.g. "12/50 XP", and restart at 0 on a new level.
+- **Vidhi:** "System" is now "Vidhi", with the V Games logo as its avatar. All notices (first draw/kill/pivot/centre, revenge, rampage, missed kill,
+  announcement) are Vidhi chat lines only, also in pass and play. A star notice also sends a ⭐ flying from the chat to that player's seat.
+  The "First blood!" seat pop-up is removed.
+- **Manual test:** (1) Pass and play, choose 20 min: a countdown shows, ⭐ points appear on every seat and grow after a move; no XP chip.
+  (2) Type 5 in Custom: warning, Start disabled. (3) Default (No timer): normal clock, no points. (4) First kill in a local game: a Vidhi line
+  "⭐ name: First kill" and a ⭐ flying to the name, no pop-up in the middle. (5) Signed in, finish a game: XP bar shows "into/size".
+  (6) Online room with a timer: all players see the countdown; at zero the game ends with the points ranking.

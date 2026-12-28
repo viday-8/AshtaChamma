@@ -24,6 +24,8 @@ export interface PodiumSeat {
   coins?: number;
   /** Online, signed-in players: the XP this game earned them. */
   xp?: number;
+  /** A timed game: this player's game points at the end. */
+  points?: number;
 }
 
 /** What the viewer earned, with the breakdown, and their XP before this game. */
@@ -120,7 +122,7 @@ export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guest
 
       <div className="overlay-card podium-card">
         <div className="podium-trophy" aria-hidden="true">🏆</div>
-        <p className="podium-kicker">{t('And the seeds go to…')}</p>
+        <p className="podium-kicker">{placings.some((p) => p.points !== undefined) ? t('Time is up! The most points wins…') : t('And the seeds go to…')}</p>
         <h2 id="over-title" className="podium-title" style={{ '--win': winner?.color } as CSSProperties}>
           {winner ? t('{name} wins!', { name: winner.name }) : t('Game over')}
         </h2>
@@ -152,6 +154,7 @@ export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guest
                 <span className="podium-name">
                   {p.name}
                   {isLast && <small> · {t('last')}</small>}
+                  {p.points !== undefined && <small className="podium-points"> · ⭐ {p.points.toLocaleString()} {t('pts')}</small>}
                 </span>
                 {(p.xp || p.coins) ? (
                   <span className="podium-gain">

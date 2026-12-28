@@ -3,6 +3,7 @@ import { loadProfiles } from '../../persist/store';
 import { autoSplit, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE, MIN_TEAM_PLAYERS, MIN_TEAM_SIZE, movePlayer, teamLayoutProblems, teamSetupProblems, type TeamLayout } from '../../game/teamLayout';
 import type { OnlineSetup } from '../../net/protocol';
 import { t } from '../../i18n';
+import { NO_TIMER, TimerPicker, timerOf, type TimerChoice } from '../TimerPicker';
 
 export interface TeamChip {
   player: number;
@@ -124,6 +125,8 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
   const [mode, setMode] = useState<'standard' | 'team'>(lockedMode);
   const [players, setPlayers] = useState(2);
   const [teamSize, setTeamSize] = useState(2);
+  const [timer, setTimer] = useState<TimerChoice>(NO_TIMER);
+  const timerSet = timerOf(timer);
   const problems = mode === 'team' ? teamSetupProblems(players, teamSize) : [];
 
   return (
@@ -157,14 +160,15 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
         </div>
       </div>
       <p className="setup-note">{t('You choose the teams on the next screen. Each player moves themselves.')}</p>
+      <TimerPicker value={timer} onChange={setTimer} />
 
       {problems.length > 0 && <p role="alert" className="online-error">{problems[0]}</p>}
 
       <button
         type="button"
         className="online-primary"
-        disabled={busy || problems.length > 0}
-        onClick={() => onContinue(mode === 'standard' ? { mode: 'standard', players: players as 2 | 3 | 4 } : { mode: 'team', players, teamSize })}
+        disabled={busy || problems.length > 0 || timerSet.problem !== null}
+        onClick={() => onContinue(mode === 'standard' ? { mode: 'standard', players: players as 2 | 3 | 4, ...(timerSet.minutes ? { timerMinutes: timerSet.minutes } : {}) } : { mode: 'team', players, teamSize, ...(timerSet.minutes ? { timerMinutes: timerSet.minutes } : {}) })}
       >
         {t('Continue')}
       </button>

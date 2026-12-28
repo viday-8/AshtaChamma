@@ -48,7 +48,8 @@ import { shareRoom } from '../shareRoom';
 import { getCatalog, loadCatalog, useCatalog } from '../../catalog/catalogStore';
 import { GameOverScreen } from '../GameOverScreen';
 import { easedStepMs } from '../stepEase';
-import { gameXp, withBoost, xpEvents } from '../../game/xp';
+import { gameXp, levelOf, withBoost, xpEvents, xpIntoLevel, xpLevelSize } from '../../game/xp';
+import { isTimed, pointEvents, pointsOf, timeLimitMs } from '../../game/points';
 import { loadBroadcast, useBroadcast } from '../../net/broadcast';
 import { loadXpBoost, useXpBoost } from '../../net/xpBoost';
 import { quipsFor } from '../../game/quips';
@@ -463,7 +464,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   const xpSeatKey = xpSeatList.join(',');
 
   // While the game is on, "+3 XP" floats beside the name of whoever just earned some (no reason given, just the number).
-  const [xpPops, setXpPops] = useState<{ id: number; seat: number; xp: number }[]>([]);
+  const [xpPops, setXpPops] = useState<{ id: number; seat: number; xp: number; pts?: boolean }[]>([]);
   const xpPopId = useRef(0);
   /** What this player has earned so far in this game (added to the account total they started with). */
   const [myGain, setMyGain] = useState(0);
@@ -488,6 +489,14 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     const prev = prevShown.current;
     prevShown.current = state;
     if (!state || !prev || prev === state) return;
+    // A timed game shows game points for every player instead of XP (XP comes at the end).
+    if (isTimed(state)) {
+      const gained = pointEvents(prev, state).map((e) => ({ id: (xpPopId.current += 1), seat: e.seat, xp: e.points, pts: true }));
+      if (gained.length === 0) return;
+      setXpPops((list) => [...list, ...gained]);
+      window.setTimeout(() => { if (xpAlive.current) setXpPops((list) => list.filter((p) => !gained.some((a) => a.id === p.id))); }, 1800);
+      return;
+    }
     const mine = new Set(xpSeatKey ? xpSeatKey.split(',').map(Number) : []);
     const events = xpEvents(prev, state).filter((e) => mine.has(e.seat));
     if (events.length === 0) return;
@@ -965,6 +974,21 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   // The game clock lives in its own small component (GameClock), so its once-a-second tick does not redraw the whole board.
   const clockShown = !!liveState && liveState.startedAt !== undefined;
   const clockRunning = !!liveState && liveState.phase !== 'GAME_OVER';
+  // A timed game ends when its time is up (the most game points wins). Pass and play and bot games end it here; an online room
+  // ends it by itself on the server, so this is only a backup, a few seconds later.
+  const timeLimit = liveState ? timeLimitMs(liveState.config) : null;
+  const timeUpSent = useRef(-1);
+  useEffect(() => {
+    if (!liveState || timeLimit === null || liveState.phase === 'GAME_OVER' || spectating) return;
+    const id = window.setInterval(() => {
+      const left = timeLimit - gameElapsedMs(liveState, Date.now() + clockOffset.current);
+      if (left > (mode === 'online' ? -4000 : 0) || timeUpSent.current === liveState.version) return;
+      timeUpSent.current = liveState.version;
+      transport.sendMove({ type: 'TIME_UP' }, liveState.version);
+    }, 500);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveState?.version, timeLimit, liveState?.phase, liveState?.paused]);
   // Bug reports carry the clock of the moment, so a problem can be placed in the game.
   const clockTextRef = useRef<string | null>(null);
   clockTextRef.current = liveState?.startedAt !== undefined ? formatClock(gameElapsedMs(liveState, Date.now() + clockOffset.current)) : null;
@@ -1029,10 +1053,11 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     }
     for (const b of shownBadges.slice(badgesSeen.current)) {
       const who = state.config.seats.find((x) => x.seat === b.seat)?.name ?? `Seat ${b.seat + 1}`;
-      notify(`⭐ ${who}: ${t(BADGES[b.id].title)}`, 'info');
+      skipKey.current += 1;
+      setSystemNote({ key: skipKey.current, text: `⭐ ${who}: ${t(BADGES[b.id].title)}`, star: b.seat });
     }
     badgesSeen.current = shownBadges.length;
-  }, [shownBadges.length]);
+  }, [shownBadges.length, !!state]);
 
   // Time spent in a game (for the player's own play time in the dashboard): runs while a game is being played.
   const playing = !!liveState && liveState.phase !== 'GAME_OVER';
@@ -1108,10 +1133,14 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
    */
   const [skipPop, setSkipPop] = useState<{ key: number; seat: number; value: string } | null>(null);
   /** A note from "System" in the chat space (for example a missed kill), for the online chat to show. */
-  const [systemNote, setSystemNote] = useState<{ key: number; text: string } | null>(null);
+  const [systemNotes, setNotes] = useState<{ key: number; text: string }[]>([]);
+  // Vidhi says it in the chat. A star event also sends a ⭐ flying from the chat to that player's name.
+  const setSystemNote = (n: { key: number; text: string; star?: number }) => {
+    setNotes((list) => [...list.slice(-19), { key: n.key, text: n.text }]);
+    if (n.star !== undefined) flyStar(n.star);
+  };
   const skipKey = useRef(0);
   /** A kill callout ("Double kill!") shown at the killer's name. */
-  const [callPop, setCallPop] = useState<{ key: number; seat: number; title: string; victim: string } | null>(null);
   const calloutState = useRef<CalloutState>(START_CALLOUTS);
   /** What a bot says at its name (see botPersona). */
   const [botSay, setBotSay] = useState<{ key: number; seat: number; text: string } | null>(null);
@@ -1126,12 +1155,9 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     if (state.log.length <= before) return;
     const called = calloutsFor(calloutState.current, state.log.slice(before));
     calloutState.current = called.state;
-    const top = called.callouts[called.callouts.length - 1];
+    // "First blood" is the First kill badge, announced in the chat by Vidhi; only a rampage is added here.
+    const top = called.callouts.filter((c) => c.title === 'Rampage!').pop();
     if (top) {
-      skipKey.current += 1;
-      const key = skipKey.current;
-      setCallPop({ key, seat: top.seat, title: top.title, victim: top.victim });
-      window.setTimeout(() => setCallPop((cur) => (cur && cur.key === key ? null : cur)), 2600);
       const killer = state.config.seats.find((x) => x.seat === top.seat)?.name ?? '';
       skipKey.current += 1;
       setSystemNote({ key: skipKey.current, text: `${t(top.title)} ${t('{name} killed {victim}\'s coin.', { name: killer, victim: top.victim })}` });
@@ -1181,6 +1207,33 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   }
 
   const current = state.config.seats[state.currentSeat];
+  const timedGame = isTimed(state);
+  const flyStar = (seat: number) => {
+    window.setTimeout(() => {
+      const from = document.querySelector<HTMLElement>('.chat-dock')?.getBoundingClientRect();
+      const to = document.querySelector<HTMLElement>(`[data-seat-card="${seat}"] .home-name`)?.getBoundingClientRect()
+        ?? document.querySelector<HTMLElement>(`[data-seat-card="${seat}"]`)?.getBoundingClientRect();
+      if (!from || !to || typeof document.body.animate !== 'function') return;
+      const star = document.createElement('div');
+      star.className = 'star-fly';
+      star.setAttribute('aria-hidden', 'true');
+      star.textContent = '⭐';
+      document.body.appendChild(star);
+      const x0 = from.left + 20, y0 = from.top + from.height / 2;
+      const x1 = to.left + Math.min(to.width, 60) / 2, y1 = to.top + to.height / 2;
+      const a = star.animate(
+        [
+          { transform: `translate(${x0}px, ${y0}px) scale(0.6) rotate(0deg)`, opacity: 0 },
+          { transform: `translate(${x0}px, ${y0}px) scale(1.4) rotate(90deg)`, opacity: 1, offset: 0.15 },
+          { transform: `translate(${x1}px, ${y1}px) scale(1.1) rotate(360deg)`, opacity: 1, offset: 0.85 },
+          { transform: `translate(${x1}px, ${y1}px) scale(2) rotate(400deg)`, opacity: 0 },
+        ],
+        { duration: 1300, easing: 'ease-in-out' },
+      );
+      a.onfinish = () => star.remove();
+      window.setTimeout(() => star.remove(), 2000);
+    }, 250);
+  };
   const isMyTurn = mode === 'local' ? current.kind === 'human' : memberMayAct(state, mySeat, myPlayer);
   // A kill in progress counts as busy: no throw or move until the killed coin is home.
   const busy = anim !== null || kill !== null || !!state.paused;
@@ -1371,11 +1424,6 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           {botSay?.seat === cfg.seat && (
             <span key={botSay.key} className="bot-say" role="status">{t(botSay.text)}</span>
           )}
-          {callPop?.seat === cfg.seat && (
-            <span key={callPop.key} className="miss-pop call-pop" role="status">
-              {t(callPop.title)}<small>{t('{name} killed {victim}\'s coin.', { name: cfg.name, victim: callPop.victim })}</small>
-            </span>
-          )}
           {skipPop?.seat === cfg.seat && (
             <span key={skipPop.key} className="skip-pop" role="status" aria-label={t('{n} cannot be used', { n: skipPop.value })}>
               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
@@ -1391,9 +1439,13 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             </span>
           )}
           <div className="seat-namerow">
-            {xpPops.filter((p) => p.seat === cfg.seat).map((p) => <span key={p.id} className="xp-pop" role="status">+{p.xp} XP</span>)}
-            {xpMe !== null && cfg.seat === xpMe && xpSeats.has(cfg.seat) && (
-              <span className="xp-mine" title={t('XP earned in this game')}>{myGain} XP</span>
+            {xpPops.filter((p) => p.seat === cfg.seat).map((p) => <span key={p.id} className="xp-pop" role="status">+{p.xp}{p.pts ? '' : ' XP'}</span>)}
+            {timedGame ? (
+              <span className="xp-mine pts-chip" title={t('Game points')}>⭐ {pointsOf(state, cfg.seat)}</span>
+            ) : xpMe !== null && cfg.seat === xpMe && xpSeats.has(cfg.seat) && (xpBefore.current ?? myAccount?.xp) !== undefined && (
+              <span className="xp-mine" title={t('Level {n}', { n: levelOf((xpBefore.current ?? myAccount?.xp ?? 0) + myGain) })}>
+                {xpIntoLevel((xpBefore.current ?? myAccount?.xp ?? 0) + myGain)}/{xpLevelSize((xpBefore.current ?? myAccount?.xp ?? 0) + myGain)} XP
+              </span>
             )}
             <header className="home-card-head">
               <span className="home-name">
@@ -1792,7 +1844,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       {rulesFocus !== null && rulesFocus > 0 && !rulesAll && <RulePopup n={rulesFocus} onClose={() => setRulesFocus(null)} onAll={() => setRulesAll(true)} />}
       {rulesFocus !== null && (rulesFocus === 0 || rulesAll) && <RulesSheet focus={rulesFocus || null} onClose={() => { setRulesAll(false); setRulesFocus(null); }} />}
 
-      {mode === 'online' && <OnlineChat transport={transport} systemNote={systemNote} spectator={spectating} />}
+      {mode === 'online' ? <OnlineChat transport={transport} systemNotes={systemNotes} spectator={spectating} /> : <OnlineChat transport={transport} systemNotes={systemNotes} systemOnly />}
       {editingLayout ? <LayoutEditor onDone={() => { setEditingLayout(false); setLayoutVersion((v) => v + 1); }} /> : <LayoutStyle key={layoutVersion} />}
 
       {cardOf && <PlayerCard username={cardOf.username} anchor={cardOf.rect} roomId={inviteLink?.split('room=')[1]?.slice(0, 6) ?? ''} onClose={() => setCardOf(null)} />}
@@ -1835,6 +1887,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
               coins: update?.bet?.payouts?.[seat],
               badges: badgesOfSeat(state, seat),
               xp: xpSeats.has(seat) ? withBoost(gameXp(state, seat), boost.multiplier).total : undefined,
+              points: timedGame ? pointsOf(state, seat) : undefined,
             };
           })}
           awards={gameAwards(state)}
@@ -1886,6 +1939,16 @@ function GameClock({ state, offset, running }: { state: GameState; offset: { cur
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [running]);
+  const limit = timeLimitMs(state.config);
+  if (limit !== null) {
+    // A timed game counts down. The last minute turns red.
+    const left = Math.max(0, limit - gameElapsedMs(state, now + offset.current));
+    return (
+      <div className={`game-clock is-countdown${left <= 60_000 ? ' is-low' : ''}`} role="timer" aria-label={t('Time left')}>
+        ⏳ {formatClock(left)} <small>{t('left')}</small>
+      </div>
+    );
+  }
   return (
     <div className="game-clock" role="timer" aria-label="Game time">
       {formatClock(gameElapsedMs(state, now + offset.current))}

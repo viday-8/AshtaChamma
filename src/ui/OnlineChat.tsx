@@ -1,3 +1,4 @@
+import platformLogo from '../assets/platform-logo.png';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Ico } from './Ico';
@@ -14,7 +15,7 @@ interface Bubble {
   name: string;
   text: string;
   voice?: VoiceNote;
-  /** A line from the game itself ("System"), not from a player. */
+  /** A line from the game itself ("Vidhi"), not from a player. */
   system?: boolean;
   /** A voice note from someone else: it plays by itself and clears a second after it has played. */
   incoming?: boolean;
@@ -40,7 +41,7 @@ const RISE_MS = 260;
  * fades out. New messages arrive at the bottom and older ones slide up. Nothing is kept, so there
  * is no history to scroll back through.
  */
-export function OnlineChat({ transport, systemNote, spectator = false }: { transport: GameTransport; systemNote?: { key: number; text: string } | null; /** A viewer can chat but not send voice notes. */ spectator?: boolean }) {
+export function OnlineChat({ transport, systemNotes, spectator = false, systemOnly = false }: { transport: GameTransport; /** Lines from Vidhi, in order. Every new key is shown, so several in one batch all appear. */ systemNotes?: { key: number; text: string }[]; /** A viewer can chat but not send voice notes. */ spectator?: boolean; /** Local games: only Vidhi's lines, no chat box and no mic. */ systemOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
@@ -84,11 +85,12 @@ export function OnlineChat({ transport, systemNote, spectator = false }: { trans
   useEffect(() => () => { signal.set('chat', null); signal.set('voice', null); }, [signal]);
   // The first tap or key press lets incoming voice notes play by themselves (phones insist on a tap first).
   useEffect(() => {
+    if (systemOnly) return;
     const wake = () => voicePlayer.unlock();
     const evs = ['pointerdown', 'touchstart', 'keydown'] as const;
     for (const ev of evs) window.addEventListener(ev, wake, { once: true, passive: true });
     return () => { for (const ev of evs) window.removeEventListener(ev, wake); };
-  }, []);
+  }, [systemOnly]);
   /** The data of the note I just sent: the room sends it back to me too, and my own note should not play at me. */
   const lastSent = useRef<string | null>(null);
   const endTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -131,20 +133,24 @@ export function OnlineChat({ transport, systemNote, spectator = false }: { trans
     tops.current = next;
   }, [bubbles]);
 
-  // A line from "System" (the game itself): shown like a chat message, then fades out like the others.
-  const lastSystem = useRef<number | null>(null);
+  // Lines from Vidhi (the game itself): shown like chat messages, then fade out like the others.
+  const lastSystem = useRef(0);
   useEffect(() => {
-    if (!systemNote || lastSystem.current === systemNote.key) return;
-    lastSystem.current = systemNote.key;
-    nextKey.current += 1;
-    const key = nextKey.current;
-    setBubbles((list) => [...dropOldest(list), { key, name: t('System'), text: systemNote.text, system: true, showMs: CHAT_SHOW_MS }]);
-    const timer = setTimeout(() => {
-      endTimers.current.delete(timer);
-      setBubbles((list) => list.filter((b) => b.key !== key));
-    }, CHAT_SHOW_MS);
-    endTimers.current.add(timer);
-  }, [systemNote]);
+    if (!systemNotes) return;
+    const fresh = systemNotes.filter((n) => n.key > lastSystem.current);
+    if (fresh.length === 0) return;
+    lastSystem.current = Math.max(...fresh.map((n) => n.key));
+    for (const note of fresh) {
+      nextKey.current += 1;
+      const key = nextKey.current;
+      setBubbles((list) => [...dropOldest(list), { key, name: t('Vidhi'), text: note.text, system: true, showMs: CHAT_SHOW_MS }]);
+      const timer = setTimeout(() => {
+        endTimers.current.delete(timer);
+        setBubbles((list) => list.filter((b) => b.key !== key));
+      }, CHAT_SHOW_MS);
+      endTimers.current.add(timer);
+    }
+  }, [systemNotes]);
 
   useEffect(() => {
     if (!transport.subscribeToChat) return;
@@ -238,6 +244,7 @@ export function OnlineChat({ transport, systemNote, spectator = false }: { trans
               <VoiceBubble id={`v${b.key}`} name={b.name} note={b.voice} autoplay={b.incoming} onEnded={() => clearAfterPlay(b.key)} />
             ) : (
               <div className={`chat-bubble${b.system ? ' is-system' : ''}`}>
+                {b.system && <img className="chat-avatar" src={platformLogo} alt="" aria-hidden="true" />}
                 <span className="chat-name">{b.name}</span> {b.text}
               </div>
             )}
@@ -306,7 +313,7 @@ export function OnlineChat({ transport, systemNote, spectator = false }: { trans
           <span className="chat-count" aria-hidden="true">{draft.length}/{CHAT_MAX_LENGTH}</span>
         </form>
       )}
-      <div className="chat-actions">
+      {!systemOnly && <div className="chat-actions">
         {!open && (
           <button type="button" className="chat-toggle" aria-label={t('Open chat')} title={t('Chat')} onClick={() => setOpen(true)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -315,7 +322,7 @@ export function OnlineChat({ transport, systemNote, spectator = false }: { trans
           </button>
         )}
         {canVoice && <VoiceMic onSend={sendVoice} onRecording={(on) => signal.set('voice', on ? 'voice' : null)} />}
-      </div>
+      </div>}
     </div>
   );
 }

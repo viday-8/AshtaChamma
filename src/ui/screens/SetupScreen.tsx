@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Board, type BoardSeat } from '../Board';
+import { NO_TIMER, TimerPicker, timerOf, type TimerChoice } from '../TimerPicker';
 import { SEAT_COLORS, SEAT_SIDES, validateSetup, type SeatCount, type SetupRequest } from '../../game/playerConfig';
 import { loadProfiles } from '../../persist/store';
 
@@ -87,7 +88,9 @@ export function SetupScreen({
   }, [totalSeats]);
 
   const humans = Math.min(humanCount, totalSeats);
-  const request: SetupRequest = { totalSeats, humanCount: humans, names, botLevel: BOT_LEVEL, teamMode };
+  const [timer, setTimer] = useState<TimerChoice>(NO_TIMER);
+  const timerSet = timerOf(timer);
+  const request: SetupRequest = { totalSeats, humanCount: humans, names, botLevel: BOT_LEVEL, teamMode, ...(timerSet.minutes ? { timerMinutes: timerSet.minutes } : {}) };
   const problems = validateSetup(request);
   const rendered = totalSeats + leaving;
   const layout = SEAT_SIDES[rendered as SeatCount];
@@ -188,6 +191,7 @@ export function SetupScreen({
 
         {/* Status and Start game: over the middle of the board, never blurred */}
       <div className="board-core">
+        {!teamMode && <TimerPicker value={timer} onChange={setTimer} compact />}
         <p className="dock-status" role={problems.length && !teamMode ? 'alert' : 'status'}>
           {teamMode
             ? 'Rules pending. Team Up cannot start yet.'
@@ -198,7 +202,7 @@ export function SetupScreen({
         <button
           type="button"
           className="btn-primary dock-start"
-          disabled={(problems.length > 0 || teamMode) || exiting}
+          disabled={(problems.length > 0 || teamMode) || timerSet.problem !== null || exiting}
           onClick={launch}
         >
           {submitLabel}

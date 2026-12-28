@@ -1,3 +1,4 @@
+import { cleanTimerMinutes } from '../game/points';
 import { DEFAULT_ENTRY_POLICY, DEFAULT_EXTRA_TURN_POLICY } from '../game/entryEngine';
 import { applyAction, createGame } from '../game/gameEngine';
 import { buildSeats, type SetupRequest } from '../game/playerConfig';
@@ -97,6 +98,7 @@ function actingSeatFor(state: GameState, action: ClientAction): number {
     case 'ENTER':
     case 'PAUSE':
     case 'RESUME':
+    case 'TIME_UP':
       return state.currentSeat;
     case 'ACK_PASS':
       return state.passTo ?? state.currentSeat;
@@ -146,6 +148,7 @@ export class LocalGameTransport implements GameTransport {
       allowTestThrows: this.allowTestThrows,
       passDevice: false, // the turn switches instantly; no pass dialog
       teamMode: setup.teamMode,
+      timerMinutes: cleanTimerMinutes(setup.timerMinutes),
     };
     this.state = createGame(config);
     this.emit();

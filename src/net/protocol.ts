@@ -29,8 +29,8 @@ export type ClientMessage =
 
 /** What the player sets up before creating a room. */
 export type OnlineSetup =
-  | { mode: 'standard'; players: 2 | 3 | 4 }
-  | { mode: 'team'; players: number; teamSize: number };
+  | { mode: 'standard'; players: 2 | 3 | 4; /** Optional timer in minutes (20 or more): when time is up the most game points wins. */ timerMinutes?: number | null }
+  | { mode: 'team'; players: number; teamSize: number; timerMinutes?: number | null };
 
 /** One player in a Team Up lobby. */
 export interface LobbyPlayer {

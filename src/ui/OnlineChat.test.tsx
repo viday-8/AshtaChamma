@@ -23,15 +23,23 @@ describe('Online chat', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('a line from the game shows with the name System, and goes away like any message', () => {
+  it('a line from the game shows with the name Vidhi, and goes away like any message', () => {
     const { transport } = fakeTransport();
-    render(<OnlineChat transport={transport} systemNote={{ key: 1, text: 'Asha missed a chance to kill Ravi\'s coin 2.' }} />);
-    expect(screen.getByText('System')).toBeTruthy();
+    render(<OnlineChat transport={transport} systemNotes={[{ key: 1, text: 'Asha missed a chance to kill Ravi\'s coin 2.' }]} />);
+    expect(screen.getByText('Vidhi')).toBeTruthy();
     expect(screen.getByText(/Asha missed a chance to kill/)).toBeTruthy();
     act(() => {
       vi.advanceTimersByTime(CHAT_SHOW_MS + 100);
     });
-    expect(screen.queryByText('System')).toBeNull();
+    expect(screen.queryByText('Vidhi')).toBeNull();
+  });
+
+  it('two lines that arrive together both show', () => {
+    const { transport } = fakeTransport();
+    render(<OnlineChat transport={transport} systemNotes={[{ key: 1, text: 'one line' }, { key: 2, text: 'two line' }]} systemOnly />);
+    expect(screen.getByText(/one line/)).toBeTruthy();
+    expect(screen.getByText(/two line/)).toBeTruthy();
+    expect(screen.queryByLabelText('Open chat')).toBeNull();
   });
 
   it('a message pops up for 3 seconds, then disappears (nothing is kept)', () => {

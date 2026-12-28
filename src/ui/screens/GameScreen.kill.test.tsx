@@ -61,14 +61,15 @@ describe('The kill word', () => {
     await waitFor(() => expect(screen.queryByText('Kill')).toBeNull(), { timeout: 5000 });
   });
 
-  it('calls first blood at the killer, and the killed bot answers in its own voice', async () => {
+  it('tells the first kill in the Vidhi chat (no pop-up), and the killed bot answers in its own voice', async () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0);
     const transport = liveTransport(killSetup());
     render(
       <GameScreen transport={transport} mode="local" mySeat={null} settings={{ ...DEFAULT_SETTINGS, animate: false }} onHome={() => {}} onNewGame={() => {}} />,
     );
     fireEvent.click(await screen.findByRole('button', { name: /coin 1, on the track, can move/ }, { timeout: 4000 }));
-    expect(await screen.findByText('First blood!', {}, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText(/First kill/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getByText('Vidhi')).toBeTruthy();
     expect(await screen.findByText('Fair play.', {}, { timeout: 3000 })).toBeTruthy();
     random.mockRestore();
   });

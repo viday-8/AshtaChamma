@@ -10,7 +10,7 @@ export function LevelBar({ xp, detail = false }: { xp: number; detail?: boolean 
     <div className="level-bar" role="group" aria-label={t('Level {n}', { n: levelOf(xp) })}>
       <span className="level-badge">{t('Level {n}', { n: levelOf(xp) })}</span>
       <span className="level-track" aria-hidden="true"><i style={{ width: `${(into / size) * 100}%` }} /></span>
-      <small>{detail ? t('{xp} XP · {left} to level {next}', { xp, left: size - into, next: levelOf(xp) + 1 }) : `${into}/${size}`}</small>
+      <small>{detail ? t('{into}/{size} XP · {left} to level {next}', { into, size, left: size - into, next: levelOf(xp) + 1 }) : `${into}/${size}`}</small>
     </div>
   );
 }
