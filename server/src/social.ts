@@ -111,6 +111,8 @@ export class SqlSocial implements SocialStore {
 /* ───────── What the app sees ───────── */
 
 export interface ProfileCard {
+  /** The profile picture (a small data URL), if the player set one. */
+  avatar?: string | null;
   username: string;
   displayName: string;
   coins: number;
@@ -199,6 +201,7 @@ export function profileCard(c: SocialCtx, me: string, username: unknown): Done<{
     card: {
       username: row.username ?? row.id,
       displayName: row.displayName,
+      avatar: row.avatar ?? null,
       coins: c.coins(other),
       played: stats.played,
       won: stats.won,

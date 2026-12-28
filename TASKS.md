@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.16.0 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.17.3 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1175,3 +1175,14 @@ keep two players out of the same room). Friends' status is visible to friends on
 - **v0.16.0 (more motion):** progress bars (level, daily) fill from the left; Home choices come in one by one and lift on hover; messages slide in; online friends'
   dots glow softly; waiting text breathes; in a game the current player's initial pulses a ring, points give a small nudge when they change and the running time
   breathes. All off when the device asks for reduced motion. Manual test: open Home, Profile, Friends; start a timed game and watch the seats on a phone and a laptop.
+- **v0.16.1:** (1) Play stutter: the always-running glow/pulse effects on the game screen (current seat ring, running clock) are off; they repainted the
+  board every frame. (2) The in-game XP chip shows only the XP earned in this game, starting at 0 (no "x/y"); the level bar shows the bar and "N XP to level M".
+  (3) GIF tab: tiles side by side in as many columns as fit, also for Most used. (4) On phones and tablets pop-ups and reaction pickers sit in the lower part of the
+  screen, a little above the bottom edge. Manual test: play a full game on a phone: moves are smooth; open Profile/Coins/Friends and the reaction picker: they open low.
+- **v0.17.0 (picture and level at the seat):** in an online game, a signed-in player's seat shows their profile picture (or first letter) in a ring that fills as the level
+  progresses, with the level number on it. Each level has its own colour (ten colours, repeating): ring, number badge and the level bar on Profile and Home use it. Guests,
+  bots and pass and play keep the plain letter. Manual test: two signed-in players with different levels in an online game: each sees both pictures with the correct level
+  number and colour; a guest shows only a letter.
+- **v0.17.2 (two voice GIFs at once):** a voice reaction's sound waits in line behind the one playing, but its GIF used to start at once. Now the GIF stays still in black
+  and white until its own sound starts, then plays with it and leaves after it. Manual test (online, 2+ players): two players send GIF clips at the same moment: the second
+  GIF is a grey still picture, and turns to colour and moves exactly when its sound begins.

@@ -1,4 +1,4 @@
-import platformLogo from '../assets/platform-logo.png';
+import vidhiLogo from '../assets/v-logo.png';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Ico } from './Ico';
@@ -244,7 +244,7 @@ export function OnlineChat({ transport, systemNotes, spectator = false, systemOn
               <VoiceBubble id={`v${b.key}`} name={b.name} note={b.voice} autoplay={b.incoming} onEnded={() => clearAfterPlay(b.key)} />
             ) : (
               <div className={`chat-bubble${b.system ? ' is-system' : ''}`}>
-                {b.system && <img className="chat-avatar" src={platformLogo} alt="" aria-hidden="true" />}
+                {b.system && <img className="chat-avatar" src={vidhiLogo} alt="" aria-hidden="true" />}
                 <span className="chat-name">{b.name}</span> {b.text}
               </div>
             )}

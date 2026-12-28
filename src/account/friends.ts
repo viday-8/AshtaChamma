@@ -78,6 +78,7 @@ export const cancelCoinAsk = (askId: string) => post('/api/coins/ask/cancel', { 
 
 /** The small card another player sees: coins, games played, games won, and how we are related. */
 export interface ProfileCard extends Person {
+  avatar?: string | null;
   coins: number;
   played: number;
   won: number;

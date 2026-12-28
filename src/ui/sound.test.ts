@@ -1,4 +1,4 @@
-import { applyFeedbackSettings, isSoundEnabled, play } from './sound';
+import { applyFeedbackSettings, isSoundEnabled, play, playClip } from './sound';
 
 describe('Game sounds', () => {
   it('never throw when the browser has no audio', () => {
@@ -25,5 +25,14 @@ describe('Game sounds', () => {
     applyFeedbackSettings({ sound: false, vibration: false });
     play('kill');
     expect(vibrate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Voice clips and their pictures', () => {
+  it('tell the picture to start at once when no sound will play', () => {
+    applyFeedbackSettings({ sound: false, vibration: false });
+    let started = 0;
+    playClip('anything', 0, undefined, 'queue', () => { started += 1; });
+    expect(started).toBe(1);
   });
 });

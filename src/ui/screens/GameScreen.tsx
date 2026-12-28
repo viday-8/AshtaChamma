@@ -28,6 +28,7 @@ import { PlayerCard } from '../PlayerCard';
 import { useWakeLock } from '../wakeLock';
 import { getSession } from '../../admin/session';
 import { OnlineChat } from '../OnlineChat';
+import { SeatPicture } from '../SeatPicture';
 import { KillFx, killWord } from '../KillFx';
 import { NameCrown, PotBadge } from '../Coins';
 import { refreshCoins } from '../../account/coins';
@@ -48,7 +49,7 @@ import { shareRoom } from '../shareRoom';
 import { getCatalog, loadCatalog, useCatalog } from '../../catalog/catalogStore';
 import { GameOverScreen } from '../GameOverScreen';
 import { easedStepMs } from '../stepEase';
-import { gameXp, levelOf, withBoost, xpEvents, xpIntoLevel, xpLevelSize } from '../../game/xp';
+import { gameXp, withBoost, xpEvents } from '../../game/xp';
 import { isTimed, pointEvents, pointsOf, seatTimeMs, timeLimitMs } from '../../game/points';
 import { loadBroadcast, useBroadcast } from '../../net/broadcast';
 import { loadXpBoost, useXpBoost } from '../../net/xpBoost';
@@ -936,6 +937,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
 
   // Reactions: emoji and numbers stay on a name for a few seconds; attacks fly to a name, then burst.
   const [badges, setBadges] = useState<ReactionEvent[]>([]);
+  /** Voice reactions whose sound is still waiting its turn (their picture stays still until it starts). */
+  const [stillIds, setStillIds] = useState<Set<number>>(() => new Set());
   const [flights, setFlights] = useState<{ id: number; from: number; to: number; kind: AttackKind }[]>([]);
   /** An attack waiting for its target: the seat that sends it and what it is. Esc cancels. */
   const [armed, setArmed] = useState<{ from: number; kind: AttackKind } | null>(null);
@@ -948,14 +951,25 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       if (r.kind === 'voice') {
         // The voice is heard from the side of the player who sent it (left or right of the middle).
         const side = liveStateRef.current?.config.seats.find((x) => x.seat === event.seat)?.side;
-        playClip(r.clip, side === 'left' ? -0.7 : side === 'right' ? 0.7 : 0);
+        // The picture waits, still and grey, until its sound starts; then both play together and leave together.
+        let started = false;
+        const begin = () => {
+          if (started) return;
+          started = true;
+          setStillIds((w) => { if (!w.has(event.id)) return w; const n = new Set(w); n.delete(event.id); return n; });
+          setTimeout(() => setBadges((list) => list.filter((b) => b.id !== event.id)), voiceShowMs(getCatalog().find((i) => i.kind === 'voice' && i.id === r.clip)));
+        };
+        playClip(r.clip, side === 'left' ? -0.7 : side === 'right' ? 0.7 : 0, undefined, 'queue', begin);
+        if (!started) setStillIds((w) => new Set(w).add(event.id));
+        setBadges((list) => [...list, event]);
+        return;
       }
       if (r.kind === 'attack') {
         setFlights((list) => [...list, { id: event.id, from: event.seat, to: r.target, kind: r.attack }]);
         return;
       }
       setBadges((list) => [...list, event]);
-      setTimeout(() => setBadges((list) => list.filter((b) => b.id !== event.id)), r.kind === 'voice' ? voiceShowMs(getCatalog().find((i) => i.kind === 'voice' && i.id === r.clip)) : REACTION_SHOW_MS);
+      setTimeout(() => setBadges((list) => list.filter((b) => b.id !== event.id)), REACTION_SHOW_MS);
     });
   }, [transport]);
   // Every step of the game is kept so the game-over card can offer a replay.
@@ -1393,6 +1407,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     const topCrowded = side === 'top' && state.config.seats.some((x) => displaySideOf(x.side, turns) === 'right');
     // Online: tap a signed-in opponent's name for their card. Guests have no account, so their name is plain text. A guest viewer has no account to add friends with.
     const profileUser = mode === 'online' && cfg.seat !== mySeat && !!getSession() ? update?.seatUsers?.[cfg.seat] : undefined;
+    const seatUser = mode === 'online' && !!getSession() ? update?.seatUsers?.[cfg.seat] : undefined;
+    const isMine = mode === 'online' && cfg.seat === mySeat && !!getSession() && !!myAccount;
     const isAway = mode === 'online' && !!update?.offlineSeats?.includes(cfg.seat);
     const stillAway = isAway && Date.now() - (offlineSince[cfg.seat] ?? Date.now()) < 30000;
     // Chose to leave, or has been gone for a while: the seat says so, with a way to invite someone else.
@@ -1410,7 +1426,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           aria-label={`${cfg.name}, ${cfg.kind === 'bot' ? 'bot' : 'player'}`}
           aria-current={isCurrent ? 'true' : undefined}
         >
-          <ReactionBadges items={badges.filter((b) => b.seat === cfg.seat).slice(-3)} />
+          <ReactionBadges items={badges.filter((b) => b.seat === cfg.seat).slice(-3)} waiting={stillIds} />
           {settings.hints !== false && isCurrent && canPick && legalMoves.length > 1 && (
             <button type="button" className="hint-bulb" onClick={(e) => { e.stopPropagation(); showHint(); }} aria-label={t('Hint')} title={t('Hint')}>
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
@@ -1445,14 +1461,14 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
                 <b key={pointsOf(state, cfg.seat)}>{pointsOf(state, cfg.seat)}</b>
                 <SeatClock state={state} seat={cfg.seat} offset={clockOffset} />
               </span>
-            ) : xpMe !== null && cfg.seat === xpMe && xpSeats.has(cfg.seat) && (xpBefore.current ?? myAccount?.xp) !== undefined && (
-              <span className="xp-mine" title={t('Level {n}', { n: levelOf((xpBefore.current ?? myAccount?.xp ?? 0) + myGain) })}>
-                {xpIntoLevel((xpBefore.current ?? myAccount?.xp ?? 0) + myGain)}/{xpLevelSize((xpBefore.current ?? myAccount?.xp ?? 0) + myGain)} XP
-              </span>
+            ) : xpMe !== null && cfg.seat === xpMe && xpSeats.has(cfg.seat) && (
+              <span className="xp-mine" title={t('XP earned in this game')}>{myGain} XP</span>
             )}
             <header className="home-card-head">
               <span className="home-name">
-                <span className="seat-initial" aria-hidden="true">{initial}</span>
+                {seatUser || isMine ? (
+                  <SeatPicture username={seatUser} name={cfg.name} mine={isMine && myAccount ? { avatar: myAccount.avatar, xp: myAccount.xp ?? 0 } : null} />
+                ) : <span className="seat-initial" aria-hidden="true">{initial}</span>}
                 {profileUser ? (
                   <button type="button" className="name-link" onClick={(e) => { e.stopPropagation(); setCardOf({ username: profileUser, rect: e.currentTarget.getBoundingClientRect() }); }} aria-label={t('Show profile of {who}', { who: cfg.name })}>{cfg.name}</button>
                 ) : cfg.name}

@@ -351,18 +351,21 @@ function resolveClip(id: string): { url: string; gain: number; volume: number; f
  * who sent it. One voice at a time, shared with voice messages: a new clip waits until the one playing has finished
  * (it never cuts it off). The admin's preview (`now`) is the exception: it plays at once. Silent when Sound is off.
  */
-export function playClip(id: string, pan = 0, edits?: ClipPlaybackEdits, when: 'queue' | 'now' = 'queue'): void {
-  if (!soundOn || typeof Audio === 'undefined' || import.meta.env.MODE === 'test') return;
-  if (!resolveClip(id)) return;
+export function playClip(id: string, pan = 0, edits?: ClipPlaybackEdits, when: 'queue' | 'now' = 'queue', onStart?: () => void): void {
+  // `onStart` is told the moment the sound begins (at once when nothing is playing, later when it waits its turn), so a GIF can
+  // stay still until then. When there will be no sound at all (Sound off, or the clip is gone), it is told at once.
+  if (!soundOn || typeof Audio === 'undefined' || import.meta.env.MODE === 'test' || !resolveClip(id)) { onStart?.(); return; }
   if (when === 'now') {
     stopSpeaking();
+    onStart?.();
     startClip(id, pan, edits, () => {});
     return;
   }
   enqueueAudio((done) => {
+    onStart?.();
     startClip(id, pan, edits, done);
     return stopSpeaking;
-  }, 20000);
+  }, 20000, onStart);
 }
 
 /** Starts one clip right now. `onDone` is called once, when it has ended or could not play. */

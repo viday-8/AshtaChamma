@@ -125,7 +125,7 @@ function ReactionList({
     </>
   );
   return (
-    <div className={`reaction-kind kind-${kind}`}>
+    <div className={`reaction-kind kind-${kind}${hasTabs && tab === 'gif' ? ' is-gif-tab' : ''}`}>
       {frequent.length > 0 || (signedIn && favourites.length > 0) ? <div className="reaction-pinned">{pinned}</div> : null}
       {signedIn && favourites.length === 0 && <p className="reaction-hint">{t('Tap ☆ to keep up to {n} favourites here.', { n: FAVOURITE_MAX })}</p>}
       <div className="reaction-scroll">
@@ -325,8 +325,25 @@ function PhraseBadge({ id }: { id: string }) {
 }
 
 /** A GIF from a web link. If it cannot be loaded (a dead link), it quietly shows nothing. */
-function GifImage({ src, className, keepLooping = false }: { src: string; className: string; keepLooping?: boolean }) {
+function GifImage({ src, className, keepLooping = false, still = false }: { src: string; className: string; keepLooping?: boolean; still?: boolean }) {
   const [bad, setBad] = useState(false);
+  // Waiting for its sound: the first picture of the GIF, not moving (it is shown grey by the style).
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!still) return;
+    let alive = true;
+    const img = new Image();
+    img.onload = () => {
+      const c = canvas.current;
+      const ctx = alive && c ? c.getContext('2d') : null;
+      if (!c || !ctx) return;
+      c.width = img.naturalWidth || 1;
+      c.height = img.naturalHeight || 1;
+      ctx.drawImage(img, 0, 0);
+    };
+    img.src = gifSrc(src);
+    return () => { alive = false; };
+  }, [src, still]);
   // A GIF that plays only once (or a few times) is started again when it ends, so it keeps moving for the whole sound.
   const [run, setRun] = useState(0);
   useEffect(() => {
@@ -341,23 +358,24 @@ function GifImage({ src, className, keepLooping = false }: { src: string; classN
     return () => { stop = true; if (timer) clearInterval(timer); };
   }, [src, keepLooping]);
   if (bad) return <span className={`${className} is-missing`} aria-hidden="true" />;
+  if (still) return <canvas ref={canvas} className={`${className} is-still`} aria-hidden="true" />;
   return <img key={run} className={className} src={gifSrc(src)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBad(true)} />;
 }
 
 /** Shows who is speaking, and what they said, on their own name. A clip with a GIF plays the GIF in a small box beside it. */
-function VoiceBadge({ id }: { id: string }) {
+function VoiceBadge({ id, waiting = false }: { id: string; waiting?: boolean }) {
   const item = useCatalog().find((i) => i.kind === 'voice' && i.id === id);
   const label = item?.text ?? '';
   return (
-    <span className={`rx-voice${item?.gif ? ' has-gif' : ''}`} style={item?.gif ? ({ '--gif-show': `${voiceShowMs(item)}ms` } as CSSProperties) : undefined}>
-      {item?.gif && <GifImage src={item.gif} className="rx-gif" keepLooping />}
+    <span className={`rx-voice${item?.gif ? ' has-gif' : ''}${waiting ? ' is-waiting' : ''}`} style={item?.gif ? ({ '--gif-show': `${voiceShowMs(item)}ms` } as CSSProperties) : undefined}>
+      {item?.gif && <GifImage src={item.gif} className="rx-gif" keepLooping={!waiting} still={waiting} />}
       {item?.gif ? <span className="sr-only">{t(label)}</span> : <span className="rx-voice-text"><SpeakerIcon size={14} /> {t(label)}</span>}
     </span>
   );
 }
 
 /** The reactions showing on a name right now (each one leaves after a few seconds). */
-export function ReactionBadges({ items }: { items: ReactionEvent[] }) {
+export function ReactionBadges({ items, waiting }: { items: ReactionEvent[]; waiting?: Set<number> }) {
   if (items.length === 0) return null;
   return (
     <div className="reaction-badges" aria-live="polite">
@@ -366,7 +384,7 @@ export function ReactionBadges({ items }: { items: ReactionEvent[] }) {
         if (r.kind === 'need') return <span key={item.id} className="rx-need">{t('I need {n}', { n: r.value })}</span>;
         if (r.kind === 'phrase') return <PhraseBadge key={item.id} id={r.id} />;
         if (r.kind === 'emoji') return <span key={item.id} className="rx-emoji">{r.emoji}</span>;
-        if (r.kind === 'voice') return <VoiceBadge key={item.id} id={r.clip} />;
+        if (r.kind === 'voice') return <VoiceBadge key={item.id} id={r.clip} waiting={waiting?.has(item.id)} />;
         return <span key={item.id} className="rx-emoji">{attackIcon(r.attack)}</span>;
       })}
     </div>
