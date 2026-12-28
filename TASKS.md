@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.14.0 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.16.0 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1150,3 +1150,28 @@ keep two players out of the same room). Friends' status is visible to friends on
   (2) Type 5 in Custom: warning, Start disabled. (3) Default (No timer): normal clock, no points. (4) First kill in a local game: a Vidhi line
   "⭐ name: First kill" and a ⭐ flying to the name, no pop-up in the middle. (5) Signed in, finish a game: XP bar shows "into/size".
   (6) Online room with a timer: all players see the countdown; at zero the game ends with the points ranking.
+- **v0.14.1 (timed games):** the points chip has no star. It sits on the opposite side of the name (name on the right: points on the left; left and
+  right seats, where the name is on the left: points on the right). Beside the points each player shows the time they have used (mm:ss): it counts up
+  from 0 only while it is that player's turn, and stands still when paused. If points are equal at the end, the player who used less time wins.
+  Manual test: timed pass and play: only the current player's time runs; after a move it stops and the next player's starts; pause stops it;
+  names on the left show points on the right.
+- **v0.14.2 (fixed headers):** Profile no longer overflows: the top (Back, title, picture, name, @username, level) and the bottom (Save, Log out)
+  stay put and only the middle scrolls, on phone, tablet and desktop. Friends and Invite pop-ups keep the title, search and Close fixed; only the lists scroll.
+  Reaction pickers keep Close and "Most used" / Favourites pinned at the top; only the full list scrolls, and the GIF tiles are smaller. Coins
+  pop-up and other tall cards keep Close/Back at the top while the rest scrolls.
+  Manual test: (1) Profile on a phone and a laptop: scroll, the top and Save stay. (2) Friends with many friends: scroll, the search box stays.
+  (3) Online game, open the voice reactions: Most used stays at the top, the list scrolls, GIFs are smaller.
+
+#### [~] 8.49 Fresh profile, connecting state, less text, voice tabs, motion (v0.15.0)
+- **Profile data:** the level, XP and stats are fetched right after every sign-in and every time Profile opens (no more zeros until a reload).
+- **Connecting:** after Continue (bet step, team set-up) and Create/Join room, the button shows a spinner and "Connecting…" and is disabled.
+- **Less text:** removed repeated hints and notes (set-up notes, bet and player-count lines, friends hints, timer help, profile small print, coin rules).
+- **Voice reactions:** two tabs at the bottom, GIF and Audio. Each tab has its own "Most used" and Favourites, pinned at the top.
+- **Motion:** screens and cards rise in, pop-ups fade in, lists and the profile items come in one after another, buttons respond to a press, the selected chip pops. Only
+  transform and opacity are animated, and nothing animates when the device asks for reduced motion.
+- **Manual test:** (1) Sign in with a player who has played: Profile shows the real level and stats at once. (2) Online create > bet > Continue: spinner and "Connecting…".
+  (3) In an online game open voice reactions: tabs GIF and Audio at the bottom; Most used differs per tab. (4) Open Profile, Friends, Coins on phone and
+  laptop: smooth, no jumping. (5) Turn on "reduce motion" in the device: no entrance animations.
+- **v0.16.0 (more motion):** progress bars (level, daily) fill from the left; Home choices come in one by one and lift on hover; messages slide in; online friends'
+  dots glow softly; waiting text breathes; in a game the current player's initial pulses a ring, points give a small nudge when they change and the running time
+  breathes. All off when the device asks for reduced motion. Manual test: open Home, Profile, Friends; start a timed game and watch the seats on a phone and a laptop.

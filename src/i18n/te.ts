@@ -931,4 +931,8 @@ export const TE: Record<string, string> = {
   "pts": "పాయింట్లు",
   "Time is up! The most points wins…": "సమయం ముగిసింది! ఎక్కువ పాయింట్లు గెలుస్తాయి…",
   '{into}/{size} XP · {left} to level {next}': '{into}/{size} XP · లెవల్ {next} కి {left}',
+  "Game points and time used": "గేమ్ పాయింట్లు మరియు వాడిన సమయం",
+  "Time used": "వాడిన సమయం",
+  "GIF": "GIF",
+  "Audio": "ఆడియో",
 };

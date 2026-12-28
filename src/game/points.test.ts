@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyAction, createGame } from './gameEngine';
 import { makeConfig } from './fixtures';
-import { cleanTimerMinutes, isTimed, pointsOf, rankByPoints, timeLimitMs } from './points';
+import { cleanTimerMinutes, isTimed, pointsOf, rankByPoints, seatTimeMs, timeLimitMs } from './points';
 
 describe('timer choice', () => {
   it('has no timer unless one of 20 minutes or more is given', () => {
@@ -53,5 +53,25 @@ describe('timed game', () => {
   it('a tie on points goes to the seat that plays first', () => {
     const g = { ...timed(), points: [30, 30] };
     expect(rankByPoints(g)).toEqual([0, 1]);
+  });
+
+  it('equal points: the player who used less time wins', () => {
+    const g = { ...timed(), points: [30, 30], seatMs: [90_000, 40_000] };
+    expect(rankByPoints(g)).toEqual([1, 0]);
+  });
+
+  it('only the player whose turn it is uses time, and it is charged at the move', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+    let g = timed();
+    vi.setSystemTime(new Date('2026-01-01T10:00:30Z'));
+    expect(seatTimeMs(g, 0, Date.now())).toBe(30_000);
+    expect(seatTimeMs(g, 1, Date.now())).toBe(0);
+    const r = applyAction(g, { type: 'PAUSE', seat: 0 });
+    expect(r.ok).toBe(true);
+    if (r.ok) g = r.state;
+    vi.setSystemTime(new Date('2026-01-01T10:05:00Z'));
+    expect(seatTimeMs(g, 0, Date.now())).toBe(30_000); // paused: stands still
+    expect(g.seatMs?.[0]).toBe(30_000);
   });
 });

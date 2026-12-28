@@ -9,6 +9,8 @@ import { notify } from '../ui/toastBus';
 /* ───────── The signed-in person's account, kept in memory while the app runs ───────── */
 
 let account: Account | null = null;
+/** When the account was last fetched in full from the server (the sign-in reply may not carry the progress). */
+let fetchedAt = 0;
 const listeners = new Set<() => void>();
 
 function setAccount(next: Account | null): void {
@@ -34,10 +36,9 @@ export function useAccount(): Account | null {
       if (account) setAccount(null);
       return;
     }
-    if (account) return;
-    void authFetch<Account>('/api/me').then((r) => {
-      if (r.ok) setAccount(r.data);
-    });
+    // Signed in: the level, XP and stats are fetched now (and again if what we hold is older than a minute).
+    if (account && Date.now() - fetchedAt < 60_000) return;
+    void refreshAccount();
   }, [session]);
   return session ? current : null;
 }
@@ -46,7 +47,10 @@ export function useAccount(): Account | null {
 export async function refreshAccount(): Promise<void> {
   if (!getSession()) return;
   const r = await authFetch<Account>('/api/me');
-  if (r.ok) setAccount(r.data);
+  if (r.ok) {
+    fetchedAt = Date.now();
+    setAccount(r.data);
+  }
 }
 
 /** A name worth putting in a name box: the display name, once the player has chosen one. */
@@ -82,6 +86,7 @@ async function authRequest(path: string, body: unknown): Promise<AuthOutcome> {
     if (!res.ok || !data?.token) return { ok: false, error: data?.error ?? 'Could not sign in. Please try again.' };
     setAccount(data.account);
     saveSession({ token: data.token, user: data.account.id, expiresAt: data.expiresAt, role: data.account.role });
+    void refreshAccount(); // the sign-in reply is short: fetch the level and stats right away
     notify(t('Signed in as {name}.', { name: data.account.displayName }));
     return { ok: true, account: data.account };
   } catch {
@@ -202,6 +207,7 @@ export async function finishGoogle(ret: GoogleReturn): Promise<{ ok: true; mode:
     if (!res.ok || !body?.token) return { ok: false, error: body?.error ?? 'Google sign-in did not work. Please try again.' };
     setAccount(body.account);
     saveSession({ token: body.token, user: body.account.id, expiresAt: body.expiresAt, role: body.account.role });
+    void refreshAccount();
     notify(body.account.googleEmail ? t('Signed in with Google as {email}.', { email: body.account.googleEmail }) : t('Signed in with Google.'));
     return { ok: true, mode: 'login', isNew: body.account.displayName === 'Player' };
   } catch {

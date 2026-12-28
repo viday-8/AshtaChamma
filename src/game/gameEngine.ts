@@ -1,6 +1,6 @@
 import { RULE_OF } from './rules';
 import { gameElapsedMs } from './gameClock';
-import { POINT_RULES, pointsOf, rankByPoints, timeLimitMs } from './points';
+import { POINT_RULES, isTimed, pointsOf, rankByPoints, timeLimitMs } from './points';
 import { grantsExtraTurn } from './entryEngine';
 import { legalMovesFor, legalOptions, computeMove, drawMove, mustDraw, pivotEntryCounts } from './movementEngine';
 import { isThrowValue, scoreSeeds, SEED_COUNT, isValidSeedResult, throwKind } from './seedEngine';
@@ -561,7 +561,27 @@ export function settlePlacings(state: GameState): GameState {
   return finishIfWon(state);
 }
 
+/** Timed games: adds the time since the turn clock last ran to the seat whose turn it is. */
+function chargeTime(state: GameState, now: number): GameState {
+  if (!isTimed(state) || state.paused || state.phase === 'GAME_OVER') return state;
+  const since = state.turnSince ?? state.startedAt;
+  if (since === undefined) return state;
+  const seatMs = state.config.seats.map((s) => state.seatMs?.[s.seat] ?? 0);
+  seatMs[state.currentSeat] += Math.max(0, now - since);
+  return { ...state, seatMs, turnSince: now };
+}
+
 export function applyAction(state: GameState, action: GameAction): ApplyResult {
+  if (!isTimed(state)) return applyActionNow(state, action);
+  const now = Date.now();
+  const result = applyActionNow(chargeTime(state, now), action);
+  if (!result.ok) return result;
+  // The turn clock runs from this move, unless the game is paused or over.
+  const next = result.state;
+  return ok({ ...next, turnSince: next.paused || next.phase === 'GAME_OVER' ? undefined : now });
+}
+
+function applyActionNow(state: GameState, action: GameAction): ApplyResult {
   if (state.phase === 'GAME_OVER') return fail('The game is over.');
   if (!seatExists(state, action.seat)) return fail('Unknown seat.');
   switch (action.type) {

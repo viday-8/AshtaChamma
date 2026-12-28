@@ -53,7 +53,6 @@ export function TimerPicker({ value, onChange, compact = false }: { value: Timer
         </label>
       )}
       {problem && <p role="alert" className="online-error">{problem}</p>}
-      {value.preset !== null && !problem && <small className="timer-help">{t('When time is up, the player with the most game points wins.')}</small>}
     </div>
   );
 }

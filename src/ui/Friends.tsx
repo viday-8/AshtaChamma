@@ -125,7 +125,7 @@ export function FriendsDialog({ onClose, admin = false, intent }: { onClose: () 
           <CoinIcon size={32} />
           <div>
             <h2 id="friends-title">{t('Friends')}</h2>
-            <p className="friends-sub">{admin ? t('Every signed-in player is in your list. Tap Add friend to appear in their list too.') : intent === 'send' ? (canSend ? t('Choose a friend to send coins to.') : t('You can send coins once you have more than {n}.', { n: SEND_MIN_BALANCE })) : intent === 'ask' ? t('Choose a friend to borrow coins from.') : t('You have {n} coins', { n: coinText(balance) })}</p>
+            <p className="friends-sub">{admin ? null : intent === 'send' ? (canSend ? t('Choose a friend to send coins to.') : t('You can send coins once you have more than {n}.', { n: SEND_MIN_BALANCE })) : intent === 'ask' ? t('Choose a friend to borrow coins from.') : t('You have {n} coins', { n: coinText(balance) })}</p>
           </div>
         </div>
 
@@ -133,6 +133,7 @@ export function FriendsDialog({ onClose, admin = false, intent }: { onClose: () 
           <span>{t('Find a player by username')}</span>
           <input type="search" value={q} onChange={(e) => setQ(e.target.value.replace(/\s/g, ''))} placeholder={t('username')} autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={20} />
         </label>
+        <div className="panel-scroll">
         {found && (
           <ul className="friend-list" aria-label={t('Search results')}>
             {found.length === 0 && <li className="friend-empty">{t('No player found with that username.')}</li>}
@@ -236,6 +237,7 @@ export function FriendsDialog({ onClose, admin = false, intent }: { onClose: () 
         )}
 
         {note && <p role="status" className={`coins-result${note.good ? ' is-good' : ''}`}>{note.text}</p>}
+        </div>
       </div>
     </div>,
     root,
@@ -313,6 +315,7 @@ export function InviteFriendsDialog({ roomId, onClose }: { roomId: string; onClo
       <div className="overlay-card coins-card friends-card" role="dialog" aria-modal="true" aria-labelledby="invite-title" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="panel-close" aria-label={t('Close')} title={t('Close')} onClick={onClose}><Ico name="x" size={18} /></button>
         <h2 id="invite-title">{t('Invite friends')}</h2>
+        <div className="panel-scroll">
         {list.length === 0 ? (
           <p className="friend-empty">{t('No friends yet. Add friends from the Friends icon at the top.')}</p>
         ) : (
@@ -333,8 +336,8 @@ export function InviteFriendsDialog({ roomId, onClose }: { roomId: string; onClo
             })}
           </ul>
         )}
-        <p className="friend-hint">{t('Only friends who are online (not in a game) can be invited. They see a message with a Join button.')}</p>
         {note && <p role="status" className="coins-result">{note}</p>}
+        </div>
       </div>
     </div>,
     root,

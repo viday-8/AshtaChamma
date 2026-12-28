@@ -40,6 +40,17 @@ export const timeLimitMs = (config: Pick<GameConfig, 'timerMinutes'>): number | 
 
 export const isTimed = (state: Pick<GameState, 'config'>): boolean => timeLimitMs(state.config) !== null;
 
+/**
+ * The time a seat has used in a timed game: what was charged at each move, plus the running turn if it is this seat's turn.
+ * Only the seat whose turn it is keeps counting; a paused or finished game stands still.
+ */
+export function seatTimeMs(state: GameState, seat: number, now: number): number {
+  const base = state.seatMs?.[seat] ?? 0;
+  if (seat !== state.currentSeat || state.paused || state.phase === 'GAME_OVER') return base;
+  const since = state.turnSince ?? state.startedAt;
+  return since === undefined ? base : base + Math.max(0, now - since);
+}
+
 /** A seat's game points so far (0 in a game saved before points existed). */
 export const pointsOf = (state: Pick<GameState, 'points'>, seat: number): number => state.points?.[seat] ?? 0;
 
@@ -57,6 +68,8 @@ export function rankByPoints(state: GameState): number[] {
     .sort(
       (a, b) =>
         pointsOf(state, b) - pointsOf(state, a) ||
+        // Equal points: the player who used less time wins.
+        (state.seatMs?.[a] ?? 0) - (state.seatMs?.[b] ?? 0) ||
         centre(b) - centre(a) ||
         (state.captures[b] ?? 0) - (state.captures[a] ?? 0) ||
         (state.stats?.lost?.[a] ?? 0) - (state.stats?.lost?.[b] ?? 0) ||

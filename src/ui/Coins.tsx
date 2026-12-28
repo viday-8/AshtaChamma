@@ -63,16 +63,12 @@ export function CoinsDialog({ onClose, onSignIn }: { onClose: () => void; onSign
           </div>
         </div>
         <ul className="coins-rules">
-          <li>{t('Online games are played for coins. Every player puts in the same bet.')}</li>
           <li>{t('The first player to finish wins the pot. With 3 or 4 players the first two win (60% and 40%).')}</li>
           {guest ? (
             <li>{t('Guests get {n} coins every visit, and can play with other guests. Create an account for {m} coins that you keep.', { n: GUEST_COINS, m: WELCOME_COINS })}</li>
-          ) : admin ? (
-            <li>{t('The admin has unlimited coins.')}</li>
-          ) : (
+          ) : admin ? null : (
             <li>{t('Out of coins? Invite a friend: sharing the game earns you {n} coins.', { n: INVITE_REWARD })}</li>
           )}
-          <li>{t('Coins are only for fun. They have no cash value.')}</li>
         </ul>
         {guest ? (
           onSignIn && (

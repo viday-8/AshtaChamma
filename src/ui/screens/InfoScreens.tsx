@@ -524,7 +524,6 @@ export function SettingsScreen({ onBack, devItems, popup }: { onBack: () => void
       <div className="settings-card" ref={cardRef}>
       <header className="settings-head">
         <h1>{t('Settings')}</h1>
-        <p className="muted small">{t('Changes show as a preview. Press Save to keep them on this device.')}</p>
       </header>
       <div className="settings-body">
         <div className="settings-pane" key={section}>

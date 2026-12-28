@@ -3,7 +3,7 @@ import { signOut, useSession } from '../admin/session';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { LANGUAGES, t, type Language } from '../i18n';
 import type { Account } from '../net/accountTypes';
-import { chooseGuest, chosenDisplayName, createAccount, deleteMyAccount, fetchDaily, type DailyChallenges, pictureToAvatar, saveProfile, signInWithPassword, startGoogle, useAccount } from './account';
+import { chooseGuest, chosenDisplayName, createAccount, deleteMyAccount, fetchDaily, type DailyChallenges, pictureToAvatar, refreshAccount, saveProfile, signInWithPassword, startGoogle, useAccount } from './account';
 import { Ico } from '../ui/Ico';
 import { LevelBar, XpRing } from '../ui/LevelBar';
 
@@ -119,7 +119,6 @@ export function WelcomeGate({ onGuest, onSignIn }: { onGuest: () => void; onSign
         >
           {t('Continue as guest')}
         </button>
-        <p className="muted small">{t('Guests can play everything. Their history stays on this device.')}</p>
       </div>
     </div>
   );
@@ -259,6 +258,9 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
   const [askDelete, setAskDelete] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
+  // Opening the profile always fetches the latest level and stats.
+  useEffect(() => { void refreshAccount(); }, []);
+
   // Fill the form once, when the account arrives.
   useEffect(() => {
     if (account && !loaded) {
@@ -308,14 +310,20 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
   return (
     <main className="online">
       <section className="online-card profile-card" aria-labelledby="profile-title">
-        <button type="button" className="online-back" onClick={onBack} aria-label={t('Back')}>
-          <Ico name="back" size={18} />
-        </button>
-        <h1 id="profile-title">{t('Profile')}</h1>
+        <header className="profile-head">
+        <div className="profile-bar">
+          <button type="button" className="online-back" onClick={onBack} aria-label={t('Back')}>
+            <Ico name="back" size={18} />
+          </button>
+          <h1 id="profile-title">{t('Profile')}</h1>
+        </div>
 
         <div className="profile-picture">
           <XpRing xp={account.xp ?? 0}><Avatar src={avatar} name={name || account.loginName} size={84} /></XpRing>
-          <div className="profile-picture-actions">
+          <div className="profile-who">
+            <strong className="profile-name">{name || account.loginName}</strong>
+            <span className="profile-login">@{account.loginName}</span>
+            <div className="profile-picture-actions">
             <input ref={file} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0])} />
             <button type="button" onClick={() => file.current?.click()}>
               {avatar ? t('Change picture') : t('Add a picture')}
@@ -325,17 +333,19 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
                 {t('Remove')}
               </button>
             )}
+            </div>
           </div>
         </div>
 
         <LevelBar xp={account.xp ?? 0} detail />
+        </header>
+        <div className="profile-scroll">
         <KdRow kills={account.kills ?? 0} deaths={account.deaths ?? 0} played={account.played ?? 0} won={account.won ?? 0} />
         <DailyChallengesCard />
 
         <label className="profile-field">
           <span>{t('Display name')}</span>
           <input className="online-name-input" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} />
-          <small className="muted">{t('Other players see this. It is not your login name.')}</small>
         </label>
 
         <dl className="adm-profile">
@@ -368,10 +378,18 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
                 {l.label}
               </button>
             ))}
-            <small className="muted">{t('Used every time you sign in, on any device.')}</small>
           </fieldset>
         )}
 
+        {!isAdmin && (
+          <p className="profile-danger">
+            <button type="button" className="linkish" onClick={() => setAskDelete(true)}>
+              {t('Delete my account')}
+            </button>
+          </p>
+        )}
+        </div>
+        <footer className="profile-foot">
         {note && (
           <p role={note.kind === 'error' ? 'alert' : 'status'} className={note.kind === 'error' ? 'online-error' : 'profile-saved'}>
             {note.kind === 'ok' ? t(note.text) : note.text}
@@ -397,13 +415,7 @@ export function ProfileScreen({ onBack, onAnalytics, onReactions, onSignedOut }:
           </button>
         </div>
 
-        {!isAdmin && (
-          <p className="profile-danger">
-            <button type="button" className="linkish" onClick={() => setAskDelete(true)}>
-              {t('Delete my account')}
-            </button>
-          </p>
-        )}
+        </footer>
       </section>
 
       {askDelete && (

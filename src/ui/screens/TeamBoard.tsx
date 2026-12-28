@@ -159,7 +159,6 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
           <Stepper label="Per team" value={teamSize} min={MIN_TEAM_SIZE} max={MAX_TEAM_SIZE} onChange={setTeamSize} />
         </div>
       </div>
-      <p className="setup-note">{t('You choose the teams on the next screen. Each player moves themselves.')}</p>
       <TimerPicker value={timer} onChange={setTimer} />
 
       {problems.length > 0 && <p role="alert" className="online-error">{problems[0]}</p>}
@@ -169,8 +168,9 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
         className="online-primary"
         disabled={busy || problems.length > 0 || timerSet.problem !== null}
         onClick={() => onContinue(mode === 'standard' ? { mode: 'standard', players: players as 2 | 3 | 4, ...(timerSet.minutes ? { timerMinutes: timerSet.minutes } : {}) } : { mode: 'team', players, teamSize, ...(timerSet.minutes ? { timerMinutes: timerSet.minutes } : {}) })}
+        aria-busy={busy}
       >
-        {t('Continue')}
+        {busy ? <><span className="btn-spinner" aria-hidden="true" />{t('Connecting…')}</> : t('Continue')}
       </button>
     </div>
   );
@@ -218,7 +218,6 @@ export function LocalTeamSetup({ onStart, busy }: { onStart: (layout: TeamLayout
           ))}
         </datalist>
       </div>
-      <p className="setup-note">{t('Each team plays as one side: it shares its seven coins and takes one turn at a time. The device passes from team to team.')}</p>
       {problems.length > 0 && <p role="alert" className="online-error">{problems[0]}</p>}
       <button type="button" className="btn-primary start-big" disabled={busy || problems.length > 0} onClick={() => onStart(shown, Array.from({ length: players }, (_, p) => nameOf(p)))}>
         {t('Start game')}

@@ -14244,8 +14244,146 @@ html .update-banner .update-later:hover { background: rgba(255, 255, 255, 0.1); 
 .game-clock.is-countdown small { font-weight: 500; opacity: 0.7; }
 .game-clock.is-low { color: #ff8a7a; animation: clock-low 1s ease-in-out infinite; }
 @keyframes clock-low { 50% { opacity: 0.55; } }
-.xp-mine.pts-chip { background: rgba(242, 193, 78, 0.18); color: #ffd76a; }
+.xp-mine.pts-chip { background: rgba(242, 193, 78, 0.18); color: #ffd76a; display: inline-flex; gap: 0.45rem; align-items: center; }
+.xp-mine.pts-chip .seat-time { font-weight: 600; font-size: 0.7rem; color: #e7e9f3; opacity: 0.75; }
+.xp-mine.pts-chip .seat-time.is-running { opacity: 1; color: #7ee2a0; }
+/* Names on the left (left and right seats): the points go to the right of the name; names on the right keep them on the left. */
+.seat-info.pos-left .seat-namerow .pts-chip,
+.seat-info.pos-right .seat-namerow .pts-chip { order: 2; margin-left: 0; margin-right: 0.4rem; }
 .podium-points { color: #ffd76a; font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .game-clock.is-low { animation: none; } }
 .chat-avatar { width: 1.15rem; height: 1.15rem; border-radius: 50%; object-fit: cover; vertical-align: -0.25em; margin-right: 0.3rem; background: #fff; }
 .star-fly { position: fixed; left: 0; top: 0; z-index: 80; margin: -0.7rem 0 0 -0.7rem; font-size: 1.4rem; pointer-events: none; filter: drop-shadow(0 0 8px rgba(255, 215, 106, 0.9)); }
+
+/* ───────── Profile: the top (title, picture, name, level) and the bottom (Save, Log out) stay; only the middle scrolls ───────── */
+.online-card.profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  max-width: 520px;
+  max-height: 100%;
+  overflow: hidden;
+}
+.profile-head { display: grid; gap: 0.7rem; padding: 1rem 1.2rem 0.8rem; border-bottom: 1px solid var(--glass-line, rgba(255, 255, 255, 0.14)); flex: none; }
+.profile-bar { display: flex; align-items: center; gap: 0.5rem; }
+.profile-bar h1 { font-size: 1.25rem; }
+.profile-who { display: grid; gap: 0.15rem; min-width: 0; }
+.profile-name { font-size: 1.1rem; overflow-wrap: anywhere; }
+.profile-login { font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+.profile-who .profile-picture-actions { margin-top: 0.3rem; }
+.profile-who .profile-picture-actions button { min-height: 30px; padding: 0.2rem 0.6rem; font-size: 0.78rem; }
+.profile-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 0.8rem; align-content: start; padding: 0.9rem 1.2rem; -webkit-overflow-scrolling: touch; }
+.profile-foot { flex: none; display: grid; gap: 0.5rem; padding: 0.7rem 1.2rem 0.9rem; border-top: 1px solid var(--glass-line, rgba(255, 255, 255, 0.14)); }
+.profile-foot:empty { display: none; }
+.profile-foot .profile-saved, .profile-foot .online-error { margin: 0; }
+@media (max-width: 480px) {
+  .online:has(.profile-card) { padding: 8px; }
+  .profile-head { padding: 0.8rem 0.9rem 0.6rem; }
+  .profile-scroll { padding: 0.7rem 0.9rem; }
+  .profile-foot { padding: 0.6rem 0.9rem 0.8rem; }
+}
+
+/* Any other tall card inside a screen: it keeps inside the screen and scrolls, and its Back button stays at the top. */
+.online > .online-card:not(.profile-card) { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+.online > .online-card:not(.profile-card) > .online-back:first-child { position: sticky; top: -1.6rem; z-index: 3; background: var(--glass, rgba(20, 24, 40, 0.9)); }
+
+/* Pop-up cards: the title, search and Close stay put; only the list inside (.panel-scroll) scrolls. */
+.coins-card.friends-card { display: flex; flex-direction: column; gap: 0.7rem; overflow: hidden; max-height: min(88dvh, 720px); }
+.coins-card.friends-card > * { flex: none; }
+.coins-card.friends-card > .panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 0.8rem; align-content: start; padding-right: 0.2rem; -webkit-overflow-scrolling: touch; }
+.coins-card.friends-card > .coins-balance, .coins-card.friends-card > h2 { padding-right: 2.4rem; }
+
+/* ───────── Reaction pickers: Close and "Most used" / Favourites stay at the top; only the full list scrolls ───────── */
+.reaction-scrim .reaction-panel { max-height: min(86dvh, 36rem); overflow: hidden; display: flex; flex-direction: column; }
+.reaction-scrim .reaction-panel > * { flex: none; }
+.reaction-scrim .reaction-panel > .reaction-panel-scroll,
+.reaction-scrim .reaction-panel > .reaction-kind { flex: 1 1 auto; min-height: 0; }
+.reaction-panel-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 !important; -webkit-overflow-scrolling: touch; }
+.reaction-panel-scroll > * { padding: 0.7rem 0; }
+.reaction-panel .reaction-kind { display: flex; flex-direction: column; gap: 0.4rem; min-height: 0; }
+.reaction-panel .reaction-pinned { flex: none; display: grid; gap: 0.4rem; padding-bottom: 0.4rem; border-bottom: 1px solid var(--line-subtle); }
+.reaction-panel .reaction-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 0.4rem; align-content: start; -webkit-overflow-scrolling: touch; }
+.reaction-scrim .voice-panel { max-height: min(86dvh, 36rem); overflow: hidden; }
+/* Smaller GIF tiles in the picker */
+.reaction-panel .reaction-gifs { grid-template-columns: repeat(auto-fill, minmax(4.2rem, 1fr)); gap: 0.35rem; }
+.reaction-panel .clip-gif { aspect-ratio: 16 / 9; border-radius: 6px; }
+.reaction-panel .voice-clip.has-gif { gap: 0.2rem; padding: 0.2rem; }
+.reaction-panel .clip-gif-label { font-size: 0.68rem; gap: 0.2rem; }
+.reaction-panel .kind-voice .fav-cell.has-gif { flex: 0 1 4.4rem; max-width: 4.6rem; }
+.reaction-panel .reaction-used .reaction-row, .reaction-panel .reaction-favs .reaction-row { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+
+/* Coins pop-up: Close stays at the top while the rest scrolls */
+.coins-card:not(.friends-card) { max-height: min(88dvh, 720px); overflow-y: auto; overscroll-behavior: contain; }
+.coins-card:not(.friends-card) > .panel-close { position: sticky; top: 0; justify-self: end; margin: -0.4rem -0.3rem -2.6rem 0; z-index: 3; background: var(--glass-strong, rgba(20, 24, 40, 0.9)); }
+
+/* Voice picker tabs: GIF and Audio, at the bottom */
+.reaction-tabs { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem; margin-top: 0.4rem; padding: 0.2rem; border-radius: 999px; background: rgba(255, 255, 255, 0.06); }
+.reaction-tabs button { min-height: 34px; border: 0 !important; border-radius: 999px; background: transparent !important; color: var(--muted); font-weight: 700; font-size: 0.85rem; transition: background-color 200ms ease, color 200ms ease, transform 120ms ease; }
+.reaction-tabs button.is-on { background: var(--accent-soft, rgba(124, 108, 255, 0.22)) !important; color: var(--accent, #9d8cff); }
+.btn-spinner { display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.5em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -0.1em; animation: btn-spin 700ms linear infinite; }
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+
+/* ───────── Motion: transform and opacity only, short, and off when the player asks for less motion ───────── */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ui-rise { from { opacity: 0; transform: translateY(12px) scale(0.985); } to { opacity: 1; transform: none; } }
+  @keyframes ui-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes ui-item { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes ui-pop { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }
+
+  /* Screens and cards come in */
+  .online > .online-card, main.screen, .home-hero, .welcome-card { animation: ui-rise 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .overlay { animation: ui-fade 200ms ease-out both; }
+  .overlay > .overlay-card, .overlay .coins-card, .overlay .confirm-card, .overlay .feedback-card { animation: ui-rise 320ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+  .profile-scroll > *, .friends-card .panel-scroll > * { animation: ui-item 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .profile-scroll > *:nth-child(2) { animation-delay: 40ms; } .profile-scroll > *:nth-child(3) { animation-delay: 80ms; }
+  .profile-scroll > *:nth-child(4) { animation-delay: 120ms; } .profile-scroll > *:nth-child(n+5) { animation-delay: 160ms; }
+  .friend-list > li { animation: ui-item 300ms ease-out both; }
+  .friend-list > li:nth-child(2) { animation-delay: 30ms; } .friend-list > li:nth-child(3) { animation-delay: 60ms; }
+  .friend-list > li:nth-child(4) { animation-delay: 90ms; } .friend-list > li:nth-child(n+5) { animation-delay: 120ms; }
+  .podium-card, .gameover-card { animation: ui-rise 420ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+
+  /* Buttons respond to a touch */
+  .btn-primary, .btn-small, .btn-glass, .btn-secondary, .online-primary, .theme-chip, .online-choice { transition: transform 140ms ease, background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, opacity 180ms ease; }
+  .btn-primary:not(:disabled):active, .btn-small:not(:disabled):active, .btn-glass:not(:disabled):active, .btn-secondary:not(:disabled):active, .online-primary:not(:disabled):active, .theme-chip:active, .online-choice:active { transform: scale(0.96); }
+  .theme-chip.is-on, .reaction-tabs button.is-on { animation: ui-pop 260ms ease-out; }
+  .reaction-panel .reaction-emoji:hover:not(:disabled) { transform: scale(1.15); }
+  .reaction-panel .reaction-emoji { transition: transform 140ms ease, background-color 160ms ease; }
+
+}
+
+/* ───────── More motion (v0.16.0): bars fill, lists come in, things that change give a small nudge ───────── */
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+  @keyframes bar-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes dot-pulse { 0% { box-shadow: 0 0 0 0 rgba(70, 209, 123, 0.55); } 70%, 100% { box-shadow: 0 0 0 7px rgba(70, 209, 123, 0); } }
+  @keyframes soft-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-10px) scale(0.98); } to { opacity: 1; transform: none; } }
+  @keyframes turn-ring { 0%, 100% { box-shadow: 0 0 0 0 rgb(var(--accent-rgb, 124 108 255) / 0.5); } 60% { box-shadow: 0 0 0 7px rgb(var(--accent-rgb, 124 108 255) / 0); } }
+
+  /* Progress bars fill from the left when they appear */
+  .level-track > i, .daily-bar > i { transform-origin: left center; animation: bar-grow 900ms cubic-bezier(0.2, 0.8, 0.2, 1) 150ms both; }
+
+  /* Home: the choices come in one after another, and lift when pointed at */
+  .home-choices > * { animation: ui-item 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .home-choices > *:nth-child(2) { animation-delay: 60ms; } .home-choices > *:nth-child(3) { animation-delay: 120ms; }
+  .home-choices > *:nth-child(4) { animation-delay: 180ms; } .home-choices > *:nth-child(n+5) { animation-delay: 240ms; }
+  .home-choices > *, .home-topbar button { transition: translate 180ms ease, filter 180ms ease; }
+  @media (hover: hover) { .home-choices > *:hover, .home-topbar button:hover { translate: 0 -2px; filter: brightness(1.12); } }
+
+  /* Messages slide in */
+  .toast-stack > * { animation: toast-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+
+  /* Friends who are online glow softly */
+  .presence-dot.is-online, .presence-dot.is-playing { animation: dot-pulse 2s ease-out infinite; }
+
+  /* Waiting text breathes */
+  .online-card p[role='status'] { animation: soft-pulse 1.6s ease-in-out infinite; }
+  .online-card p[role='status'].profile-saved { animation: none; }
+
+  /* In the game: the player whose turn it is has a ring that pulses; points and time give a nudge when they change */
+  .seat-info.current .seat-initial { animation: turn-ring 1.8s ease-out infinite; }
+  .pts-chip b { display: inline-block; animation: ui-pop 380ms ease-out; }
+  .seat-time.is-running { animation: soft-pulse 1.4s ease-in-out infinite; }
+  .podium-row { transition: translate 200ms ease; }
+}

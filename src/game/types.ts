@@ -108,6 +108,10 @@ export interface GameState {
   pivotEntries?: number[];
   /** When the game started (milliseconds). The game clock counts from here. Missing in older saves. */
   startedAt?: number;
+  /** Timed games: the thinking time each seat has used so far (ms), up to the last move. */
+  seatMs?: number[];
+  /** Timed games: when the current seat's time last started counting (ms). Missing while paused. */
+  turnSince?: number;
   finishedAt: string | null;
   /** The seat that finished first (placings[0]). Null until the game is over. */
   winner: number | null;

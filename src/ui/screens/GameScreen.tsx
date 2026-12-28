@@ -49,7 +49,7 @@ import { getCatalog, loadCatalog, useCatalog } from '../../catalog/catalogStore'
 import { GameOverScreen } from '../GameOverScreen';
 import { easedStepMs } from '../stepEase';
 import { gameXp, levelOf, withBoost, xpEvents, xpIntoLevel, xpLevelSize } from '../../game/xp';
-import { isTimed, pointEvents, pointsOf, timeLimitMs } from '../../game/points';
+import { isTimed, pointEvents, pointsOf, seatTimeMs, timeLimitMs } from '../../game/points';
 import { loadBroadcast, useBroadcast } from '../../net/broadcast';
 import { loadXpBoost, useXpBoost } from '../../net/xpBoost';
 import { quipsFor } from '../../game/quips';
@@ -1441,7 +1441,10 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           <div className="seat-namerow">
             {xpPops.filter((p) => p.seat === cfg.seat).map((p) => <span key={p.id} className="xp-pop" role="status">+{p.xp}{p.pts ? '' : ' XP'}</span>)}
             {timedGame ? (
-              <span className="xp-mine pts-chip" title={t('Game points')}>⭐ {pointsOf(state, cfg.seat)}</span>
+              <span className="xp-mine pts-chip" title={t('Game points and time used')}>
+                <b key={pointsOf(state, cfg.seat)}>{pointsOf(state, cfg.seat)}</b>
+                <SeatClock state={state} seat={cfg.seat} offset={clockOffset} />
+              </span>
             ) : xpMe !== null && cfg.seat === xpMe && xpSeats.has(cfg.seat) && (xpBefore.current ?? myAccount?.xp) !== undefined && (
               <span className="xp-mine" title={t('Level {n}', { n: levelOf((xpBefore.current ?? myAccount?.xp ?? 0) + myGain) })}>
                 {xpIntoLevel((xpBefore.current ?? myAccount?.xp ?? 0) + myGain)}/{xpLevelSize((xpBefore.current ?? myAccount?.xp ?? 0) + myGain)} XP
@@ -1929,6 +1932,18 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       <span className="sr-only" aria-live="polite">{lastLog ? tLog(lastLog.text) : ''}</span>
     </main>
   );
+}
+
+/** A player's used time in a timed game. It counts up only while it is that player's turn. */
+function SeatClock({ state, seat, offset }: { state: GameState; seat: number; offset: { current: number } }) {
+  const [now, setNow] = useState(() => Date.now());
+  const running = seat === state.currentSeat && !state.paused && state.phase !== 'GAME_OVER';
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+  return <span className={`seat-time${running ? ' is-running' : ''}`} title={t('Time used')}>{formatClock(seatTimeMs(state, seat, now + offset.current))}</span>;
 }
 
 /** The game time at the top. It ticks once a second by itself, so only this small piece is redrawn. */

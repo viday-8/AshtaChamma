@@ -185,7 +185,6 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
         {step === 'setup' && (
           <>
             <h1 id="online-title">{t('Set up the room')}</h1>
-            <p className="online-lede">{mode === 'team' ? t('Choose the players and the team size.') : t('Choose how many players.')}</p>
             <RoomSetup
               mode={mode}
               busy={busy}
@@ -208,7 +207,6 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
             }}
           >
             <h1 id="online-title">{t('Set the bet')}</h1>
-            <p className="online-lede">{t('Every player puts in the same coins. The first player to finish wins the pot.')}</p>
             <div className="bet-balance"><CoinIcon size={18} /> {t('You have {n} coins', { n: coinText(balance) })}{guest && <small> · {t('guest: up to {n}', { n: GUEST_COINS })}</small>}</div>
             <input
               className="online-name-input bet-input"
@@ -231,7 +229,9 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
             {!guest && balance < MIN_BET && (
               <button type="button" className="btn-secondary" onClick={() => setCoinsOpen(true)}>{t('Get more coins')}</button>
             )}
-            <button type="submit" className="online-primary" disabled={!!betMessage}>{t('Continue')}</button>
+            <button type="submit" className="online-primary" disabled={!!betMessage || busy} aria-busy={busy}>
+              {busy ? <><span className="btn-spinner" aria-hidden="true" />{t('Connecting…')}</> : t('Continue')}
+            </button>
           </form>
         )}
 
@@ -276,7 +276,7 @@ export function OnlineEntry({ initialCode, busy, error, mode, defaultName = '', 
               onChange={(e) => setName(e.target.value)}
             />
             <button type="submit" className="online-primary" disabled={!cleanName || busy || (step === 'join' && !!joinNote?.blocked)}>
-              {busy ? t('Connecting…') : step === 'create' ? t('Create room') : roomBet?.bet ? t('Join for {n} coins', { n: roomBet.bet.stake }) : t('Join room')}
+              {busy ? <><span className="btn-spinner" aria-hidden="true" />{t('Connecting…')}</> : step === 'create' ? t('Create room') : roomBet?.bet ? t('Join for {n} coins', { n: roomBet.bet.stake }) : t('Join room')}
             </button>
             {step === 'join' && onWatch && (
               <button type="button" className="btn-secondary watch-btn" disabled={!cleanName || busy} onClick={() => onWatch(cleanCode, cleanName)}>

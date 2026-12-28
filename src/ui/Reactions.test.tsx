@@ -105,7 +105,7 @@ describe('Favourites in the reactions panel', () => {
 });
 
 describe('Voice reactions with a GIF', () => {
-  it('lists clips with a GIF in their own section (GIF shown), and the others under "Audio only"', async () => {
+  it('shows clips with a GIF on the GIF tab, and the others on the Audio tab', async () => {
     const { setCatalog, getCatalog } = await import('../catalog/catalogStore');
     const before = getCatalog();
     setCatalog([
@@ -114,18 +114,21 @@ describe('Voice reactions with a GIF', () => {
     ]);
     const onSend = tray();
     fireEvent.click(screen.getByRole('button', { name: 'Voice reactions' }));
-    expect(screen.getByText('With GIF')).toBeTruthy();
-    expect(screen.getByText('Audio only')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'GIF' }).getAttribute('aria-selected')).toBe('true');
     const img = document.querySelector('.clip-gif') as HTMLImageElement;
     expect(img.getAttribute('src')).toBe('https://media.example.com/boom.gif');
     fireEvent.click(document.querySelector('.voice-clip.has-gif')!);
     expect(onSend).toHaveBeenCalledWith({ kind: 'voice', clip: 'v1' });
+    fireEvent.click(screen.getByRole('button', { name: 'Voice reactions' }));
+    expect(screen.queryByText('Plain clip')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Audio' }));
+    expect(screen.getByText('Plain clip')).toBeTruthy();
     setCatalog(before);
   });
 });
 
-describe('Most used and favourites sit at the bottom of the panel', () => {
-  it('shows "Most used" after the whole list, once something has been sent', async () => {
+describe('Most used and favourites are pinned at the top of the panel', () => {
+  it('shows "Most used" before the whole list, once something has been sent', async () => {
     const { resetUsage } = await import('../catalog/mostUsed');
     resetUsage();
     tray();
@@ -137,8 +140,8 @@ describe('Most used and favourites sit at the bottom of the panel', () => {
     expect(used.length).toBeGreaterThan(0);
     const phrases = used[0].closest('.reaction-kind')!;
     const all = phrases.querySelector('.reaction-all')!;
-    // The "Most used" block comes after the whole list in the page
-    expect(all.compareDocumentPosition(used[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The "Most used" block comes before the (scrolling) whole list in the page
+    expect(all.compareDocumentPosition(used[0]) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     resetUsage();
   });
 });

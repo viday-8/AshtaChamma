@@ -931,4 +931,8 @@ export const HI: Record<string, string> = {
   "pts": "पॉइंट",
   "Time is up! The most points wins…": "समय पूरा! सबसे ज़्यादा पॉइंट जीतते हैं…",
   '{into}/{size} XP · {left} to level {next}': '{into}/{size} XP · लेवल {next} तक {left}',
+  "Game points and time used": "गेम पॉइंट और इस्तेमाल किया समय",
+  "Time used": "इस्तेमाल किया समय",
+  "GIF": "GIF",
+  "Audio": "ऑडियो",
 };

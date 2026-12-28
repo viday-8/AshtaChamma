@@ -85,7 +85,11 @@ function ReactionList({
   render: (item: CatalogItem) => React.ReactNode;
   onPick: (item: CatalogItem) => void;
 }) {
-  const list = itemsOf(useCatalog(), kind);
+  const fullList = itemsOf(useCatalog(), kind);
+  // Voice reactions: two tabs at the bottom, GIF clips and audio-only clips, each with its own most used.
+  const hasTabs = kind === 'voice' && fullList.some((i) => i.gif) && fullList.some((i) => !i.gif);
+  const [tab, setTab] = useState<'gif' | 'audio'>('gif');
+  const list = hasTabs ? fullList.filter((i) => (tab === 'gif' ? !!i.gif : !i.gif)) : fullList;
   const { favs, signedIn } = useFavourites();
   const used = useUsage();
   const favourites = favs[kind].map((id) => list.find((i) => i.id === id)).filter((i): i is CatalogItem => !!i);
@@ -103,19 +107,9 @@ function ReactionList({
       {signedIn && keyPrefix === 'all-' && <FavStar kind={kind} item={item} />}
     </span>
   );
-  // The whole list first; what this player uses most, and their favourites, sit at the bottom, closest to the thumb.
-  return (
-    <div className={`reaction-kind kind-${kind}`}>
-      {kind === 'voice' && list.some((i) => i.gif) ? (
-        <>
-          <span className="reaction-label">{t('With GIF')}</span>
-          <div className="reaction-row reaction-all reaction-gifs">{list.filter((i) => i.gif).map((item) => cell(item, 'all-'))}</div>
-          <span className="reaction-label">{t('Audio only')}</span>
-          <div className="reaction-row reaction-all">{list.filter((i) => !i.gif).map((item) => cell(item, 'all-'))}</div>
-        </>
-      ) : (
-        <div className="reaction-row reaction-all">{list.map((item) => cell(item, 'all-'))}</div>
-      )}
+  // What this player uses most, and their favourites, are pinned at the top and stay in view; only the whole list below scrolls.
+  const pinned = (
+    <>
       {frequent.length > 0 && (
         <div className="reaction-favs reaction-used" role="group" aria-label={t('Most used')}>
           <span className="reaction-label">{t('Most used')}</span>
@@ -128,7 +122,25 @@ function ReactionList({
           <div className="reaction-row">{favourites.map((item) => cell(item, 'fav-'))}</div>
         </div>
       )}
+    </>
+  );
+  return (
+    <div className={`reaction-kind kind-${kind}`}>
+      {frequent.length > 0 || (signedIn && favourites.length > 0) ? <div className="reaction-pinned">{pinned}</div> : null}
       {signedIn && favourites.length === 0 && <p className="reaction-hint">{t('Tap ☆ to keep up to {n} favourites here.', { n: FAVOURITE_MAX })}</p>}
+      <div className="reaction-scroll">
+        {kind === 'voice' && list.some((i) => i.gif) ? (
+          <div className="reaction-row reaction-all reaction-gifs">{list.map((item) => cell(item, 'all-'))}</div>
+        ) : (
+          <div className="reaction-row reaction-all">{list.map((item) => cell(item, 'all-'))}</div>
+        )}
+      </div>
+      {hasTabs && (
+        <div className="reaction-tabs" role="tablist" aria-label={t('Voice reactions')}>
+          <button type="button" role="tab" aria-selected={tab === 'gif'} className={tab === 'gif' ? 'is-on' : undefined} onClick={() => setTab('gif')}>{t('GIF')}</button>
+          <button type="button" role="tab" aria-selected={tab === 'audio'} className={tab === 'audio' ? 'is-on' : undefined} onClick={() => setTab('audio')}>{t('Audio')}</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -248,6 +260,7 @@ export function ReactionTray({
             <div className="reaction-scrim" onClick={() => setOpen(false)}>
             <div className="reaction-panel" role="group" aria-label="Reactions" onClick={(e) => e.stopPropagation()}>
           <button type="button" className="panel-close" aria-label={t('Close')} title={t('Close')} onClick={() => setOpen(false)}><Ico name="x" size={18} /></button>
+          <div className="reaction-panel-scroll">
           <Collapse level={3} title={t('Emojis')} defaultOpen>
             <ReactionList
               kind="emoji"
@@ -295,6 +308,7 @@ export function ReactionTray({
             </div>
             <p className="reaction-hint">{direct ? t('Attacks fly straight at your opponent.') : t("Attacks fly at another player's name: pick one, then tap the player.")}</p>
           </Collapse>
+          </div>
         </div>
             </div>
                 </>,
