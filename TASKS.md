@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.17.3 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.17.4 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1186,3 +1186,6 @@ keep two players out of the same room). Friends' status is visible to friends on
 - **v0.17.2 (two voice GIFs at once):** a voice reaction's sound waits in line behind the one playing, but its GIF used to start at once. Now the GIF stays still in black
   and white until its own sound starts, then plays with it and leaves after it. Manual test (online, 2+ players): two players send GIF clips at the same moment: the second
   GIF is a grey still picture, and turns to colour and moves exactly when its sound begins.
+- **v0.17.4 (end card):** the end card scrolls inside the screen (buttons stay at the bottom); the XP breakdown chips ("Played +3", ...) are gone, leaving "+N XP", the level bar and
+  the Level up message; "Watch the replay" and the replay recording are removed. Buttons: Rematch (when available), Share, Home (New game only where there is no rematch).
+  Manual test: finish a game on a small phone: scroll the card, buttons stay; signed in, level up shows.

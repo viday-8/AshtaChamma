@@ -14427,3 +14427,7 @@ html { scroll-behavior: auto; }
 /* A voice reaction whose sound is waiting its turn: the picture stands still in black and white, then plays with the sound */
 .rx-voice.is-waiting, .game-screen .seat-info .rx-voice.has-gif.is-waiting { animation: none !important; opacity: 0.9; }
 .rx-voice.is-waiting .rx-gif { filter: grayscale(1) brightness(0.9) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55)); }
+
+/* End card: it always scrolls inside the screen (phones count the browser bars out of the height) */
+.podium-card { max-height: calc(var(--app-h, 100dvh) - 32px) !important; min-height: 0; overflow-y: auto !important; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.podium-overlay { align-items: center; }

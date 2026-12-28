@@ -41,7 +41,6 @@ import { buildSeedLayout, launchFromHome, type SeedLayout } from '../throwLayout
 import { CentreCelebration } from '../CentreCelebration';
 import { usedThrows } from '../../game/turnSequence';
 import { commentate } from '../../game/commentary';
-import { Replay, recordFrame, type ReplayFrame } from '../Replay';
 import { gameAwards } from '../../game/awards';
 import { BADGES, badgesOfSeat, isRevengeKill } from '../../game/badges';
 import { notify } from '../toastBus';
@@ -972,19 +971,6 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       setTimeout(() => setBadges((list) => list.filter((b) => b.id !== event.id)), REACTION_SHOW_MS);
     });
   }, [transport]);
-  // Every step of the game is kept so the game-over card can offer a replay.
-  const [frames, setFrames] = useState<ReplayFrame[]>([]);
-  const [replaying, setReplaying] = useState(false);
-  useEffect(() => {
-    if (!liveState) return;
-    const caption = liveState.log[liveState.log.length - 1];
-    setFrames((list) => {
-      // A fresh game (rematch) starts a fresh recording.
-      const fresh = liveState.turnNumber === 1 && liveState.log.length <= 1;
-      return recordFrame(fresh ? [] : list, liveState.coins, caption?.text ?? '', caption?.seat ?? null);
-    });
-  }, [liveState?.version]);
-
   // The game clock lives in its own small component (GameClock), so its once-a-second tick does not redraw the whole board.
   const clockShown = !!liveState && liveState.startedAt !== undefined;
   const clockRunning = !!liveState && liveState.phase !== 'GAME_OVER';
@@ -1915,7 +1901,6 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           dailyDone={dailyDone}
           guestHint={!myAccount && (mode === 'online' ? mySeat !== null : humanSeats.length === 1 && state.config.seats.length > 1)}
           onSignIn={onSignIn}
-          onReplay={frames.length > 1 ? () => setReplaying(true) : undefined}
           onRematch={
             spectating
               ? undefined
@@ -1943,7 +1928,6 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
         />
       )}
       {showSettings && <GameSettingsSheet onClose={() => setShowSettings(false)} onChanged={(next) => setSoundOn(next.sound !== false)} />}
-      {replaying && <Replay frames={frames} seats={seats} colors={SEAT_COLORS} onClose={() => setReplaying(false)} />}
       {/* Keep the last log line available for screen readers without a visible notice. */}
       <span className="sr-only" aria-live="polite">{lastLog ? tLog(lastLog.text) : ''}</span>
     </main>

@@ -45,8 +45,6 @@ interface GameOverScreenProps {
   myXp?: MyXp;
   /** Play again with the same players (pass and play only). */
   onRematch?: () => void;
-  /** Opens the replay of the game (when there is one to watch). */
-  onReplay?: () => void;
   /** Online: how many have voted to play again. Once you have voted, the button waits for the others. */
   rematch?: { voted: boolean; votes: number; needed: number };
   /** A guest who would have earned XP and coins: invite them to sign in to keep their progress. */
@@ -82,7 +80,7 @@ function Crown({ place }: { place: number }) {
  * The end of the game: the places, with a crown and number for each seat, shown one by one like a
  * podium. Pure CSS animation. Reduced motion shows the final places straight away.
  */
-export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guestHint, onSignIn, onRematch, rematch, onReplay, onNewGame, onHome }: GameOverScreenProps) {
+export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guestHint, onSignIn, onRematch, rematch, onNewGame, onHome }: GameOverScreenProps) {
   const winner = placings[0];
   const [shareNote, setShareNote] = useState<string | null>(null);
   const share = async () => {
@@ -197,11 +195,6 @@ export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guest
             <p className="xp-total">+{myXp.total} XP</p>
             <LevelUp before={myXp.before} total={myXp.total} />
             {levelUp && <p className="xp-levelup">🎉 {t('Level up! You are now level {n}', { n: levelOf(after) })}<span className="xp-levelcoins">+{(LEVEL_UP_COINS * (levelOf(after) - levelOf(myXp!.before))).toLocaleString()} <CoinIcon size={14} /></span></p>}
-            {myXp.items.length > 0 && <ul className="xp-items">
-              {myXp.items.map((it) => (
-                <li key={it.key}><span>{t(it.label)}{it.times ? ` ×${it.times}` : ''}</span><b>+{it.xp}</b></li>
-              ))}
-            </ul>}
           </section>
         )}
 
@@ -219,9 +212,6 @@ export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guest
           </ul>
         )}
         {awards && <p className="award-total">{t('{throws} throws · {turns} turns', { throws: awards.totalThrows, turns: awards.turns })}</p>}
-        {onReplay && (
-          <button type="button" className="replay-link" onClick={onReplay}>{t('▶ Watch the replay')}</button>
-        )}
 
         <div className="button-row">
           {onRematch && (
@@ -230,7 +220,7 @@ export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guest
             </button>
           )}
           <button type="button" onClick={share}>{shareNote ?? t('Share')}</button>
-          <button type="button" onClick={onNewGame}>{t('New game')}</button>
+          {!onRematch && <button type="button" onClick={onNewGame}>{t('New game')}</button>}
           <button type="button" onClick={onHome}>{t('Home')}</button>
         </div>
       </div>
