@@ -73,6 +73,10 @@ export interface GameConfig {
   teamMode: boolean;
   /** A timed game: the minutes it lasts (20 or more). Missing or null: no timer. When time is up, the most game points wins. */
   timerMinutes?: number | null;
+  /** A target game: the first player to reach this many game points wins. Missing or null: no target. */
+  targetPoints?: number | null;
+  /** The game opens with the mentor's get-ready box: every human taps Ready, then 3-2-1, then play starts. */
+  briefing?: boolean;
 }
 
 export interface GameState {
@@ -133,6 +137,10 @@ export interface GameState {
   pausedMs?: number;
   /** Online: seats whose last throw was made by the game for them (they were away). Cleared when they throw themselves. */
   autoSeats?: number[];
+  /** Get-ready box (config.briefing): the seats that have tapped Ready. Bots are ready from the start. */
+  readySeats?: number[];
+  /** Get-ready box: when everyone is ready, the moment play starts (after the 3-2-1), in milliseconds. */
+  startsAt?: number;
   /** Increases on every accepted action. Used to reject stale online moves. */
   version: number;
   log: LogEntry[];
@@ -144,6 +152,8 @@ export type ClientAction =
   | { type: 'PAUSE' }
   /** The timer of a timed game has run out: the game ends and the most points wins. The engine checks the clock itself. */
   | { type: 'TIME_UP' }
+  /** The get-ready box: this seat is ready to play. */
+  | { type: 'READY'; /** Pass and play: the seat that taps Ready on this device. Online it is the player's own seat. */ seat?: number }
   | { type: 'RESUME' }
   | { type: 'MOVE'; coinId: string; value?: number }
   | { type: 'ENTER'; value?: number }

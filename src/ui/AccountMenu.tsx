@@ -18,10 +18,10 @@ import { useExclusiveMenu } from './menuBus';
  * What the menu button shows: the signed-in player's own picture (in its XP ring, with the level), or three lines for a
  * guest or someone not signed in. No logo and no placeholder letter for them.
  */
-export function MenuFace() {
+export function MenuFace({ plain = false }: { /** A menu button next to the account button: just the three lines (the picture is already shown once). */ plain?: boolean }) {
   const session = useSession();
   const account = useAccount();
-  if (!session) return <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>;
+  if (!session || plain) return <span className="burger-lines" aria-hidden="true"><i /><i /><i /></span>;
   return <XpRing xp={account?.xp ?? 0} level={!!account}><Avatar src={account?.avatar} name={account?.displayName ?? '?'} size={30} /></XpRing>;
 }
 
@@ -109,7 +109,8 @@ export function AccountMenu() {
       {/* The coins and the account, together, on every screen that has a top bar */}
       <div className="account-cluster">
         <FriendsButton />
-        <CoinChip compact className="top-coins" onClick={() => { setOpen(false); setCoinsOpen(true); }} />
+        {/* A guest's coins are not shown: guests can bet up to 100, and sign in for more. */}
+        {session && <CoinChip compact className="top-coins" onClick={() => { setOpen(false); setCoinsOpen(true); }} />}
         <button type="button" className="icon-round account-btn" aria-label={t('Account and feedback')} title={who} aria-expanded={open} onClick={() => setOpen(!open)}>
           <MenuFace />
         </button>

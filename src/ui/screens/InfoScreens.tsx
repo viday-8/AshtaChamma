@@ -220,7 +220,7 @@ export function HomeScreen(props: {
             aria-controls="home-menu"
             onClick={() => setMenuOpen((o) => !o)}
           >
-            <MenuFace />
+            <MenuFace plain />
           </button>
           {menuOpen && (
             <nav id="home-menu" className="home-menu" aria-label={t('More')}>
@@ -252,8 +252,8 @@ export function HomeScreen(props: {
         <BroadcastBanner />
         <BoostBanner />
         <div className="banner-start">
-          <button type="button" className="btn-primary start-big" onClick={props.onStart}>
-            <span className="btn-icon">{Icon.play}</span> {t('Pass and play')}
+          <button type="button" className="btn-primary start-big" onClick={props.onOnline}>
+            <span className="btn-icon">{Icon.online}</span> {t('Play with friends')}
           </button>
           {!homeSession && props.onSignIn && (
             <button type="button" className="btn-glass" onClick={props.onSignIn}>
@@ -272,9 +272,9 @@ export function HomeScreen(props: {
       <img className="home-platform-logo" src={platformLogo} alt="VGames" />
 
       <nav className="home-choices" aria-label={t('More choices')}>
-        <button type="button" className="choice" onClick={props.onOnline}>
-          <span className="choice-icon">{Icon.online}</span>
-          <span className="choice-label">{t('Play online')}</span>
+        <button type="button" className="choice" onClick={props.onStart}>
+          <span className="choice-icon">{Icon.play}</span>
+          <span className="choice-label">{t('Pass and play')}</span>
         </button>
         <button type="button" className="choice" onClick={props.onGuide}>
           <span className="choice-icon">{Icon.howto}</span>

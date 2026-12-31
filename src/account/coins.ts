@@ -32,6 +32,8 @@ export interface Coins {
   /** What to show and bet with: the account's coins, or the guest's free coins. */
   balance: number;
   guest: boolean;
+  /** False while a signed-in player's balance has not arrived yet (it shows 0 until then). */
+  known: boolean;
 }
 
 export function useCoins(): Coins {
@@ -44,7 +46,7 @@ export function useCoins(): Coins {
     () => balance,
     () => null,
   );
-  return session ? { balance: value ?? 0, guest: false } : { balance: GUEST_COINS, guest: true };
+  return session ? { balance: value ?? 0, guest: false, known: value !== null } : { balance: GUEST_COINS, guest: true, known: true };
 }
 
 export type ShareResult =

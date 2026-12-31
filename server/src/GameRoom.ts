@@ -136,9 +136,27 @@ export class GameRoom {
     return this.room;
   }
 
+  private lastListed = '';
+  private lastListedAt = 0;
+
+  /** Keeps the list of rooms up to date: reports when something people see in the list changes, and now and then to stay listed. */
+  private async listRoom(): Promise<void> {
+    const room = this.room;
+    if (!room || !this.env.ACCOUNTS) return;
+    const over = room.state().winner !== null;
+    const listing = over ? null : room.listing();
+    const key = JSON.stringify(listing);
+    const now = Date.now();
+    if (key === this.lastListed && now - this.lastListedAt < 120_000) return;
+    this.lastListed = key;
+    this.lastListedAt = now;
+    await this.coin(listing ? { op: 'roomUpsert', code: room.roomId(), listing } : { op: 'roomRemove', code: room.roomId() });
+  }
+
   private async save(): Promise<void> {
     if (!this.room) return;
     await this.ctx.storage.put(STORAGE_KEY, this.room.snapshot());
+    await this.listRoom();
     // The alarm also wakes the room when a held lobby place is due to be freed.
     const sweep = this.room.nextLobbySweepAt(LOBBY_HOLD_MS);
     const timeUp = this.room.timeUpAt();
@@ -167,7 +185,7 @@ export class GameRoom {
     if (url.pathname === '/info' && request.method === 'GET') {
       const room = await this.load();
       if (!room) return json({ error: 'Room not found.' }, 404);
-      return json({ bet: room.betView(), full: room.waitingFor().length === 0 }, 200);
+      return json({ bet: room.betView(), full: room.waitingFor().length === 0, visibility: room.visibility(), started: room.listing().started }, 200);
     }
 
     if (url.pathname === '/ws') {
@@ -229,6 +247,10 @@ export class GameRoom {
     }
 
     if (message.type === 'watch') {
+      if (!room.passcodeOk(message.passcode)) {
+        this.send(ws, { type: 'error', message: 'Wrong passcode.' });
+        return;
+      }
       if (this.sessions.get(ws) !== undefined) {
         this.send(ws, { type: 'error', message: 'You are playing in this room.' });
         return;
@@ -262,6 +284,10 @@ export class GameRoom {
 
     if (message.type === 'join') {
       const returning = room.holdsPlace(message.token);
+      if (!returning && !room.passcodeOk(message.passcode)) {
+        this.send(ws, { type: 'error', message: 'Wrong passcode.' });
+        return;
+      }
       const joined = room.join(message.token, message.name, Date.now(), this.connectedTokens());
       if (!joined.ok) {
         this.send(ws, { type: 'error', message: joined.error });
@@ -483,8 +509,23 @@ export class GameRoom {
     this.ensureBotTurn();
   }
 
+  private readyTimer: ReturnType<typeof setTimeout> | null = null;
+  private startTimer: ReturnType<typeof setTimeout> | null = null;
+
   private ensureBotTurn(): void {
     const connected = this.connectedTokens();
+    const room = this.room;
+    if (room && room.briefingOpen(Date.now())) {
+      const at = room.startsAt();
+      if (at === null && !this.readyTimer) {
+        // Waiting for Ready taps: after a minute the room makes everyone ready.
+        this.readyTimer = setTimeout(() => { this.readyTimer = null; void this.forceReady(); }, 60000);
+      } else if (at !== null && !this.startTimer) {
+        // The 3-2-1 is running: once it ends, the bots (or an absent player's turn) get going.
+        this.startTimer = setTimeout(() => { this.startTimer = null; this.ensureBotTurn(); }, Math.max(0, at - Date.now()) + 60);
+      }
+      return;
+    }
     if (this.botTimer || !this.room?.needsBotStep(connected)) return;
     // A player who left gets a short moment to come back before the game plays for them.
     const delay = this.room.nextStepIsAbsent(connected) ? ABSENT_GRACE_MS : BOT_DELAY_MS;
@@ -492,6 +533,14 @@ export class GameRoom {
       this.botTimer = null;
       void this.runBotStep();
     }, delay);
+  }
+
+  private async forceReady(): Promise<void> {
+    const room = await this.load();
+    if (!room || !room.readyAll()) return;
+    await this.save();
+    this.broadcast();
+    this.ensureBotTurn();
   }
 
   private async runBotStep(): Promise<void> {
@@ -532,8 +581,14 @@ export class GameRoom {
       serverNow: Date.now(),
       ...(this.spectators.size > 0 ? { spectators: this.spectators.size } : {}),
       ...(room.betView() ? { bet: room.betView()! } : {}),
+      visibility: room.visibility(),
+      ...(room.passcode() ? { passcode: room.passcode()! } : {}),
     };
-    for (const ws of this.sessions.keys()) this.send(ws, message);
+    for (const [ws, token] of this.sessions) {
+      // Someone who has connected but not been let in (no seat, not watching) gets nothing from a private room.
+      if (token === undefined && !this.spectators.has(ws) && room.visibility() === 'private') continue;
+      this.send(ws, message);
+    }
   }
 
   private send(ws: WebSocket, message: ServerMessage): void {
@@ -587,6 +642,7 @@ export class GameRoom {
     }
     this.sessions.clear();
     this.spectators.clear();
+    if (room) await this.coin({ op: 'roomRemove', code: room.roomId() });
     this.room = null;
     await this.ctx.storage.deleteAll();
   }

@@ -1,11 +1,11 @@
-import { cleanTimerMinutes } from '../game/points';
+import { cleanTargetPoints, cleanTimerMinutes } from '../game/points';
 import { DEFAULT_ENTRY_POLICY, DEFAULT_EXTRA_TURN_POLICY } from '../game/entryEngine';
 import { applyAction, createGame } from '../game/gameEngine';
 import { buildSeats, type SetupRequest } from '../game/playerConfig';
 import { buildTeamSeats } from '../game/teamSeats';
 import type { TeamLayout } from '../game/teamLayout';
 import type { ClientAction, GameConfig, GameState } from '../game/types';
-import type { CreateRoomResponse, ServerMessage, ClientMessage, LobbyView, OnlineSetup, RematchView } from './protocol';
+import type { CreateRoomResponse, ServerMessage, ClientMessage, LobbyView, OnlineSetup, RematchView, RoomVisibility } from './protocol';
 import type { ChatEvent, TypingEvent, TypingKind, VoiceNote } from './chat';
 import type { Reaction, ReactionEvent } from '../game/reactions';
 import type { BetView } from './coins';
@@ -39,6 +39,9 @@ export interface RoomUpdate {
   seatUsers?: Record<number, string>;
   /** Online: how many people are watching (not playing). */
   spectators?: number;
+  /** Online: public or private room, and a private room's passcode. */
+  visibility?: RoomVisibility;
+  passcode?: string;
 }
 
 /**
@@ -55,9 +58,9 @@ export interface GameTransport {
   /** Online, Team Up lobby: the host starts the game once everyone has joined. */
   startLobbyGame?(): void;
   /** Online: joins a room. A new player gives `name`; a returning player uses the stored seat token. */
-  joinRoom(roomId: string, token?: string | null, name?: string): Promise<RoomInfo>;
+  joinRoom(roomId: string, token?: string | null, name?: string, passcode?: string): Promise<RoomInfo>;
   /** Online: watches a room without playing (chat only). Resolves once the room has accepted the viewer. */
-  watchRoom?(roomId: string, name?: string): Promise<RoomInfo>;
+  watchRoom?(roomId: string, name?: string, passcode?: string): Promise<RoomInfo>;
   leaveRoom(): Promise<void>;
   sendMove(action: ClientAction, expectedVersion: number): void;
   subscribeToUpdates(callback: (update: RoomUpdate) => void): () => void;
@@ -100,6 +103,8 @@ function actingSeatFor(state: GameState, action: ClientAction): number {
     case 'RESUME':
     case 'TIME_UP':
       return state.currentSeat;
+    case 'READY':
+      return action.seat ?? state.currentSeat;
     case 'ACK_PASS':
       return state.passTo ?? state.currentSeat;
     case 'TEST_FINISH_COIN': {
@@ -149,6 +154,8 @@ export class LocalGameTransport implements GameTransport {
       passDevice: false, // the turn switches instantly; no pass dialog
       teamMode: setup.teamMode,
       timerMinutes: cleanTimerMinutes(setup.timerMinutes),
+      targetPoints: cleanTargetPoints(setup.targetPoints),
+      ...(setup.briefing ? { briefing: true } : {}),
     };
     this.state = createGame(config);
     this.emit();
@@ -156,7 +163,7 @@ export class LocalGameTransport implements GameTransport {
   }
 
   /** Team Up on one device: each team is a seat, and the device passes from team to team. */
-  async createTeamGame(layout: TeamLayout, testMode?: boolean, names?: string[]): Promise<RoomInfo> {
+  async createTeamGame(layout: TeamLayout, testMode?: boolean, names?: string[], briefing = false): Promise<RoomInfo> {
     const config: GameConfig = {
       seats: buildTeamSeats(layout, 'mixed', names ? (p) => names[p]?.trim() || `Player ${p + 1}` : undefined),
       entryPolicy: DEFAULT_ENTRY_POLICY,
@@ -164,6 +171,7 @@ export class LocalGameTransport implements GameTransport {
       allowTestThrows: testMode ?? this.allowTestThrows,
       passDevice: true,
       teamMode: true,
+      ...(briefing ? { briefing: true } : {}),
     };
     this.state = createGame(config);
     this.emit();
@@ -271,6 +279,8 @@ export class WebSocketTransport implements GameTransport {
   private spectating = false;
   /** The name typed by a new player, sent when joining. */
   private name: string | null = null;
+  /** The passcode of a private room, sent when joining or watching. */
+  private passcode: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private state: GameState | null = null;
   private lastUpdate: RoomUpdate | null = null;
@@ -309,7 +319,7 @@ export class WebSocketTransport implements GameTransport {
       throw new Error(detail?.error ?? `Could not create the room (${res.status}).`);
     }
     const body = (await res.json()) as CreateRoomResponse;
-    return this.joinRoom(body.roomId, null, name);
+    return this.joinRoom(body.roomId, null, name, body.passcode);
   }
 
   /** Coming back to the app after switching away: the phone may have dropped the connection, so reconnect at once. */
@@ -327,8 +337,9 @@ export class WebSocketTransport implements GameTransport {
   private visibilityWatched = false;
 
   /** Watches a room: no seat, no token. The room sends every update and passes chat both ways. */
-  watchRoom(roomId: string, name?: string): Promise<RoomInfo> {
+  watchRoom(roomId: string, name?: string, passcode?: string): Promise<RoomInfo> {
     this.spectating = true;
+    this.passcode = passcode?.trim() ? passcode.trim() : null;
     this.watchVisibility();
     this.roomId = roomId;
     this.closedByUser = false;
@@ -343,8 +354,9 @@ export class WebSocketTransport implements GameTransport {
     });
   }
 
-  joinRoom(roomId: string, token?: string | null, name?: string): Promise<RoomInfo> {
+  joinRoom(roomId: string, token?: string | null, name?: string, passcode?: string): Promise<RoomInfo> {
     this.spectating = false;
+    this.passcode = passcode?.trim() ? passcode.trim() : null;
     this.watchVisibility();
     this.roomId = roomId;
     this.closedByUser = false;
@@ -378,8 +390,8 @@ export class WebSocketTransport implements GameTransport {
 
     socket.onopen = () => {
       const first: ClientMessage = this.spectating
-        ? { type: 'watch', name: this.name ?? undefined }
-        : { type: 'join', token: this.token ?? undefined, name: this.name ?? undefined };
+        ? { type: 'watch', name: this.name ?? undefined, passcode: this.passcode ?? undefined }
+        : { type: 'join', token: this.token ?? undefined, name: this.name ?? undefined, passcode: this.passcode ?? undefined };
       socket.send(JSON.stringify(first));
     };
 
@@ -415,6 +427,8 @@ export class WebSocketTransport implements GameTransport {
           bet: message.bet,
           seatUsers: message.seatUsers,
           spectators: message.spectators,
+          visibility: message.visibility,
+          passcode: message.passcode,
         };
         this.lastUpdate = update;
         emitTo(this.updateListeners, update);

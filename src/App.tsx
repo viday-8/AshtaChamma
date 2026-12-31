@@ -100,9 +100,14 @@ function roomFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get('room');
 }
 
-/** The link another player opens to join this room. */
-function inviteLink(roomId: string): string {
-  return `${window.location.origin}/?room=${roomId}`;
+/** The passcode in a private room's link. */
+function passFromUrl(): string | null {
+  return new URLSearchParams(window.location.search).get('pass');
+}
+
+/** The link another player opens to join this room (a private room's link carries its passcode too). */
+function inviteLink(roomId: string, passcode?: string): string {
+  return `${window.location.origin}/?room=${roomId}${passcode ? `&pass=${passcode}` : ''}`;
 }
 
 export default function App() {
@@ -265,13 +270,15 @@ export default function App() {
   const challenge = screen.name === 'game' ? null : (invites[0] ?? null);
   const acceptChallenge = () => {
     if (!challenge) return;
-    const { id, roomId } = challenge;
+    const { id } = challenge;
+    // A private room's invitation carries its passcode after a colon.
+    const [roomId, invitedPass] = challenge.roomId.split(':');
     void answerInvite(id);
     if (screen.name === 'lobby') {
       void screen.transport.disconnect();
       forgetActiveRoom();
     }
-    void joinOnline(roomId, chosenDisplayName(account));
+    void joinOnline(roomId, chosenDisplayName(account), invitedPass);
   };
 
   const home = () => {
@@ -305,7 +312,7 @@ export default function App() {
     try {
       rememberNames(names.filter((n, i) => n !== `Player ${i + 1}`));
       const transport = new LocalGameTransport({ allowTestThrows: testMode });
-      await transport.createTeamGame(layout, testMode, names);
+      await transport.createTeamGame(layout, testMode, names, true);
       navigate({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null, presencePlayers: layout.slots.flat().length });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start the game.');
@@ -379,7 +386,7 @@ export default function App() {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
       const info = await transport.createRoom(setup, name, bet);
       rememberActiveRoom(info.roomId);
-      navigate({ name: 'lobby', transport, roomId: info.roomId, seat: info.seat, link: inviteLink(info.roomId) });
+      navigate({ name: 'lobby', transport, roomId: info.roomId, seat: info.seat, link: inviteLink(info.roomId) }); // the lobby adds the passcode once the room reports it
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the room.');
     } finally {
@@ -388,12 +395,12 @@ export default function App() {
   };
 
   /** Joins by code. A player who opened the room before on this device gets their seat back (no name needed). */
-  const joinOnline = async (roomId: string, name: string) => {
+  const joinOnline = async (roomId: string, name: string, passcode?: string) => {
     setBusy(true);
     setError(null);
     try {
       const transport = new WebSocketTransport(API_BASE, WS_BASE);
-      const info = await transport.joinRoom(roomId, undefined, name);
+      const info = await transport.joinRoom(roomId, undefined, name, passcode);
       rememberActiveRoom(roomId);
       navigate({ name: 'lobby', transport, roomId, seat: info.seat, link: inviteLink(roomId) });
     } catch (e) {
@@ -406,12 +413,12 @@ export default function App() {
   };
 
   /** Watches a game by code, without playing. Only a game that has started can be watched. */
-  const watchOnline = async (roomId: string, name: string) => {
+  const watchOnline = async (roomId: string, name: string, passcode?: string) => {
     setBusy(true);
     setError(null);
     const transport = new WebSocketTransport(API_BASE, WS_BASE);
     try {
-      await transport.watchRoom?.(roomId, name);
+      await transport.watchRoom?.(roomId, name, passcode);
       // The first update says whether the game has begun.
       const first = await new Promise<RoomUpdate | null>((resolve) => {
         const timer = window.setTimeout(() => { off(); resolve(null); }, 4000);
@@ -671,6 +678,7 @@ export default function App() {
         <OnlineEntry
           defaultName={chosenDisplayName(account)}
           initialCode={roomFromUrl()}
+          initialPasscode={passFromUrl()}
           mode="standard"
           onSignIn={() => navigate({ name: 'login' })}
           onCreate={createOnline}
@@ -686,6 +694,7 @@ export default function App() {
         <OnlineEntry
           defaultName={chosenDisplayName(account)}
           initialCode={roomFromUrl()}
+          initialPasscode={passFromUrl()}
           mode="team"
           onSignIn={() => navigate({ name: 'login' })}
           onCreate={createOnline}

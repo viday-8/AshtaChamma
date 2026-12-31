@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.17.4 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.19.0 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1189,3 +1189,30 @@ keep two players out of the same room). Friends' status is visible to friends on
 - **v0.17.4 (end card):** the end card scrolls inside the screen (buttons stay at the bottom); the XP breakdown chips ("Played +3", ...) are gone, leaving "+N XP", the level bar and
   the Level up message; "Watch the replay" and the replay recording are removed. Buttons: Rematch (when available), Share, Home (New game only where there is no rematch).
   Manual test: finish a game on a small phone: scroll the card, buttons stay; signed in, level up shows.
+
+#### [~] 8.50 Game modes, mentor box, Home changes (v0.18.0)
+- **Home:** the big button is now "Play with friends" (online icon); "Pass and play" (play icon) moved to the bottom row. A guest sees no coin balance. The Menu button no longer repeats the profile picture.
+- **Set-up (changed in v0.19.0: pass and play and Team Up have no modes any more):** an online room (players, mode and bet) is set on a single screen. Mode tabs: **Standard** | **Timer** | **Target**; only the chosen tab's settings show.
+  Timer: 20 to 480 minutes (default 30). Target: first to 100/200/300/500 or a custom number (50 to 5000) wins at once, with no time limit (v0.19.0).
+  Team Up has the standard game only (no tabs). The set-up page scrolls on phones; on a computer the mode panel sits beside the table.
+- **New points (Timer and Target):** step +1, coin out of home +10, kill +25 plus one for every step the killed coin had travelled, pivot +15, centre +100, power throw +3. Points only go up.
+  In a Timer game the clock is a countdown and each seat shows its used time; in the last minute the crown moves to whoever leads on points. Equal points: the player who used less time wins.
+- **Points chip:** sits on the other side of the name from where the name is (name on the right: points on the left; name on the left: points on the right), so the name never moves.
+- **Mentor box:** every game opens with Vidhi: "Hi, I'm Vidhi, your game mentor", the mode and its rules; each human taps Ready (bots are ready already; on one device each player taps their own Ready; online,
+  after a minute the room makes everyone ready), then 3-2-1, then the game and its clock start. A guest sees "Sign in to save your progress" there and a Sign in button by their name.
+- **End card and share picture:** show the mode (Standard / Timer · N min / Target · N points) and each player's points; the share picture is redrawn (V logo, mode chip, points per player).
+- **Manual test:** (1) Pass and play: tabs, set Timer 20 min, Start: Vidhi box, tap Ready, 3-2-1, countdown starts at 20:00. (2) Target 100: the first to 100 points wins at once. (3) Team Up: no tabs.
+  (4) Online with a friend: both must tap Ready. (5) Guest: no coins on Home; Sign in chip by the name. (6) Phone and laptop: the profile picture shows once in each top bar.
+
+
+#### [~] 8.51 Private and public rooms, room list, no modes offline (v0.19.0)
+- **Pass and play and Team Up:** no Standard / Timer / Target tabs. Modes are only in "Play with friends" (standard rooms). In Target there is no time limit.
+- **Private or public:** when creating a room, "Who can join": **Private** (default) or **Public**. A private room gets an automatic 6-character passcode.
+- **Join a room** now opens the list of rooms (private with a lock, public with a globe; the host, mode, players n of m, bet, and Waiting / Full / In game). The list refreshes every 4 seconds.
+  A private room asks for its passcode (wrong passcode: "Wrong passcode."). A public room whose game has begun can still be joined: the person watches (the seats are taken). Same after the passcode for a private room.
+  "Have a code? Enter it" still works.
+- **Lobby:** private shows the passcode (instead of the room code) with "Copy passcode"; public shows neither. "Copy link" and "Share" give `/?room=CODE` (public) or `/?room=CODE&pass=PASSCODE` (private);
+  opening such a link joins straight away (a started room: watches). A friend's invitation to a private room carries the passcode.
+- **Also fixed:** opening a room link as a signed-in player could stop at the name form because the coin balance had not arrived yet (it counted as 0).
+- **Manual test:** (1) Pass and play: no tabs. (2) Create a private room: lobby shows a passcode, no code; Copy link has room and pass. (3) On another account: Join a room: the room is in the list with a lock; wrong passcode is refused, right one joins.
+  (4) Create a public room: lobby shows no code or passcode; another account joins it from the list. (5) Start it; a third account sees "In game", taps it, "Watch game". (6) Open the copied private link in another browser: joins at once.

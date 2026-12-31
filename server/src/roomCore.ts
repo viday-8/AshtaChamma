@@ -35,6 +35,10 @@ export interface RoomData {
   accounts?: Record<number, { id: string; username: string }>;
   /** Set once the finished game has been counted in the players' stats. */
   statsDone?: boolean;
+  /** Public rooms are listed for anyone to join. Private rooms are listed too, but need the passcode. Older rooms: public. */
+  visibility?: 'public' | 'private';
+  /** The passcode of a private room (made by the server). */
+  passcode?: string;
 }
 
 /** The coins at stake in a room. The server's ledger (coins.ts) holds the balances; this only records who paid what. */
@@ -65,14 +69,19 @@ export interface LobbyData extends TeamLayout {
   seatOf?: number[];
   /** The minutes a timed game lasts (20 or more); null or missing means no timer. */
   timerMinutes?: number | null;
+  targetPoints?: number | null;
 }
 
 export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
+import type { RoomListing } from '../../src/net/protocol';
 export interface RoomCreateRequest extends SetupRequest {
   roomId: string;
+  /** Public or private (default private), and the passcode the server made for a private room. */
+  visibility?: 'public' | 'private';
+  passcode?: string;
   /** Team Up: the players and their team layout. When set, the room is a Team Up lobby. */
-  lobby?: { players: number; teamSize: number; teamMode: boolean; /** Optional timer in minutes (20 or more). */ timerMinutes?: number | null };
+  lobby?: { players: number; teamSize: number; teamMode: boolean; /** Optional timer in minutes (20 or more). */ timerMinutes?: number | null; targetPoints?: number | null };
   /** A bet: the stake each player puts in, and whether it is a guest room. */
   bet?: { stake: number; guestRoom: boolean };
 }
@@ -80,7 +89,7 @@ export interface RoomCreateRequest extends SetupRequest {
 import { INACTIVE_MS, PAUSED_MAX_MS } from '../../src/game/inactivity';
 import { gameXp } from '../../src/game/xp';
 import { gameElapsedMs } from '../../src/game/gameClock';
-import { cleanTimerMinutes, timeLimitMs } from '../../src/game/points';
+import { cleanTargetPoints, cleanTimerMinutes, timeLimitMs } from '../../src/game/points';
 /** Rooms that are not in a game (waiting for players, or finished) are kept this long (PRD 11.5). */
 export const LONG_IDLE_MS = 24 * 60 * 60 * 1000;
 
@@ -143,9 +152,11 @@ export class RoomCore {
       tokens: {},
       createdAt: now,
       lastActiveAt: now,
-      lobby: { players: lobby.players, teamMode, teamSize: size, slots: layout.slots, names: Array.from({ length: lobby.players }, () => ''), timerMinutes: cleanTimerMinutes(lobby.timerMinutes) },
+      lobby: { players: lobby.players, teamMode, teamSize: size, slots: layout.slots, names: Array.from({ length: lobby.players }, () => ''), timerMinutes: cleanTimerMinutes(lobby.timerMinutes), targetPoints: cleanTargetPoints(lobby.targetPoints) },
       // A bet is for standard rooms only: Team Up rooms are free to play.
       ...(request.bet && !teamMode ? { bet: { stake: request.bet.stake, guestRoom: request.bet.guestRoom, stakes: {} } } : {}),
+      visibility: request.visibility === 'public' ? 'public' : 'private',
+      ...(request.visibility === 'public' ? {} : request.passcode ? { passcode: request.passcode } : {}),
     });
   }
 
@@ -403,6 +414,8 @@ export class RoomCore {
       passDevice: false,
       teamMode: lobby.teamMode,
       timerMinutes: lobby.timerMinutes ?? null,
+      targetPoints: lobby.targetPoints ?? null,
+      briefing: true,
     };
     // Each joined player's seat: the seat of their team (Team Up) or their own seat (standard).
     const seatOfTeam = new Map<number, number>();
@@ -619,6 +632,7 @@ export class RoomCore {
     const game = this.data.game;
     const limit = timeLimitMs(game.config);
     if (limit === null || !this.inGame() || game.paused || game.startedAt === undefined) return null;
+    if (game.readySeats && game.startsAt === undefined) return null;
     return game.startedAt + (game.pausedMs ?? 0) + limit;
   }
 
@@ -687,12 +701,73 @@ export class RoomCore {
     return { ok: true };
   }
 
+  visibility(): 'public' | 'private' {
+    return this.data.visibility ?? 'public';
+  }
+
+  /** The passcode of a private room, for the people already inside (never listed). */
+  passcode(): string | null {
+    return this.visibility() === 'private' ? this.data.passcode ?? null : null;
+  }
+
+  /** True when a person may come in: a public room, or the right passcode. */
+  passcodeOk(given: unknown): boolean {
+    if (this.visibility() !== 'private') return true;
+    return typeof given === 'string' && !!this.data.passcode && given.trim().toUpperCase() === this.data.passcode;
+  }
+
+  /** What the list of rooms shows about this room (never the passcode). */
+  listing(): RoomListing {
+    const lobby = this.data.lobby;
+    const started = lobby ? !!lobby.started : true;
+    const config = this.data.game.config;
+    const mode: RoomListing['mode'] = lobby?.teamMode ? 'team' : (started ? config.targetPoints : lobby?.targetPoints) ? 'target' : (started ? config.timerMinutes : lobby?.timerMinutes) ? 'timer' : 'standard';
+    const joined = lobby ? lobby.names.filter((n) => !!n).length : Object.keys(this.data.tokens).length;
+    const host = lobby ? lobby.names.find((n) => !!n) ?? '' : '';
+    return {
+      code: this.data.roomId,
+      visibility: this.visibility(),
+      started,
+      players: joined,
+      seats: lobby ? lobby.players : config.seats.length,
+      mode,
+      stake: this.data.bet ? this.data.bet.stake : null,
+      host,
+    };
+  }
+
+  /** The get-ready box is still open: someone has not tapped Ready, or the 3-2-1 has not finished. */
+  briefingOpen(now: number): boolean {
+    const g = this.data.game;
+    return !!g.readySeats && g.phase !== 'GAME_OVER' && (g.startsAt === undefined || now < g.startsAt);
+  }
+
+  /** When play begins after the 3-2-1 (null when there is no countdown running). */
+  startsAt(): number | null {
+    const g = this.data.game;
+    return g.readySeats && g.startsAt !== undefined ? g.startsAt : null;
+  }
+
+  /** A player who never taps Ready must not hold the table for ever: the room makes everyone ready. */
+  readyAll(): boolean {
+    const g = this.data.game;
+    if (!g.readySeats || g.startsAt !== undefined) return false;
+    let state = g;
+    for (const s of g.config.seats) {
+      const r = applyAction(state, { type: 'READY', seat: s.seat });
+      if (r.ok) state = r.state;
+    }
+    this.data.game = state;
+    return true;
+  }
+
   /** True when the server should play a bot turn now. */
   needsBotStep(connected?: readonly string[]): boolean {
     if (this.data.lobby && !this.data.lobby.started) return false;
     if (this.data.game.paused) return false;
     if (this.waitingFor().length > 0) return false;
     const game = this.data.game;
+    if (this.briefingOpen(Date.now())) return false;
     if (game.phase !== 'AWAIT_THROW' && game.phase !== 'AWAIT_MOVE') return false;
     return this.data.config.seats[game.currentSeat]?.kind === 'bot' || this.absentTurn(connected);
   }

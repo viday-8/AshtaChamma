@@ -5,8 +5,10 @@ import type { GameState } from './types';
  * starts and stops when the game is over. It is worked out from two times in the game itself, so
  * every player (and a bug report) sees the same time.
  */
-export function gameElapsedMs(state: Pick<GameState, 'startedAt' | 'finishedAt' | 'paused' | 'pausedMs'>, now: number): number {
+export function gameElapsedMs(state: Pick<GameState, 'startedAt' | 'finishedAt' | 'paused' | 'pausedMs'> & { readySeats?: number[]; startsAt?: number }, now: number): number {
   if (state.startedAt === undefined) return 0;
+  // The get-ready box is still open: the game has not begun, so its clock stands at 0.
+  if (state.readySeats && state.startsAt === undefined) return 0;
   // While paused the clock stands still at the moment of the pause; time already spent paused is left out.
   const end = state.finishedAt ? Date.parse(state.finishedAt) : state.paused ? state.paused.at : now;
   return Math.max(0, (Number.isFinite(end) ? end : now) - state.startedAt - (state.pausedMs ?? 0));

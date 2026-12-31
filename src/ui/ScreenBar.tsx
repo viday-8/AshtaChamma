@@ -36,7 +36,7 @@ export function ScreenBar({ onHome, dev, bottom }: { onHome: () => void; dev?: R
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          <MenuFace />
+          <MenuFace plain />
         </button>
         {open && (
           <nav className="home-menu" aria-label={t('More')}>

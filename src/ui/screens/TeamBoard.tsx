@@ -1,9 +1,10 @@
-import { useMemo, useState, type DragEvent } from 'react';
+import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { loadProfiles } from '../../persist/store';
 import { autoSplit, MAX_TEAM_PLAYERS, MAX_TEAM_SIZE, MIN_TEAM_PLAYERS, MIN_TEAM_SIZE, movePlayer, teamLayoutProblems, teamSetupProblems, type TeamLayout } from '../../game/teamLayout';
 import type { OnlineSetup } from '../../net/protocol';
 import { t } from '../../i18n';
-import { NO_TIMER, TimerPicker, timerOf, type TimerChoice } from '../TimerPicker';
+import { Ico } from '../Ico';
+import { DEFAULT_MODE, ModePicker, modeSetupOf, type ModeChoice } from '../ModePicker';
 
 export interface TeamChip {
   player: number;
@@ -104,6 +105,10 @@ interface RoomSetupProps {
   busy: boolean;
   /** Play online creates standard rooms; Team Up online creates team rooms. */
   mode: 'standard' | 'team';
+  /** More fields for the same screen (the bet), shown above the button. */
+  extra?: ReactNode;
+  /** The extra fields are not valid yet. */
+  blocked?: boolean;
 }
 
 function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
@@ -121,12 +126,15 @@ function Stepper({ label, value, min, max, onChange }: { label: string; value: n
  * Set up a room before creating it: standard or Team Up, and how many players. The teams are chosen
  * on the next screen (the board), where each player moves themselves.
  */
-export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps) {
+export function RoomSetup({ onContinue, busy, mode: lockedMode, extra, blocked = false }: RoomSetupProps) {
   const [mode, setMode] = useState<'standard' | 'team'>(lockedMode);
   const [players, setPlayers] = useState(2);
   const [teamSize, setTeamSize] = useState(2);
-  const [timer, setTimer] = useState<TimerChoice>(NO_TIMER);
-  const timerSet = timerOf(timer);
+  const [modeChoice, setModeChoice] = useState<ModeChoice>(DEFAULT_MODE);
+  // A room is private (needs its passcode) unless the host makes it public.
+  const [visibility, setVisibility] = useState<'private' | 'public'>('private');
+  // Team Up has the standard game only: no timer and no target.
+  const modeSet = mode === 'team' ? { timerMinutes: null, targetPoints: null, problem: null } : modeSetupOf(modeChoice);
   const problems = mode === 'team' ? teamSetupProblems(players, teamSize) : [];
 
   return (
@@ -159,15 +167,31 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode }: RoomSetupProps
           <Stepper label="Per team" value={teamSize} min={MIN_TEAM_SIZE} max={MAX_TEAM_SIZE} onChange={setTeamSize} />
         </div>
       </div>
-      <TimerPicker value={timer} onChange={setTimer} />
+      {mode === 'standard' && <ModePicker value={modeChoice} onChange={setModeChoice} />}
+      <div className="visibility-picker">
+        <div className="setup-label">{t('Who can join')}</div>
+        <div className="setup-modes" role="radiogroup" aria-label={t('Who can join')}>
+          <button type="button" role="radio" aria-checked={visibility === 'private'} className={`setup-mode${visibility === 'private' ? ' is-on' : ''}`} onClick={() => setVisibility('private')}>
+            <Ico name="lock" size={16} /> {t('Private')}
+            <small>{t('Needs a passcode')}</small>
+          </button>
+          <button type="button" role="radio" aria-checked={visibility === 'public'} className={`setup-mode${visibility === 'public' ? ' is-on' : ''}`} onClick={() => setVisibility('public')}>
+            <Ico name="globe" size={16} /> {t('Public')}
+            <small>{t('Anyone can join')}</small>
+          </button>
+        </div>
+      </div>
+      {extra}
 
       {problems.length > 0 && <p role="alert" className="online-error">{problems[0]}</p>}
 
       <button
         type="button"
         className="online-primary"
-        disabled={busy || problems.length > 0 || timerSet.problem !== null}
-        onClick={() => onContinue(mode === 'standard' ? { mode: 'standard', players: players as 2 | 3 | 4, ...(timerSet.minutes ? { timerMinutes: timerSet.minutes } : {}) } : { mode: 'team', players, teamSize, ...(timerSet.minutes ? { timerMinutes: timerSet.minutes } : {}) })}
+        disabled={busy || blocked || problems.length > 0 || modeSet.problem !== null}
+        onClick={() => onContinue(mode === 'standard'
+          ? { mode: 'standard', players: players as 2 | 3 | 4, visibility, ...(modeSet.timerMinutes ? { timerMinutes: modeSet.timerMinutes } : {}), ...(modeSet.targetPoints ? { targetPoints: modeSet.targetPoints } : {}) }
+          : { mode: 'team', players, teamSize, visibility })}
         aria-busy={busy}
       >
         {busy ? <><span className="btn-spinner" aria-hidden="true" />{t('Connecting…')}</> : t('Continue')}

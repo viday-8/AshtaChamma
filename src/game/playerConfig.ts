@@ -51,6 +51,10 @@ export interface SetupRequest {
   teamMode: boolean;
   /** Optional timer in minutes (20 or more); missing or null means no timer. */
   timerMinutes?: number | null;
+  /** The first player to reach this many game points wins (a target game). */
+  targetPoints?: number | null;
+  /** Open the game with the mentor's get-ready box. */
+  briefing?: boolean;
 }
 
 export function botCountFor(totalSeats: number, humanCount: number): number {

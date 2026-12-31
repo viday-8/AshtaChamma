@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, waitFor, render, screen } from '@testing-library/react';
 import App from './App';
 import { saveSession } from './admin/session';
 import { ErrorBoundary } from './ui/ErrorBoundary';
@@ -22,7 +22,9 @@ describe('Screens from home to a game', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pass and play' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
 
-    // The game starts once the chalk has finished drawing (about 1.5 seconds after Start).
+    // The mentor's box opens first: the player taps Ready, then 3-2-1 and the game starts.
+    fireEvent.click(await screen.findByRole('button', { name: 'Ready' }, { timeout: 8000 }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: 10000 });
     expect(await screen.findByRole('button', { name: 'Throw' }, { timeout: 8000 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Throw' }));
     // The numbers show once the seeds have settled (about 2.4 seconds).

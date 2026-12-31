@@ -51,6 +51,8 @@ interface GameOverScreenProps {
   /** Daily challenges this game just completed (with the coins they paid). */
   dailyDone?: { id: string; title: string; coins: number }[];
   guestHint?: boolean;
+  /** The mode played, for the card and the share picture ("Timer · 30 min"). Missing for the standard game. */
+  modeLabel?: string;
   onSignIn?: () => void;
   onNewGame: () => void;
   onHome: () => void;
@@ -80,11 +82,11 @@ function Crown({ place }: { place: number }) {
  * The end of the game: the places, with a crown and number for each seat, shown one by one like a
  * podium. Pure CSS animation. Reduced motion shows the final places straight away.
  */
-export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guestHint, onSignIn, onRematch, rematch, onNewGame, onHome }: GameOverScreenProps) {
+export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guestHint, modeLabel, onSignIn, onRematch, rematch, onNewGame, onHome }: GameOverScreenProps) {
   const winner = placings[0];
   const [shareNote, setShareNote] = useState<string | null>(null);
   const share = async () => {
-    const result = await shareResult(buildShareLines(placings, awards, { quip: quips?.share, roast: quips?.last ?? undefined }));
+    const result = await shareResult(buildShareLines(placings, awards, { quip: quips?.share, roast: quips?.last ?? undefined, ...(modeLabel ? { mode: modeLabel } : {}) }));
     setShareNote(result === 'saved' ? t('Picture saved') : result === 'shared' ? t('Shared') : null);
     if (result !== 'failed') setTimeout(() => setShareNote(null), 2500);
   };
@@ -120,7 +122,8 @@ export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guest
 
       <div className="overlay-card podium-card">
         <div className="podium-trophy" aria-hidden="true">🏆</div>
-        <p className="podium-kicker">{placings.some((p) => p.points !== undefined) ? t('Time is up! The most points wins…') : t('And the seeds go to…')}</p>
+        {modeLabel && <p className="podium-mode">{modeLabel}</p>}
+        <p className="podium-kicker">{t('And the seeds go to…')}</p>
         <h2 id="over-title" className="podium-title" style={{ '--win': winner?.color } as CSSProperties}>
           {winner ? t('{name} wins!', { name: winner.name }) : t('Game over')}
         </h2>
@@ -152,8 +155,8 @@ export function GameOverScreen({ placings, awards, quips, myXp, dailyDone, guest
                 <span className="podium-name">
                   {p.name}
                   {isLast && <small> · {t('last')}</small>}
-                  {p.points !== undefined && <small className="podium-points"> · ⭐ {p.points.toLocaleString()} {t('pts')}</small>}
                 </span>
+                {p.points !== undefined && <span className="podium-score"><b>{p.points.toLocaleString()}</b><small>{t('points')}</small></span>}
                 {(p.xp || p.coins) ? (
                   <span className="podium-gain">
                     {p.xp ? <span className="podium-xp" style={{ '--xd': `${0.9 + i * 0.28}s` } as CSSProperties}>+{p.xp} XP</span> : null}

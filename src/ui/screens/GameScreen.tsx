@@ -29,6 +29,7 @@ import { useWakeLock } from '../wakeLock';
 import { getSession } from '../../admin/session';
 import { OnlineChat } from '../OnlineChat';
 import { SeatPicture } from '../SeatPicture';
+import { StartBriefing, modeBlurb } from '../StartBriefing';
 import { KillFx, killWord } from '../KillFx';
 import { NameCrown, PotBadge } from '../Coins';
 import { refreshCoins } from '../../account/coins';
@@ -49,7 +50,7 @@ import { getCatalog, loadCatalog, useCatalog } from '../../catalog/catalogStore'
 import { GameOverScreen } from '../GameOverScreen';
 import { easedStepMs } from '../stepEase';
 import { gameXp, withBoost, xpEvents } from '../../game/xp';
-import { isTimed, pointEvents, pointsOf, seatTimeMs, timeLimitMs } from '../../game/points';
+import { isScored, isTimed, pointEvents, pointsOf, rankByPoints, seatTimeMs, timeLimitMs } from '../../game/points';
 import { loadBroadcast, useBroadcast } from '../../net/broadcast';
 import { loadXpBoost, useXpBoost } from '../../net/xpBoost';
 import { quipsFor } from '../../game/quips';
@@ -232,11 +233,13 @@ function finishedBySeat(state: GameState, seat: number): number {
   return state.coins.filter((c) => c.seat === seat && c.state === 'FINISHED').length;
 }
 
-export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings, inviteLink, onHome, onNewGame, onRematch, leaving = false, devItems, apiBase, presencePlayers, onSignIn, spectating = false }: GameScreenProps) {
+export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings, inviteLink: baseInviteLink, onHome, onNewGame, onRematch, leaving = false, devItems, apiBase, presencePlayers, onSignIn, spectating = false }: GameScreenProps) {
   useCatalog();
   const siteTheme = useSiteTheme();
   const cornerLayout = useCornerLayout();
   const [update, setUpdate] = useState<RoomUpdate | null>(null);
+  // A private room's link carries its passcode too.
+  const inviteLink = baseInviteLink && update?.passcode ? `${baseInviteLink}&pass=${update.passcode}` : baseInviteLink;
   /** The username whose profile card is open (online: tap an opponent's name). */
   const [cardOf, setCardOf] = useState<{ username: string; rect: DOMRect } | null>(null);
   // A bet game has paid its prizes: read the new balance.
@@ -490,7 +493,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     prevShown.current = state;
     if (!state || !prev || prev === state) return;
     // A timed game shows game points for every player instead of XP (XP comes at the end).
-    if (isTimed(state)) {
+    if (isScored(state)) {
       const gained = pointEvents(prev, state).map((e) => ({ id: (xpPopId.current += 1), seat: e.seat, xp: e.points, pts: true }));
       if (gained.length === 0) return;
       setXpPops((list) => [...list, ...gained]);
@@ -644,9 +647,16 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
     return () => clearTimeout(t);
   }, [anim]);
 
+  const [beat, setBeat] = useState(0);
   // Bots (local games only). Online games are driven by the server.
   useEffect(() => {
     if (mode !== 'local' || !state || anim || kill || holding || state.paused) return;
+    // The get-ready box is open: the bots wait for the 3-2-1 to end.
+    if (state.readySeats && (state.startsAt === undefined || Date.now() < state.startsAt)) {
+      if (state.startsAt === undefined) return;
+      const wake = setTimeout(() => setBeat((b) => b + 1), state.startsAt - Date.now() + 40);
+      return () => clearTimeout(wake);
+    }
     if (state.phase !== 'AWAIT_THROW' && state.phase !== 'AWAIT_MOVE') return;
     const seat = state.config.seats[state.currentSeat];
     if (!seat || seat.kind !== 'bot') return;
@@ -659,7 +669,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       }
     }, settings.botDelayMs);
     return () => clearTimeout(t);
-  }, [state, anim, kill, holding, mode, transport, settings.botDelayMs]);
+  }, [state, anim, kill, holding, mode, transport, settings.botDelayMs, beat]);
 
   // The turn switches instantly. Any pass-device state (only possible in an old save) is
   // cleared straight away, with no dialog.
@@ -978,6 +988,18 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   // ends it by itself on the server, so this is only a backup, a few seconds later.
   const timeLimit = liveState ? timeLimitMs(liveState.config) : null;
   const timeUpSent = useRef(-1);
+  // In the last minute of a timed game the crown goes to whoever leads on points right now, and moves when the lead changes.
+  const [lastMinute, setLastMinute] = useState(false);
+  useEffect(() => {
+    const st = liveState;
+    if (!st || !isTimed(st) || st.phase === 'GAME_OVER') { setLastMinute(false); return; }
+    const limit = timeLimitMs(st.config) ?? 0;
+    const tick = () => setLastMinute(limit - gameElapsedMs(st, Date.now() + clockOffset.current) <= 60_000 && !!st.startsAt === !!st.readySeats);
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveState?.version, liveState?.phase, liveState?.paused]);
   useEffect(() => {
     if (!liveState || timeLimit === null || liveState.phase === 'GAME_OVER' || spectating) return;
     const id = window.setInterval(() => {
@@ -1207,7 +1229,11 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
   }
 
   const current = state.config.seats[state.currentSeat];
-  const timedGame = isTimed(state);
+  const timedGame = isScored(state);
+  const timedClock = isTimed(state);
+  const crownSeat = state.placings?.[0] ?? (lastMinute ? rankByPoints(state)[0] : undefined);
+  // A guest sees a Sign in button by their own name (online: their seat; pass and play: the first player).
+  const guestSignInSeat = getSession() || spectating ? null : mode === 'online' ? mySeat : state.config.seats.find((s) => s.kind === 'human')?.seat ?? null;
   const flyStar = (seat: number) => {
     window.setTimeout(() => {
       const from = document.querySelector<HTMLElement>('.chat-dock')?.getBoundingClientRect();
@@ -1445,7 +1471,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
             {timedGame ? (
               <span className="xp-mine pts-chip" title={t('Game points and time used')}>
                 <b key={pointsOf(state, cfg.seat)}>{pointsOf(state, cfg.seat)}</b>
-                <SeatClock state={state} seat={cfg.seat} offset={clockOffset} />
+                {timedClock && <SeatClock state={state} seat={cfg.seat} offset={clockOffset} />}
               </span>
             ) : xpMe !== null && cfg.seat === xpMe && xpSeats.has(cfg.seat) && (
               <span className="xp-mine" title={t('XP earned in this game')}>{myGain} XP</span>
@@ -1458,7 +1484,8 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
                 {profileUser ? (
                   <button type="button" className="name-link" onClick={(e) => { e.stopPropagation(); setCardOf({ username: profileUser, rect: e.currentTarget.getBoundingClientRect() }); }} aria-label={t('Show profile of {who}', { who: cfg.name })}>{cfg.name}</button>
                 ) : cfg.name}
-                {state.placings?.[0] === cfg.seat && <NameCrown />}
+                {crownSeat === cfg.seat && <NameCrown />}
+                {guestSignInSeat === cfg.seat && onSignIn && <button type="button" className="seat-signin" onClick={(e) => { e.stopPropagation(); onSignIn(); }}>{t('Sign in')}</button>}
                 <small>{cfg.kind === 'bot' ? ` · ${t('bot')}` : mode === 'online' && cfg.seat === mySeat ? ` · ${t('you')}` : ''}</small>
                 {siteTheme === 'doomsday' && <small className="hero-tag" title={heroOf(cfg.seat).power}> · {heroOf(cfg.seat).mark} {heroOf(cfg.seat).name}</small>}
                 {reconnecting && <small className="off-tag"> · {t('reconnecting')}…</small>}
@@ -1849,6 +1876,18 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
       {rulesFocus !== null && rulesFocus > 0 && !rulesAll && <RulePopup n={rulesFocus} onClose={() => setRulesFocus(null)} onAll={() => setRulesAll(true)} />}
       {rulesFocus !== null && (rulesFocus === 0 || rulesAll) && <RulesSheet focus={rulesFocus || null} onClose={() => { setRulesAll(false); setRulesFocus(null); }} />}
 
+      {state.readySeats && (
+        <StartBriefing
+          state={state}
+          mode={mode === 'online' ? 'online' : 'local'}
+          mySeat={mySeat}
+          spectating={spectating}
+          offset={clockOffset}
+          guest={!getSession() && !spectating}
+          onSignIn={onSignIn}
+          onReady={(seat) => transport.sendMove({ type: 'READY', seat }, liveStateRef.current?.version ?? state.version)}
+        />
+      )}
       {mode === 'online' ? <OnlineChat transport={transport} systemNotes={systemNotes} spectator={spectating} /> : <OnlineChat transport={transport} systemNotes={systemNotes} systemOnly />}
       {editingLayout ? <LayoutEditor onDone={() => { setEditingLayout(false); setLayoutVersion((v) => v + 1); }} /> : <LayoutStyle key={layoutVersion} />}
 
@@ -1899,6 +1938,7 @@ export function GameScreen({ transport, mode, mySeat, myPlayer = null, settings,
           quips={quipsFor(state)}
           myXp={myXpResult}
           dailyDone={dailyDone}
+          modeLabel={modeBlurb(state.config).title}
           guestHint={!myAccount && (mode === 'online' ? mySeat !== null : humanSeats.length === 1 && state.config.seats.length > 1)}
           onSignIn={onSignIn}
           onRematch={

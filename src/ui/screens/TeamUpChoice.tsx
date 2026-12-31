@@ -21,7 +21,7 @@ export function TeamUpChoice({ onBack, onPassAndPlay, onOnline }: { onBack: () =
           </button>
           <button type="button" className="online-choice" onClick={onOnline}>
                 <span className="online-choice-icon"><Ico name="share" size={20} /></span>
-                <span className="online-choice-text"><span className="online-choice-title">{t('Play online')}</span>
+                <span className="online-choice-text"><span className="online-choice-title">{t('Play with friends')}</span>
             <span className="online-choice-sub">{t('Create a team room and share it')}</span></span>
           </button>
         </div>

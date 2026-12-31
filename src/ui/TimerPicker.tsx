@@ -23,15 +23,15 @@ export function timerOf(choice: TimerChoice): { minutes: number | null; problem:
  * The optional game timer, shown while setting up a game. "No timer" is the default. With a timer, the game ends when time
  * is up and the player with the most game points wins.
  */
-export function TimerPicker({ value, onChange, compact = false }: { value: TimerChoice; onChange: (next: TimerChoice) => void; compact?: boolean }) {
+export function TimerPicker({ value, onChange, compact = false, allowNone = true, label }: { value: TimerChoice; onChange: (next: TimerChoice) => void; compact?: boolean; /** False in Timer mode: a time is required. */ allowNone?: boolean; label?: string }) {
   const { problem } = timerOf(value);
   const choose = (preset: TimerChoice['preset']) => onChange({ preset, text: preset === 'custom' ? value.text : '' });
   const on = (p: TimerChoice['preset']) => value.preset === p;
   return (
     <div className={`timer-picker${compact ? ' is-compact' : ''}`} role="group" aria-label={t('Game timer (optional)')}>
-      <span className="timer-label">⏱ {t('Timer')} <small>({t('optional')})</small></span>
+      <span className="timer-label">⏱ {label ?? t('Timer')}</span>
       <div className="timer-options">
-        <button type="button" className={`theme-chip${on(null) ? ' is-on' : ''}`} aria-pressed={on(null)} onClick={() => choose(null)}>{t('No timer')}</button>
+        {allowNone && <button type="button" className={`theme-chip${on(null) ? ' is-on' : ''}`} aria-pressed={on(null)} onClick={() => choose(null)}>{t('No limit')}</button>}
         {TIMER_PRESETS.map((m) => (
           <button key={m} type="button" className={`theme-chip${on(m) ? ' is-on' : ''}`} aria-pressed={on(m)} onClick={() => choose(m)}>{t('{n} min', { n: m })}</button>
         ))}

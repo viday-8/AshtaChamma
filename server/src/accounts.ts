@@ -481,6 +481,9 @@ class SqlAccounts implements AccountStore {
  * One Durable Object keeps every account and its game history. The Worker checks who is asking
  * (from the signed token) before it calls this, so the object only ever acts on the asker's own id.
  */
+/** A room that has not reported for this long is no longer listed. */
+export const ROOM_LIST_TTL_MS = 6 * 60_000;
+
 export class Accounts {
   private store: AccountStore;
   private coins: CoinStore;
@@ -500,6 +503,7 @@ export class Accounts {
   constructor(ctx: DurableObjectState) {
     this.sql = ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS last_seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS room_list (code TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT NULL)');
     this.store = new SqlAccounts(ctx.storage.sql);
     this.coins = new SqlCoins(ctx.storage.sql);
     this.friends = new SqlFriends(ctx.storage.sql);
@@ -604,7 +608,7 @@ export class Accounts {
       }
       if (op === 'f:invite') {
         // Ask friends who are online to join a room. Friends only, never across a block, and only those in the game now.
-        const roomId = typeof body?.roomId === 'string' && /^[A-Z2-9]{6}$/.test(body.roomId) ? body.roomId : null;
+        const roomId = typeof body?.roomId === 'string' && /^[A-Z2-9]{6}(:[A-Z2-9]{6})?$/.test(body.roomId) ? body.roomId : null;
         const names = Array.isArray(body?.usernames) ? (body.usernames as unknown[]).slice(0, 8) : [];
         if (!roomId || names.length === 0) return Response.json({ ok: false, error: 'Choose a friend to invite.' }, { status: 400 });
         let sent = 0;
@@ -646,6 +650,20 @@ export class Accounts {
     if (op === 'credentials') {
       const found = credentialsFor(this.store, body?.username);
       return found ? Response.json(found) : Response.json({ error: 'No such account.' }, { status: 404 });
+    }
+    // The list of rooms people can join (rooms report here when they change; a room not heard from for a while drops off).
+    if (op === 'roomUpsert' && typeof body?.code === 'string' && body.listing && typeof body.listing === 'object') {
+      this.sql.exec('INSERT OR REPLACE INTO room_list (code, body, at) VALUES (?, ?, ?)', body.code, JSON.stringify(body.listing), now);
+      return Response.json({ ok: true });
+    }
+    if (op === 'roomRemove' && typeof body?.code === 'string') {
+      this.sql.exec('DELETE FROM room_list WHERE code = ?', body.code);
+      return Response.json({ ok: true });
+    }
+    if (op === 'roomList') {
+      this.sql.exec('DELETE FROM room_list WHERE at < ?', now - ROOM_LIST_TTL_MS);
+      const rooms = this.sql.exec('SELECT body FROM room_list ORDER BY at DESC LIMIT 100').toArray().map((r) => JSON.parse(String(r.body)));
+      return Response.json({ rooms });
     }
     if (op === 'boost') return Response.json(boostAt(this.boostStore.until(), now));
     if (op === 'setBoost') {

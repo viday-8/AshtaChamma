@@ -10,19 +10,48 @@ export const MAX_TIMER_MINUTES = 480;
 /** The choices offered as buttons (a player can also type any number of minutes from 20 up). */
 export const TIMER_PRESETS = [20, 30, 45, 60];
 
-/** What earns game points. A coin that reaches the centre is worth the most, then a kill. */
+/**
+ * What earns game points in a timed or target game. Getting coins out and home is worth the most, and a kill is worth more the
+ * further the killed coin had travelled (so killing a coin about to go home hurts).
+ */
 export const POINT_RULES = {
   /** For every step a coin moves along the track. */
   step: 1,
-  /** For killing a coin. */
-  kill: 20,
+  /** For bringing a coin out of home onto the board. */
+  draw: 10,
+  /** For a kill: this much, plus one for every step the killed coin had travelled. */
+  kill: 25,
+  /** For bringing a coin into the pivot (the safe lane to the centre). */
+  pivot: 15,
   /** For bringing a coin to the centre. */
-  centre: 50,
-  /** For every coin drawn out of home onto the board. */
-  draw: 5,
+  centre: 100,
   /** For a power throw (a number that gives another throw). */
-  power: 2,
+  power: 3,
 };
+
+/** The points for a kill, given how far the killed coin had gone along its path (-1 or 0 at home). */
+export const killPoints = (victimIndex: number): number => POINT_RULES.kill + Math.max(0, victimIndex);
+
+export const MIN_TARGET_POINTS = 50;
+export const MAX_TARGET_POINTS = 5000;
+export const TARGET_PRESETS = [100, 200, 300, 500];
+
+/** A typed or chosen target, made safe: a whole number from 50 to 5000, or null for no target. */
+export function cleanTargetPoints(raw: unknown): number | null {
+  const n = typeof raw === 'string' ? Number(raw.trim()) : typeof raw === 'number' ? raw : NaN;
+  if (!Number.isFinite(n)) return null;
+  const whole = Math.floor(n);
+  return whole >= MIN_TARGET_POINTS ? Math.min(MAX_TARGET_POINTS, whole) : null;
+}
+
+export const targetOf = (config: Pick<GameConfig, 'targetPoints'>): number | null => cleanTargetPoints(config.targetPoints);
+
+/** A game that keeps game points: a timed game or a target game. */
+export const isScored = (state: Pick<GameState, 'config'>): boolean => isTimed(state) || targetOf(state.config) !== null;
+
+/** Which of the three modes a game is in (a target game may also have a time limit). */
+export const modeOf = (config: GameConfig): 'standard' | 'timer' | 'target' =>
+  targetOf(config) !== null ? 'target' : timeLimitMs(config) !== null ? 'timer' : 'standard';
 
 /** A typed or chosen timer, made safe: a whole number of minutes from 20 to 480, or null for no timer. */
 export function cleanTimerMinutes(raw: unknown): number | null {

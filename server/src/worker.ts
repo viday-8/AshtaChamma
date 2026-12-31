@@ -74,24 +74,32 @@ function newRoomCode(): string {
   return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 }
 
+/** A private room's passcode: 6 characters, easy to read out loud. */
+function newPasscode(): string {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+}
+
 /**
  * Reads the room the player set up. Standard: 2 to 4 players, all human. Team Up: 2 to 8 players
  * in a team layout (the layout is checked again in RoomCore).
  */
-import { cleanTimerMinutes } from '../../src/game/points';
+import { cleanTargetPoints, cleanTimerMinutes } from '../../src/game/points';
 function parseOnline(body: unknown): RoomCreateRequest | null {
   if (!body || typeof body !== 'object') return null;
   const b = body as Record<string, unknown>;
+  const visibility = b.visibility === 'public' ? 'public' : 'private';
   if (b.mode === 'standard') {
     const players = Number(b.players);
     if (![2, 3, 4].includes(players)) return null;
-    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, roomId: '', lobby: { players, teamSize: 1, teamMode: false, timerMinutes: cleanTimerMinutes(b.timerMinutes) } };
+    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, visibility, roomId: '', lobby: { players, teamSize: 1, teamMode: false, timerMinutes: cleanTimerMinutes(b.timerMinutes), targetPoints: cleanTargetPoints(b.targetPoints) } };
   }
   if (b.mode === 'team') {
     const players = Number(b.players);
     const teamSize = Number(b.teamSize);
     if (!Number.isInteger(players) || !Number.isInteger(teamSize)) return null;
-    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, roomId: '', lobby: { players, teamSize, teamMode: true, timerMinutes: cleanTimerMinutes(b.timerMinutes) } };
+    return { totalSeats: 2, humanCount: 2, names: [], botLevel: 'mixed', teamMode: false, visibility, roomId: '', lobby: { players, teamSize, teamMode: true, timerMinutes: cleanTimerMinutes(b.timerMinutes), targetPoints: cleanTargetPoints(b.targetPoints) } };
   }
   return null;
 }
@@ -576,6 +584,12 @@ export default {
       return json(await res.json().catch(() => ({})), res.status);
     }
 
+    // The rooms people can join: public and private (a private one needs its passcode to enter). Never carries a passcode.
+    if (url.pathname === '/api/rooms' && request.method === 'GET') {
+      const res = await env.ACCOUNTS.get(env.ACCOUNTS.idFromName('global')).fetch('https://accounts/rpc', { method: 'POST', body: JSON.stringify({ op: 'roomList' }) });
+      return json(await res.json().catch(() => ({ rooms: [] })), 200);
+    }
+
     if (url.pathname === '/api/rooms' && request.method === 'POST') {
       let body: unknown;
       try {
@@ -600,7 +614,8 @@ export default {
       }
       const roomId = newRoomCode();
       const stub = env.GAME_ROOM.get(env.GAME_ROOM.idFromName(roomId));
-      const create: RoomCreateRequest = { ...setup, roomId, ...(bet ? { bet } : {}) };
+      const passcode = setup.visibility === 'public' ? undefined : newPasscode();
+      const create: RoomCreateRequest = { ...setup, roomId, ...(bet ? { bet } : {}), ...(passcode ? { passcode } : {}) };
       let res: Response;
       try {
         res = await stub.fetch('https://room/create', {
@@ -617,7 +632,7 @@ export default {
         const detail = (await res.json().catch(() => null)) as { error?: string } | null;
         return json({ error: detail?.error ?? 'Could not create the room.' }, res.status);
       }
-      const out: CreateRoomResponse = { roomId };
+      const out: CreateRoomResponse = { roomId, ...(passcode ? { passcode } : {}) };
       return json(out, 201);
     }
 

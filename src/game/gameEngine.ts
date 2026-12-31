@@ -1,6 +1,6 @@
 import { RULE_OF } from './rules';
 import { gameElapsedMs } from './gameClock';
-import { POINT_RULES, isTimed, pointsOf, rankByPoints, timeLimitMs } from './points';
+import { POINT_RULES, isTimed, killPoints, pointsOf, rankByPoints, targetOf, timeLimitMs } from './points';
 import { grantsExtraTurn } from './entryEngine';
 import { legalMovesFor, legalOptions, computeMove, drawMove, mustDraw, pivotEntryCounts } from './movementEngine';
 import { isThrowValue, scoreSeeds, SEED_COUNT, isValidSeedResult, throwKind } from './seedEngine';
@@ -61,6 +61,7 @@ export function createGame(config: GameConfig): GameState {
     pivotEntries: config.seats.map(() => 0),
     stats: emptyStats(config.seats.length),
     startedAt: Date.now(),
+    ...(config.briefing ? { readySeats: config.seats.filter((s) => s.kind === 'bot').map((s) => s.seat) } : {}),
     finishedAt: null,
     winner: null,
     placings: [],
@@ -95,6 +96,9 @@ function bump(state: GameState, field: keyof GameStats, seat: number): GameState
 }
 
 /** Adds game points to a seat (they only ever go up). */
+/** The 3-2-1 before a game starts, after everyone has tapped Ready. */
+export const COUNTDOWN_MS = 3200;
+
 function addPoints(state: GameState, seat: number, points: number): GameState {
   if (points <= 0) return state;
   const base = state.points ?? state.config.seats.map(() => 0);
@@ -462,7 +466,7 @@ function performTrackMove(state: GameState, move: Move): GameState {
   let next: GameState = { ...state, coins, captures, pivotEntries };
   if (enters) next = awardFirst(next, 'first-pivot', mover.seat);
   if (move.finishes) next = awardFirst(next, 'first-centre', mover.seat);
-  next = addPoints(next, mover.seat, Math.max(0, move.value ?? move.to - move.from) * POINT_RULES.step + (captured ? POINT_RULES.kill : 0) + (move.finishes ? POINT_RULES.centre : 0));
+  next = addPoints(next, mover.seat, Math.max(0, move.value ?? move.to - move.from) * POINT_RULES.step + (captured ? killPoints(captured.pathIndex) : 0) + (enters ? POINT_RULES.pivot : 0) + (move.finishes ? POINT_RULES.centre : 0));
 
   if (captured) {
     const victim = seatOf(next, captured.seat);
@@ -501,7 +505,7 @@ function performDraw(state: GameState, plan: Move): GameState {
   let next: GameState = { ...state, coins, captures, pivotEntries };
   if (draws.length > 0) next = awardFirst(next, 'first-draw', mover.seat);
   if (enters) next = awardFirst(next, 'first-pivot', mover.seat);
-  next = addPoints(next, mover.seat, draws.length * POINT_RULES.draw + (captured ? POINT_RULES.kill : 0));
+  next = addPoints(next, mover.seat, draws.length * POINT_RULES.draw + (captured ? killPoints(captured.pathIndex) : 0) + (enters ? POINT_RULES.pivot : 0));
   next = addLog(next, `${mover.name} drew ${draws.length} coin(s) to the home place.`, mover.seat, RULE_OF.comeOut);
   if (captured) {
     const victim = seatOf(next, captured.seat);
@@ -572,19 +576,45 @@ function chargeTime(state: GameState, now: number): GameState {
 }
 
 export function applyAction(state: GameState, action: GameAction): ApplyResult {
-  if (!isTimed(state)) return applyActionNow(state, action);
   const now = Date.now();
-  const result = applyActionNow(chargeTime(state, now), action);
+  // The get-ready box: nothing but Ready is accepted until everyone is ready and the 3-2-1 has run.
+  if (state.readySeats && action.type !== 'READY' && state.phase !== 'GAME_OVER' && (state.startsAt === undefined || now < state.startsAt)) {
+    return fail('Waiting for everyone to get ready.');
+  }
+  const timed = isTimed(state);
+  const result = applyActionNow(timed ? chargeTime(state, now) : state, action);
   if (!result.ok) return result;
+  let next = result.state;
   // The turn clock runs from this move, unless the game is paused or over.
-  const next = result.state;
-  return ok({ ...next, turnSince: next.paused || next.phase === 'GAME_OVER' ? undefined : now });
+  if (timed) next = { ...next, turnSince: next.paused || next.phase === 'GAME_OVER' ? undefined : now };
+  return { ok: true, state: reachTarget(next, state) };
+}
+
+/** A target game: the first player to reach the target points wins at once (the others are placed by their points). */
+function reachTarget(next: GameState, before: GameState): GameState {
+  const target = targetOf(next.config);
+  if (target === null || next.phase === 'GAME_OVER') return next;
+  const winner = next.config.seats.map((s) => s.seat).find((s) => pointsOf(next, s) >= target && pointsOf(before, s) < target);
+  if (winner === undefined) return next;
+  const placings = rankByPoints({ ...next, placings: [winner] });
+  const named = addLog({ ...next, placings }, `${seatOf(next, winner).name} reached ${target} points and wins!`, winner, RULE_OF.win);
+  return { ...named, phase: 'GAME_OVER', winner, passTo: null, rolling: false, finishedAt: new Date().toISOString() };
 }
 
 function applyActionNow(state: GameState, action: GameAction): ApplyResult {
   if (state.phase === 'GAME_OVER') return fail('The game is over.');
   if (!seatExists(state, action.seat)) return fail('Unknown seat.');
   switch (action.type) {
+    case 'READY': {
+      if (!state.readySeats) return fail('There is nothing to get ready for.');
+      if (state.startsAt !== undefined) return fail('The game is starting.');
+      if (state.readySeats.includes(action.seat)) return ok(state);
+      const readySeats = [...state.readySeats, action.seat];
+      if (readySeats.length < state.config.seats.length) return ok({ ...state, readySeats });
+      // Everyone is ready: 3-2-1, and the game clock starts when it ends.
+      const startsAt = Date.now() + COUNTDOWN_MS;
+      return ok({ ...state, readySeats, startsAt, startedAt: startsAt, turnSince: startsAt });
+    }
     case 'PAUSE': {
       if (state.paused) return fail('The game is already paused.');
       return ok({ ...state, paused: { by: seatOf(state, action.seat).name, at: Date.now() } });
