@@ -14513,3 +14513,17 @@ html { scroll-behavior: auto; }
 .room-row-main { gap: 0.2rem; }
 .passcode-field { gap: 0.5rem; }
 
+
+/* Room screens: the card starts below the fixed top bar (home, friends, coins, menu) and scrolls inside its own space */
+.online { padding: 72px 16px 16px; }
+@media (max-height: 600px) { .online { padding-block: 64px 8px; } }
+
+/* Home: the menu button sits in the bottom row on phones and tablets (below 900px); the wide bar keeps Board and About */
+.compact-only { display: none; }
+@media (max-width: 899px) {
+  .compact-only { display: block; }
+  .wide-only { display: none !important; }
+}
+.home-choices .home-menu-wrap { position: relative; }
+.home-choices .home-menu { top: auto; bottom: calc(100% + 8px); right: 0; }
+.home-choices .choice .burger-lines { color: currentColor; }

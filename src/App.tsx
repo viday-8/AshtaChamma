@@ -4,12 +4,9 @@ import { GameScreen } from './ui/screens/GameScreen';
 import { SetupScreen } from './ui/screens/SetupScreen';
 import { guestName } from './account/guest';
 import { OnlineEntry, OnlineLobby, PENDING_ROOM } from './ui/screens/OnlineScreen';
-import { LocalTeamSetup } from './ui/screens/TeamBoard';
-import type { TeamLayout } from './game/teamLayout';
 import { BoardPreviewScreen, HistoryScreen, HomeScreen, RulesScreen, SettingsPopup, SettingsScreen } from './ui/screens/InfoScreens';
 import { HowToPlayGuide } from './ui/screens/HowToPlayGuide';
 import { PracticeScreen } from './ui/screens/PracticeScreen';
-import { TeamUpChoice } from './ui/screens/TeamUpChoice';
 import { AboutScreen } from './ui/screens/AboutScreen';
 import { createGame } from './game/gameEngine';
 import type { GameConfig } from './game/types';
@@ -47,7 +44,6 @@ import { setReportContext } from './diagnostics/report';
 import { ScreenBar } from './ui/ScreenBar';
 import { GAME_EXIT_MS, navKind, withViewTransition } from './ui/viewTransition';
 import { tError } from './i18n/logText';
-import { Ico } from './ui/Ico';
 
 /** Where the room server runs. Dev defaults to the local Worker; production can set VITE_API_URL. */
 const WS_BASE: string = API_BASE
@@ -301,19 +297,6 @@ export default function App() {
       rememberNames(req.names);
       // The setup board grows into the game board inside a view transition.
       navigate({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start the game.');
-    }
-  };
-
-  /** Team Up on one device: each team is a seat, and the device passes between the teams. */
-  const startLocalTeam = async (layout: TeamLayout, names: string[]) => {
-    setError(null);
-    try {
-      rememberNames(names.filter((n, i) => n !== `Player ${i + 1}`));
-      const transport = new LocalGameTransport({ allowTestThrows: testMode });
-      await transport.createTeamGame(layout, testMode, names, true);
-      navigate({ name: 'game', transport, mode: 'local', mySeat: null, inviteLink: null, presencePlayers: layout.slots.flat().length });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not start the game.');
     }
@@ -627,7 +610,6 @@ export default function App() {
           onContinue={continueLocal}
           onOnline={() => navigate({ name: 'online' })}
           onSignIn={() => navigate({ name: 'login' })}
-          onTeamUp={() => navigate({ name: 'teamchoice' })}
           onPreview={() => navigate({ name: 'preview' })}
           onHistory={() => navigate({ name: 'history' })}
           onRules={() => navigate({ name: 'rules' })}
@@ -650,29 +632,6 @@ export default function App() {
           />
         </>
       );
-    case 'teamup':
-      return (
-        <>
-          <main className="online">
-            <section className="online-card online-card-wide" aria-labelledby="team-local-title">
-              <button type="button" className="online-back" onClick={() => navigate({ name: 'teamchoice' })} aria-label={t('Back')}>
-                <Ico name="back" size={18} />
-              </button>
-              <h1 id="team-local-title">{t('Team Up on one device')}</h1>
-              {error && <p role="alert" className="online-error">{tError(error)}</p>}
-              <LocalTeamSetup onStart={startLocalTeam} busy={busy} />
-            </section>
-          </main>
-        </>
-      );
-    case 'teamchoice':
-      return (
-        <TeamUpChoice
-          onBack={home}
-          onPassAndPlay={() => navigate({ name: 'teamup' })}
-          onOnline={() => navigate({ name: 'teamonline' })}
-        />
-      );
     case 'online':
       return (
         <OnlineEntry
@@ -689,6 +648,9 @@ export default function App() {
           busy={busy}
         />
       );
+    // Team Up is played online only (the old pass-and-play and choice addresses land here too).
+    case 'teamup':
+    case 'teamchoice':
     case 'teamonline':
       return (
         <OnlineEntry
@@ -700,7 +662,7 @@ export default function App() {
           onCreate={createOnline}
           onJoin={joinOnline}
           onWatch={watchOnline}
-          onBack={() => navigate({ name: 'teamchoice' })}
+          onBack={home}
           error={error}
           busy={busy}
         />

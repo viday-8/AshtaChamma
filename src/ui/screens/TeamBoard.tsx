@@ -194,7 +194,7 @@ export function RoomSetup({ onContinue, busy, mode: lockedMode, extra, blocked =
           : { mode: 'team', players, teamSize, visibility })}
         aria-busy={busy}
       >
-        {busy ? <><span className="btn-spinner" aria-hidden="true" />{t('Connecting…')}</> : t('Continue')}
+        {busy ? <><span className="btn-spinner" aria-hidden="true" />{t('Connecting…')}</> : t('Create room')}
       </button>
     </div>
   );

@@ -131,7 +131,6 @@ export function HomeScreen(props: {
   onOnline: () => void;
   /** A guest taps "create an account" in the coins pop-up. */
   onSignIn?: () => void;
-  onTeamUp: () => void;
   onPreview: () => void;
   onHistory: () => void;
   onRules: () => void;
@@ -199,10 +198,10 @@ export function HomeScreen(props: {
           <span className="icon-svg">{Icon.rules}</span>
         </button>
         {/* Desktop and tablet: the rest of the buttons sit in the bar, as normal buttons */}
-        <button type="button" className="icon-round desktop-only" aria-label={t('Board and routes')} title={t('Board and routes')} onClick={props.onPreview}>
+        <button type="button" className="icon-round wide-only" aria-label={t('Board and routes')} title={t('Board and routes')} onClick={props.onPreview}>
           <span className="icon-svg"><MenuIcon name="board" /></span>
         </button>
-        <button type="button" className="icon-round desktop-only" aria-label={t('About')} title={t('About')} onClick={props.onAbout}>
+        <button type="button" className="icon-round wide-only" aria-label={t('About')} title={t('About')} onClick={props.onAbout}>
           <span className="icon-svg"><MenuIcon name="about" /></span>
         </button>
         {adminSession && <AdminPulse />}
@@ -210,28 +209,6 @@ export function HomeScreen(props: {
         <span className="account-desktop">
           <AccountMenu />
         </span>
-        {/* Phones: the rest goes in the menu */}
-        <div className="home-menu-wrap mobile-only">
-          <button
-            type="button"
-            className="icon-round"
-            aria-label={t('Menu')}
-            aria-expanded={menuOpen}
-            aria-controls="home-menu"
-            onClick={() => setMenuOpen((o) => !o)}
-          >
-            <MenuFace plain />
-          </button>
-          {menuOpen && (
-            <nav id="home-menu" className="home-menu" aria-label={t('More')}>
-              <MenuItem icon="board" label="Board and routes" onClick={go(props.onPreview)} />
-              <MenuItem icon="about" label="About" onClick={go(props.onAbout)} />
-              <AccountMenuItems onPick={() => setMenuOpen(false)} />
-              <LogoutItem onPick={() => setMenuOpen(false)} />
-              <VersionTag />
-            </nav>
-          )}
-        </div>
       </div>
 
       <section className="hero-glass home-banner" onPointerMove={onMove} onPointerLeave={onLeave} aria-labelledby="home-title">
@@ -280,14 +257,33 @@ export function HomeScreen(props: {
           <span className="choice-icon">{Icon.howto}</span>
           <span className="choice-label">{t('How to play')}</span>
         </button>
-        <button type="button" className="choice" onClick={props.onTeamUp}>
-          <span className="choice-icon">{Icon.team}</span>
-          <span className="choice-label">{t('Team Up')}</span>
-        </button>
         <button type="button" className="choice" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); props.onSettings(r.left + r.width / 2); }}>
           <span className="choice-icon">{Icon.settings}</span>
           <span className="choice-label">{t('Settings')}</span>
         </button>
+        {/* Phones and tablets: the menu sits in the bottom row, after Settings */}
+        <div className="home-menu-wrap compact-only">
+          <button
+            type="button"
+            className="choice"
+            aria-label={t('Menu')}
+            aria-expanded={menuOpen}
+            aria-controls="home-menu"
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            <span className="choice-icon"><MenuFace plain /></span>
+            <span className="choice-label">{t('Menu')}</span>
+          </button>
+          {menuOpen && (
+            <nav id="home-menu" className="home-menu" aria-label={t('More')}>
+              <MenuItem icon="board" label="Board and routes" onClick={go(props.onPreview)} />
+              <MenuItem icon="about" label="About" onClick={go(props.onAbout)} />
+              <AccountMenuItems onPick={() => setMenuOpen(false)} />
+              <LogoutItem onPick={() => setMenuOpen(false)} />
+              <VersionTag />
+            </nav>
+          )}
+        </div>
       </nav>
     </main>
   );

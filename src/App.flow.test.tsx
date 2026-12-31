@@ -39,12 +39,10 @@ describe('Screens from home to a game', () => {
     expect(screen.getByText('2 players')).toBeInTheDocument();
     expect(screen.getByLabelText('Name for seat 2')).toBeInTheDocument();
   });
-  it('Team Up offers pass and play or online; pass and play sets up teams, then starts', () => {
+  it('Home has no Team Up button: Team Up is set up inside Play with friends', () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Team Up/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Pass and play/ }));
-    expect(screen.queryByText(/Rules pending/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Start game' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /Team Up/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
   });
 
   it('developer tools are for the admin account only', () => {

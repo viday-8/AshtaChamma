@@ -905,7 +905,7 @@ keep two players out of the same room). Friends' status is visible to friends on
   signed-in player gets the pot back (no coins are lost).
 
 #### [~] 8.17 Version number
-- The version is in `package.json` (`version`); bump it with every fix or feature (0.19.0 now). It shows as a very light "V0.2.1" at the
+- The version is in `package.json` (`version`); bump it with every fix or feature (0.19.3 now). It shows as a very light "V0.2.1" at the
   bottom right of the Home and About screens, and at the foot of every menu (home, top bar, account menu).
 - **Manual test:** open Home: "V0.2.1" faint at the bottom right. Open About: the same. Open the menu (phone burger or desktop
   account button): the last line is "V0.2.1". After the next change, bump the number and check it updates.
@@ -1214,5 +1214,6 @@ keep two players out of the same room). Friends' status is visible to friends on
 - **Lobby:** private shows the passcode (instead of the room code) with "Copy passcode"; public shows neither. "Copy link" and "Share" give `/?room=CODE` (public) or `/?room=CODE&pass=PASSCODE` (private);
   opening such a link joins straight away (a started room: watches). A friend's invitation to a private room carries the passcode.
 - **Also fixed:** opening a room link as a signed-in player could stop at the name form because the coin balance had not arrived yet (it counted as 0).
+- **v0.19.3:** Home has no Team Up button (Team Up is set up inside Play with friends only; no Team Up on one device). The bottom row is Pass and play, How to play, Settings and, below 900px, Menu (the old burger, opening upwards).
 - **Manual test:** (1) Pass and play: no tabs. (2) Create a private room: lobby shows a passcode, no code; Copy link has room and pass. (3) On another account: Join a room: the room is in the list with a lock; wrong passcode is refused, right one joins.
   (4) Create a public room: lobby shows no code or passcode; another account joins it from the list. (5) Start it; a third account sees "In game", taps it, "Watch game". (6) Open the copied private link in another browser: joins at once.
