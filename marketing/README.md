@@ -15,6 +15,8 @@ The static HTML includes a page title, description, canonical URL, Open Graph an
 
 Before launch, add a verified social sharing image at `/og-image.jpg`, then add its URL to the Open Graph metadata. Submit `https://ashtachamma.in/sitemap.xml` in Google Search Console after DNS and HTTPS are active.
 
+See [`DEPLOYMENT.md`](./DEPLOYMENT.md) for the independent Cloudflare Pages staging, approval gate, domain separation and rollback procedure.
+
 ## Local preview
 
 Serve this directory with any static HTTP server, for example:
